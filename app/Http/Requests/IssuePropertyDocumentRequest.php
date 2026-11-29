@@ -11,7 +11,8 @@ use Illuminate\Validation\Rule;
  *   type           par | sub_par | ics
  *   number         the number of that document (suggested or typed)
  *   sub_par_number only for type par: the Sub-PAR is issued together with the PAR
- *   person_id      the Sub-PAR user, from the personnel directory (par and sub_par)
+ *   user_name      the Sub-PAR user, typed by hand (par and sub_par; temporary, like the inspectors in step 5.2b)
+ *   user_position  optional position or office of that user
  */
 class IssuePropertyDocumentRequest extends FormRequest
 {
@@ -32,7 +33,8 @@ class IssuePropertyDocumentRequest extends FormRequest
             'type' => ['required', Rule::enum(PropertyDocumentType::class)],
             'number' => ['required', 'string', 'max:30'],
             'sub_par_number' => ['nullable', 'required_if:type,par', 'string', 'max:30'],
-            'person_id' => ['nullable', 'required_if:type,par', 'required_if:type,sub_par', 'max:40'],
+            'user_name' => ['nullable', 'required_if:type,par', 'required_if:type,sub_par', 'string', 'min:2', 'max:150'],
+            'user_position' => ['nullable', 'string', 'max:150'],
         ];
     }
 
@@ -41,7 +43,8 @@ class IssuePropertyDocumentRequest extends FormRequest
         return [
             'number.required' => 'Enter the document number.',
             'sub_par_number.required_if' => 'Confirm the Sub-PAR number.',
-            'person_id.required_if' => 'Choose the user the Sub-PAR is issued to.',
+            'user_name.required_if' => 'Type the name of the user the Sub-PAR is issued to.',
+            'user_name.min' => 'Type the full name of the user.',
         ];
     }
 }

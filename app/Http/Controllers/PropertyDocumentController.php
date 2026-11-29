@@ -80,7 +80,8 @@ class PropertyDocumentController
             $type,
             (string) $request->validated('number'),
             $request->validated('sub_par_number'),
-            $request->validated('person_id'),
+            $request->validated('user_name'),
+            $request->validated('user_position'),
             $request->user(),
         );
 

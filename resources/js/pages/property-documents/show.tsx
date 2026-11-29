@@ -2,8 +2,6 @@ import { Head, Link, useForm } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import { useFlashToast } from '@/components/admin/use-flash-toast';
 import Heading from '@/components/heading';
-import PersonPicker from '@/components/property/person-picker';
-import type { PersonOption } from '@/components/property/person-picker';
 import ProvisionalNotice from '@/components/property/provisional-notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -150,7 +148,8 @@ export default function PropertyDocumentShow(props: Props) {
                                             </div>
                                             {doc.user_name && (
                                                 <div className="text-muted-foreground">
-                                                    User: {doc.user_name} ({doc.user_employee_no}){doc.user_position ? `, ${doc.user_position}` : ''}
+                                                    User: {doc.user_name}
+                                                    {doc.user_position ? `, ${doc.user_position}` : ''}
                                                 </div>
                                             )}
                                             <div className="text-muted-foreground">
@@ -162,6 +161,19 @@ export default function PropertyDocumentShow(props: Props) {
                                                 </div>
                                             )}
                                         </div>
+                                        <div className="flex gap-2">
+                                        {doc.status === 'issued' && (
+                                            <>
+                                                <Button asChild size="sm" variant="outline">
+                                                    <a href={`/property-documents/documents/${doc.id}/print`} target="_blank" rel="noreferrer">
+                                                        Print
+                                                    </a>
+                                                </Button>
+                                                <Button asChild size="sm" variant="outline">
+                                                    <a href={`/property-documents/documents/${doc.id}/print?download=1`}>Download</a>
+                                                </Button>
+                                            </>
+                                        )}
                                         {doc.can_void.allowed && (
                                             <Button
                                                 size="sm"
@@ -171,6 +183,7 @@ export default function PropertyDocumentShow(props: Props) {
                                                 Void
                                             </Button>
                                         )}
+                                        </div>
                                     </li>
                                 ))}
                             </ul>
@@ -366,8 +379,7 @@ function useSuggestion(type: 'par' | 'sub_par' | 'ics', enabled: boolean, onNumb
 }
 
 function IssueForm({ decisionId, mode, year }: { decisionId: number; mode: 'par' | 'sub_par' | 'ics'; year: number }) {
-    const form = useForm({ type: mode, number: '', sub_par_number: '', person_id: '' as string | number });
-    const [person, setPerson] = useState<PersonOption | null>(null);
+    const form = useForm({ type: mode, number: '', sub_par_number: '', user_name: '', user_position: '' });
 
     useSuggestion(mode, true, (number) => form.setData((data) => (data.number === '' ? { ...data, number } : data)));
     useSuggestion('sub_par', mode === 'par', (number) => {
@@ -410,19 +422,18 @@ function IssueForm({ decisionId, mode, year }: { decisionId: number; mode: 'par'
             )}
 
             {mode !== 'ics' && (
-                <div className="space-y-2">
-                    <Label htmlFor="person">Sub-PAR user (an end-user from the personnel list)</Label>
-                    <PersonPicker
-                        id="person"
-                        role="end-user"
-                        value={person}
-                        onChange={(next) => {
-                            setPerson(next);
-                            form.setData('person_id', next ? next.id : '');
-                        }}
-                    />
-                    <FieldError message={form.errors.person_id} />
-                </div>
+                <>
+                    <div className="space-y-2">
+                        <Label htmlFor="user-name">Sub-PAR user (type the name)</Label>
+                        <Input id="user-name" value={form.data.user_name} onChange={(e) => form.setData('user_name', e.target.value)} />
+                        <FieldError message={form.errors.user_name} />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="user-position">Position or office (optional)</Label>
+                        <Input id="user-position" value={form.data.user_position} onChange={(e) => form.setData('user_position', e.target.value)} />
+                        <FieldError message={form.errors.user_position} />
+                    </div>
+                </>
             )}
 
             <FieldError message={(form.errors as Record<string, string>).form} />

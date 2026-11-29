@@ -1,6 +1,6 @@
 # PHASE-6-PLAN: Part 3, monitoring and property documents
 
-**Updated 2026-11-27 (after step 6.2 was built and checked, and the real PAR and ICS forms were received).** First written 2026-11-25 (after step 5.3). **Updated 2026-11-25 (after step 6.1 was built and checked) and 2026-11-26 (after step 6.1e: statuses, test numbers and decision numbers)** with: the 6.1b revision (one delivery = one IAR = one set of quantities), provisional defaults that unblock 6.2, and the decision to leave roles and permissions as they are until the real MMS staff are set up.
+**Updated 2026-11-29 (Phase 6 complete: 6.3 built and checked, Sub-PAR user typed by hand).** Earlier update 2026-11-27 (after step 6.2 and the real PAR and ICS forms). First written 2026-11-25 (after step 5.3). **Updated 2026-11-25 (after step 6.1 was built and checked) and 2026-11-26 (after step 6.1e: statuses, test numbers and decision numbers)** with: the 6.1b revision (one delivery = one IAR = one set of quantities), provisional defaults that unblock 6.2, and the decision to leave roles and permissions as they are until the real MMS staff are set up.
 Replaces Phase 6 of DEVELOPMENT-GUIDE.docx (written 2026-11-12, before Phases 4 and 5 existed).
 Sources: DEVELOPMENT-GUIDE.docx, PHASE-4-PLAN-after-4.4.md, PHASE-5-PLAN.md, and the project files as they stand now (CONTEXT.md decisions 1 to 54, PROGRESS.md).
 Where this file differs from the guide, this file wins. Same use as before: one step per chat, attach CONTEXT.md and PROGRESS.md (updated after the previous step) plus the files listed.
@@ -20,7 +20,7 @@ Where this file differs from the guide, this file wins. Same use as before: one 
 | 6.1c, 6.1d | **Done 2026-11-26** (browser check by the user; decision 56) | Front-end polish (Record another delivery button, Quantity delivered column, note instead of the Update button) and amount checks (warnings only). Not described below; see PROGRESS.md. |
 | 6.1e | **Done 2026-11-26** (tests and browser check by the user; decision 57) | Recording a delivery on a PO that is already fully delivered: soft warning by default, config switch `delivery.allow_after_full` (env `MMS_DELIVERY_AFTER_FULL`) to block it. Not described below; see PROGRESS.md. |
 | 6.2 | **Done 2026-11-27** (tests and browser check by the user; decision 59) | Equipment decision and property records (PAR / Sub-PAR / ICS) on PROVISIONAL defaults kept in config. `PropertyDocumentTest` 29 passed (279 assertions). Details in 6.2 below (kept for the record). |
-| 6.3 | **NEXT. UNBLOCKED 2026-11-27** | Printable PAR, Sub-PAR, ICS. The real blank forms (Excel) were received; layouts are in 6.3 below. |
+| 6.3 | **Done 2026-11-29** (PropertyPrintTest 11 passed; PAR and Sub-PAR PDFs seen in the browser; decisions 60 and 61) | Printable PAR, Sub-PAR and ICS on A4, from the real forms. The Sub-PAR user is typed by hand (decision 61). Details in 6.3 below (kept for the record). |
 
 Numbers to remember: 41 permissions (`property.manage-numbers` is the new one, Admin only), CONTEXT.md decisions run to 59 (the next new one is **60**), the Encoder preset holds `delivery.encode`, `delivery.upload-docs`, `documents.void`; the PO Reviewer preset holds `delivery.update-items`; the Inventory Team preset holds `equipment.decide`, `par.generate`, `ics.generate`. Property numbers are guessed as `PAR-26-0001`, `SPAR-26-0001`, `ICS-26-0001` (config `property.numbering.prefixes`) until MMS gives the real format.
 
@@ -196,7 +196,7 @@ These are NOT final. They are built so that MMS's final answer is a configuratio
 
 ### 6.3 Printable PAR, Sub-PAR, ICS
 
-**Status:** NEXT. UNBLOCKED 2026-11-27: 6.2 is done and the real blank forms were received.
+**Status:** DONE 2026-11-29 (decisions 60 and 61). The prompt below is kept for the record.
 
 **Dependencies:** 6.2 (decision 59), the two Excel forms, Q8 (default: generated and downloaded only, paper A4 because the forms are set to A4; `print.paper` is `bond` for the PO, so the session proposes a per-form value).
 
@@ -236,5 +236,5 @@ These are NOT final. They are built so that MMS's final answer is a configuratio
 1. Section 1 "Before 6.3" checklist.
 2. (6.1b, 6.1c, 6.1d and 6.1e are done.)
 3. **6.2 is done** (2026-11-27). Send Q4 to Q8 and the open points in 6.3 to MMS, so the final answers can replace the defaults by changing the config.
-4. Run **6.3** (next) in its own chat, with the real forms attached. If it gets blocked, the next unblocked work is Phase 7 (7.1 checklist review and MMS Head override, 7.2 DV, 7.3); read its rows in the guide's "Changes in the final flowchart" table first. Phase 6 does not block 7.1.
+4. **6.3 is done** (2026-11-29). Next: Phase 7, in its own chat, starting with a plan (PROMPT-PHASE-7.md). If it gets blocked, the next unblocked work is Phase 7 (7.1 checklist review and MMS Head override, 7.2 DV, 7.3); read its rows in the guide's "Changes in the final flowchart" table first. Phase 6 does not block 7.1.
 5. After each step: update PROGRESS.md and CONTEXT.md, run `php artisan test`, and tick the box only after the tests pass and you have checked it in the browser.

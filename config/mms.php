@@ -9,6 +9,7 @@
 | property.par_threshold / ics_min_value   Part 3 value limits (PHP). UNRESOLVED:
 |                   the final flowchart flags that the PAR and ICS thresholds
 |                   overlap. Both are provisional until MMS answers.
+| property.print.*  Step 6.3: fixed texts, issuer and paper of the printed PAR, Sub-PAR and ICS (MMS_PROPERTY_PRINT_PAPER, default a4).
 | iar.processing_days      Days allowed to finish IAR processing (Part 2).
 | delivery.notice_days     Days before the delivery date for the automatic notice
 |                   (Part 1). Recorded only until Phase 11 (no emails yet).
@@ -133,6 +134,20 @@ return [
                 'sub_par' => 'SPAR-',
                 'ics' => 'ICS-',
             ],
+        ],
+
+        // Step 6.3: the printed PAR, Sub-PAR (form ZCMC-F-MM-01 Rev 2) and ICS (form ZCMC-F-MM-04 Rev 2). Fixed texts as
+        // they appear on the forms (the footers keep the forms' own spelling "Goverment"; correct them here if MMS wants).
+        // paper: "a4" (the forms are set to A4) or "bond"; MMS_PROPERTY_PRINT_PAPER in .env. The Fund Cluster, Property
+        // Number, Inventory Item No. and Est. Useful Life are not held by the system and print empty.
+        // par_issuer / ics_issuer: the person printed as "Issued by" / "Received from" (not typed per document).
+        'print' => [
+            'paper' => env('MMS_PROPERTY_PRINT_PAPER', 'a4'),
+            'entity_name' => 'ZAMBOANGA CITY MEDICAL CENTER',
+            'par_issuer' => ['name' => 'OMIBERTO P. PABLO JR', 'title' => 'Supervising Administrative Officer'],
+            'ics_issuer' => ['name' => 'OMIBERTO P. PABLO JR.', 'title' => 'SUPERVISING ADMINISTRATIVE OFFICER - MMS'],
+            'footer_par' => '(Adopted from Goverment Accounting Manual : Appendix 71)',
+            'footer_ics' => '(Adopted from Goverment Accounting Manual: Appendix 59)',
         ],
     ],
 
@@ -421,6 +436,7 @@ return [
             'iar_counter_set' => 'IAR counter set',
             'property_decided' => 'Equipment decision recorded',
             'property_document_issued' => 'Property document issued',
+            'property_printed' => 'Property document printed',
             'property_counter_set' => 'Property counter set',
             'login' => 'Login',
             'login_failed' => 'Failed login',

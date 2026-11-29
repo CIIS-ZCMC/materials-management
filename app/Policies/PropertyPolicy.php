@@ -9,6 +9,7 @@ use App\Models\PropertyDecision;
 use App\Models\PropertyDocument;
 use App\Models\User;
 use App\Support\PropertyDocumentRule;
+use App\Support\PropertyPrintRule;
 use Illuminate\Auth\Access\Response;
 
 /**
@@ -16,6 +17,7 @@ use Illuminate\Auth\Access\Response;
  *   equipment.decide    record and void an equipment decision
  *   par.generate        issue and void a PAR and its Sub-PAR
  *   ics.generate        issue and void an ICS
+ * Step 6.3: print() follows the same permission as issuing that type (par.generate for PAR and Sub-PAR, ics.generate for ICS).
  * Each action is also limited by PropertyDocumentRule (the state of the line). Registered for PropertyDecision and
  * PropertyDocument in AppServiceProvider (no auto-discovery, one policy for both models).
  */
@@ -85,6 +87,18 @@ class PropertyPolicy
         }
 
         $reason = PropertyDocumentRule::voidDocumentBlockReason($document);
+
+        return $reason === null ? Response::allow() : Response::deny($reason);
+    }
+
+    /** Called as Gate::authorize('print', $document). Only an issued document prints (PropertyPrintRule). */
+    public function print(User $actor, PropertyDocument $document): Response
+    {
+        if (! $actor->can($document->type->permission())) {
+            return Response::deny();
+        }
+
+        $reason = PropertyPrintRule::blockReason($document);
 
         return $reason === null ? Response::allow() : Response::deny($reason);
     }

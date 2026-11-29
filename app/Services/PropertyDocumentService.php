@@ -2,8 +2,6 @@
 
 namespace App\Services;
 
-use App\Contracts\PersonnelDirectory;
-use App\Data\PersonData;
 use App\Enums\PropertyDocumentStatus;
 use App\Enums\PropertyDocumentType;
 use App\Exceptions\InvalidStatusTransition;
@@ -21,8 +19,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * Issuing and voiding PAR, Sub-PAR and ICS (step 6.2).
  *
- *   issue()  PAR: the PAR and its Sub-PAR are issued together in one transaction (the Sub-PAR user is chosen from the
- *            personnel directory, role end-user). Sub-PAR alone: only to re-issue after the Sub-PAR was voided on its
+ *   issue()  PAR: the PAR and its Sub-PAR are issued together in one transaction (the Sub-PAR user's name, and a position
+ *            if known, are typed by hand and saved as a snapshot; temporary, like the inspectors of step 5.2b). Sub-PAR alone: only to re-issue after the Sub-PAR was voided on its
  *            own (for example to name a different user). ICS: one document.
  *   void()   a wrong document is voided with a reason and issued again with a new number, never edited. Voiding a PAR
  *            also voids its Sub-PAR.
@@ -34,7 +32,6 @@ class PropertyDocumentService
 {
     public function __construct(
         private readonly PropertyNumberService $numbers,
-        private readonly PersonnelDirectory $directory,
     ) {}
 
     /**
@@ -45,10 +42,11 @@ class PropertyDocumentService
         PropertyDocumentType $type,
         string $number,
         ?string $subParNumber,
-        int|string|null $personId,
+        ?string $userName,
+        ?string $userPosition,
         User $actor,
     ): array {
-        return DB::transaction(function () use ($decision, $type, $number, $subParNumber, $personId, $actor): array {
+        return DB::transaction(function () use ($decision, $type, $number, $subParNumber, $userName, $userPosition, $actor): array {
             $row = PropertyDecision::query()->whereKey($decision->getKey())->lockForUpdate()->firstOrFail();
             $item = DeliveryItem::query()->with(['delivery', 'poItem.unit'])->findOrFail($row->delivery_item_id);
 
@@ -65,7 +63,7 @@ class PropertyDocumentService
             }
 
             $year = $this->numbers->currentYear();
-            $person = $type === PropertyDocumentType::Ics ? null : $this->endUser($personId);
+            $person = $type === PropertyDocumentType::Ics ? null : $this->typedUser($userName, $userPosition);
 
             if ($type === PropertyDocumentType::Par && trim((string) $subParNumber) === '') {
                 throw ValidationException::withMessages(['sub_par_number' => 'Confirm the Sub-PAR number.']);
@@ -166,7 +164,7 @@ class PropertyDocumentService
         string $number,
         string $field,
         ?PropertyDocument $parent,
-        ?PersonData $person,
+        ?array $person,
         User $actor,
     ): PropertyDocument {
         $claim = $this->numbers->claim($type, $year, $number, $field);
@@ -180,10 +178,10 @@ class PropertyDocumentService
             'property_decision_id' => $decision->id,
             'parent_id' => $parent?->id,
             'status' => PropertyDocumentStatus::Issued,
-            'user_person_id' => $person ? (string) $person->id : null,
-            'user_employee_no' => $person?->employeeNo,
-            'user_name' => $person?->name,
-            'user_position' => $person?->position,
+            'user_person_id' => null,
+            'user_employee_no' => null,
+            'user_name' => $person['name'] ?? null,
+            'user_position' => $person['position'] ?? null,
             'issued_by' => $actor->id,
             'issued_at' => now(),
         ]);
@@ -201,7 +199,7 @@ class PropertyDocumentService
             new: [
                 'document' => $type->label(),
                 'document_number' => $document->number,
-                'sub_par_user' => $person ? "{$person->name} ({$person->employeeNo})" : null,
+                'sub_par_user' => $person ? $person['name'].($person['position'] !== null ? " ({$person['position']})" : '') : null,
             ],
             extra: [
                 'delivery_item_id' => $item->id,
@@ -217,28 +215,20 @@ class PropertyDocumentService
     }
 
     /**
-     * The Sub-PAR user must be an ACTIVE end-user of the personnel directory. find() also returns inactive people, so
-     * the person is looked up again through search(), which only returns active people of that role.
+     * The Sub-PAR user, typed by hand: a name (2 to 150 characters) and an optional position. Spaces are squeezed.
+     * No personnel directory is used for now (temporary, as for the inspectors in step 5.2b).
+     *
+     * @return array{name: string, position: string|null}
      */
-    private function endUser(int|string|null $personId): PersonData
+    private function typedUser(?string $name, ?string $position): array
     {
-        if ($personId === null || $personId === '') {
-            throw ValidationException::withMessages(['person_id' => 'Choose the user the Sub-PAR is issued to.']);
+        $name = trim((string) preg_replace('/\s+/u', ' ', (string) $name));
+        $position = trim((string) preg_replace('/\s+/u', ' ', (string) $position));
+
+        if (mb_strlen($name) < 2) {
+            throw ValidationException::withMessages(['user_name' => 'Type the name of the user the Sub-PAR is issued to.']);
         }
 
-        $person = $this->directory->find($personId);
-
-        if ($person === null) {
-            throw ValidationException::withMessages(['person_id' => 'This person was not found in the personnel directory.']);
-        }
-
-        $match = collect($this->directory->search($person->employeeNo, PersonnelDirectory::ROLE_END_USER, PersonnelDirectory::MAX_LIMIT))
-            ->first(fn (PersonData $p) => (string) $p->id === (string) $person->id);
-
-        if ($match === null) {
-            throw ValidationException::withMessages(['person_id' => 'The Sub-PAR user must be an active end-user in the personnel directory.']);
-        }
-
-        return $match;
+        return ['name' => $name, 'position' => $position === '' ? null : $position];
     }
 }

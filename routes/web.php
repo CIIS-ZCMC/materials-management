@@ -13,6 +13,7 @@ use App\Http\Controllers\PersonnelController;
 use App\Http\Controllers\PoDocumentController;
 use App\Http\Controllers\PoPrintController;
 use App\Http\Controllers\PropertyDocumentController;
+use App\Http\Controllers\PropertyPrintController;
 use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\UnitController;
@@ -206,6 +207,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('decisions/{decision}/void', 'voidDecision')->name('decisions.void');
             Route::post('decisions/{decision}/documents', 'issue')->name('documents.issue');
             Route::post('documents/{document}/void', 'voidDocument')->name('documents.void');
+            // Step 6.3: print a PAR, Sub-PAR or ICS (PropertyPolicy::print; audited as property_printed).
+            Route::get('documents/{document}/print', PropertyPrintController::class)->name('documents.print');
         });
 
     Route::inertia('dv-finance', 'dv-finance/index')

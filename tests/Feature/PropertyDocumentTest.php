@@ -124,15 +124,14 @@ function prop_decide(User $user, DeliveryItem $item, bool $equipment = true, arr
     return PropertyDecision::query()->where('delivery_item_id', $item->id)->where('status', 'active')->firstOrFail();
 }
 
-function prop_issue_par(User $user, PropertyDecision $decision, int $par = 1, int $subPar = 1, ?Personnel $person = null)
+function prop_issue_par(User $user, PropertyDecision $decision, int $par = 1, int $subPar = 1, string $userName = 'Maria Santos', ?string $userPosition = 'Nurse II')
 {
-    $person ??= prop_person();
-
     return test()->actingAs($user)->post("/property-documents/decisions/{$decision->id}/documents", [
         'type' => 'par',
         'number' => prop_number(PropertyDocumentType::Par, $par),
         'sub_par_number' => prop_number(PropertyDocumentType::SubPar, $subPar),
-        'person_id' => $person->id,
+        'user_name' => $userName,
+        'user_position' => $userPosition,
     ]);
 }
 
@@ -266,12 +265,11 @@ it('refuses to void a decision while it still has an issued document', function 
 
 // ---- issuing ----------------------------------------------------------------------------------------
 
-it('issues a PAR and its Sub-PAR together with the user from the personnel list', function () {
+it('issues a PAR and its Sub-PAR together with the user typed by hand', function () {
     $user = prop_user();
     $decision = prop_decide($user, prop_line('60000.00'));
-    $person = prop_person();
 
-    prop_issue_par($user, $decision, 1, 1, $person)->assertSessionHasNoErrors();
+    prop_issue_par($user, $decision, 1, 1, '  Maria   Santos ', 'Nurse II')->assertSessionHasNoErrors();
 
     $par = PropertyDocument::query()->where('type', 'par')->firstOrFail();
     $sub = PropertyDocument::query()->where('type', 'sub_par')->firstOrFail();
@@ -279,8 +277,9 @@ it('issues a PAR and its Sub-PAR together with the user from the personnel list'
     expect($par->number)->toBe(prop_number(PropertyDocumentType::Par, 1))
         ->and($sub->number)->toBe(prop_number(PropertyDocumentType::SubPar, 1))
         ->and($sub->parent_id)->toBe($par->id)
-        ->and($sub->user_employee_no)->toBe($person->employee_no)
-        ->and($sub->user_name)->toBe($person->name)
+        ->and($sub->user_name)->toBe('Maria Santos')
+        ->and($sub->user_position)->toBe('Nurse II')
+        ->and($sub->user_employee_no)->toBeNull()
         ->and($par->status)->toBe(PropertyDocumentStatus::Issued)
         ->and(PropertySeries::query()->where('type', 'par')->value('next_number'))->toBe(2)
         ->and(Activity::query()->where('log_name', 'property')->where('event', 'property_document_issued')->count())->toBe(2);
@@ -299,21 +298,24 @@ it('issues an ICS for the middle band and nothing else for it', function () {
     prop_issue_ics($user, $decision, 2)->assertForbidden();
 });
 
-it('refuses a Sub-PAR user who is not an active end-user', function () {
+it('requires the Sub-PAR user name, and the position is optional', function () {
     $user = prop_user();
     $decision = prop_decide($user, prop_line('60000.00'));
 
-    foreach ([prop_person(['is_end_user' => false]), prop_person(['is_active' => false])] as $bad) {
-        prop_issue_par($user, $decision, 1, 1, $bad)->assertSessionHasErrors('person_id');
+    foreach (['', ' ', 'A'] as $bad) {
+        prop_issue_par($user, $decision, 1, 1, $bad)->assertSessionHasErrors('user_name');
     }
 
     $this->actingAs($user)->post("/property-documents/decisions/{$decision->id}/documents", [
         'type' => 'par',
         'number' => prop_number(PropertyDocumentType::Par, 1),
         'sub_par_number' => prop_number(PropertyDocumentType::SubPar, 1),
-    ])->assertSessionHasErrors('person_id');
+    ])->assertSessionHasErrors('user_name');
 
     expect(PropertyDocument::query()->count())->toBe(0);
+
+    prop_issue_par($user, $decision, 1, 1, 'Maria Santos', null)->assertSessionHasNoErrors();
+    expect(PropertyDocument::query()->where('type', 'sub_par')->value('user_position'))->toBeNull();
 });
 
 it('rejects a malformed number and a spelling that would dodge the unique index', function () {
@@ -388,15 +390,15 @@ it('can void only the Sub-PAR and issue a new one for another user', function ()
     $this->actingAs($user)->post("/property-documents/documents/{$sub->id}/void", ['reason' => 'Moved to another ward'])->assertSessionHasNoErrors();
     expect(PropertyDocument::query()->where('type', 'par')->first()->status)->toBe(PropertyDocumentStatus::Issued);
 
-    $other = prop_person();
     $this->actingAs($user)->post("/property-documents/decisions/{$decision->id}/documents", [
         'type' => 'sub_par',
         'number' => prop_number(PropertyDocumentType::SubPar, 2),
-        'person_id' => $other->id,
+        'user_name' => 'Juan Dela Cruz',
+        'user_position' => 'Ward clerk',
     ])->assertSessionHasNoErrors();
 
     $new = PropertyDocument::query()->where('type', 'sub_par')->where('status', 'issued')->firstOrFail();
-    expect($new->user_employee_no)->toBe($other->employee_no)
+    expect($new->user_name)->toBe('Juan Dela Cruz')
         ->and($new->parent_id)->toBe(PropertyDocument::query()->where('type', 'par')->value('id'));
 });
 
@@ -568,6 +570,6 @@ it('records the decision and the issue in the audit log named property', functio
     // Called directly, the service is also safe against a number typed twice in one request.
     $this->actingAs($user);
     expect(fn () => app(PropertyDocumentService::class)->issue(
-        $decision->fresh(), PropertyDocumentType::Par, prop_number(PropertyDocumentType::Par, 5), prop_number(PropertyDocumentType::SubPar, 5), prop_person()->id, $user,
+        $decision->fresh(), PropertyDocumentType::Par, prop_number(PropertyDocumentType::Par, 5), prop_number(PropertyDocumentType::SubPar, 5), 'Maria Santos', null, $user,
     ))->toThrow(ValidationException::class);
 });
