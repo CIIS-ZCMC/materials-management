@@ -4,6 +4,8 @@ import { useState, type ReactNode } from 'react';
 import type { PoDeliveriesData } from '@/components/deliveries/delivery-types';
 import PoDeliveriesPanel from '@/components/deliveries/po-deliveries-panel';
 import Heading from '@/components/heading';
+import PoPaymentActions from '@/components/payment-reviews/po-payment-actions';
+import type { PoPaymentData } from '@/components/payment-reviews/payment-shared';
 import OverdueBadgeSlot from '@/components/purchase-orders/overdue-badge-slot';
 import PoDocumentsPanel from '@/components/purchase-orders/po-documents-panel';
 import type { PoDocumentsData } from '@/components/purchase-orders/po-documents-panel';
@@ -81,6 +83,7 @@ type PurchaseOrder = {
     history: HistoryEntry[];
     documents: PoDocumentsData;
     deliveries: PoDeliveriesData;
+    payment: PoPaymentData;
 };
 
 type Props = { purchaseOrder: PurchaseOrder };
@@ -240,6 +243,8 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                         <PoReviewActions poId={po.id} poNumber={po.po_number} dueDate={po.due_date} review={po.review} />
                         {/* Print PO (step 4.6): only a PO made in the system. Opens the PDF in a new tab; nothing is stored. */}
                         <PoPrintButton poId={po.id} source={po.source} />
+                        {/* Payment review (step 7.1): the DV Processor starts one; people who may read reviews see the open ones. */}
+                        <PoPaymentActions poId={po.id} payment={po.payment} />
                         {po.edit.allowed && (
                             <Button asChild size="sm">
                                 <Link href={`/purchase-orders/${po.id}/edit`}>

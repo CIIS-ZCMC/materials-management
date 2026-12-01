@@ -14,6 +14,7 @@ use App\Models\PoExtension;
 use App\Models\PoItem;
 use App\Models\PurchaseOrder;
 use App\Services\DeliveryService;
+use App\Services\PaymentReviewService;
 use App\Services\PoConsolidatedPdfService;
 use App\Services\PoDocumentService;
 use App\Services\PoExtensionService;
@@ -43,6 +44,7 @@ class PurchaseOrderController extends Controller
         private readonly PoDocumentService $documents,
         private readonly PoConsolidatedPdfService $consolidated,
         private readonly DeliveryService $deliveries,
+        private readonly PaymentReviewService $payments,
     ) {}
 
     public function index(Request $request): Response
@@ -334,6 +336,8 @@ class PurchaseOrderController extends Controller
             'documents' => $this->documentsInfo($po),
             // Step 5.2: the Deliveries tab (rows and the Record delivery button).
             'deliveries' => $this->deliveries->panel($po),
+            // Step 7.1: the "Payment review" button and the open reviews of this PO (only for people who may read reviews).
+            'payment' => $this->payments->panel($po, request()->user()),
         ];
     }
 

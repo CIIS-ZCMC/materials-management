@@ -97,6 +97,8 @@
 |                   and the form (over-delivery is the only reason to do it). Set false to refuse it (403 with
 |                   the reason). Only adding is affected: editing, voiding and item entry are not. Derived each
 |                   time from the totals, so a voided delivery that made the PO full frees it again.
+| dv.*              Step 7.1: the payment review (checks, severities, the sample supplier checklist, override permission). All
+|                   PROVISIONAL; see the block above 'audit' for each key.
 | audit.subject_types  Model class => label shown in the Audit Log filter.
 |                   Later steps add Delivery, etc. here (step 6.1: DeliveryItem).
 | audit.fields      Property key => label for the "what changed" column.
@@ -338,6 +340,61 @@ return [
         ],
     ],
 
+    /*
+    | Part 4, step 7.1: the payment review (PHASE-7-PLAN D1, D4 to D7). PROVISIONAL: every value here waits for MMS and
+    | Accounting; a review stores `rule_provisional`. App\Support\PaymentReadinessRule is the only class that reads this block.
+    | provisional      true shows the "provisional" notice on the DV screens; set false when MMS has confirmed.
+    | scope            "po_deliveries": one review (later one DV) pays ONE PO and one or more of its deliveries.
+    | max_deliveries   the most deliveries one review may hold; null = no limit. 1 = "one DV per delivery".
+    | override.permission  the permission that may record an override (the MMS Head). It never waives a "block" check.
+    | checks           the readiness checks, in display order. severity: "block" (nobody can waive it), "waivable" (the MMS
+    |                  Head may override it, with a reason) or "warn" (information only). A check that is not listed here is
+    |                  not evaluated; an unknown severity counts as "block". Keys are fixed in code:
+    |                    delivery_documents  every delivery is "Documents complete"
+    |                    supplier_checklist  every REQUIRED checklist item is marked OK or N/A
+    |                    has_quantities      every delivery has an active delivered-quantity row
+    |                    po_state            the PO is verified and not closed
+    |                    no_voided           no delivery of the review was voided
+    |                    property_docs       every delivered line has its equipment decision and PAR / Sub-PAR / ICS (step 6.2)
+    |                    amount_check        typed Amount against quantity x price (step 6.1d), information only
+    | supplier_checklist  a SAMPLE (`sample` true) taken from the abbreviations of the old "Transmittal to Procurement" sheet;
+    |                  the meaning of OSS and ITR is a guess. required: true = must be marked OK or N/A. Replace this list when
+    |                  the MMS Office sends the real checklist (one place, no code change).
+    */
+    'dv' => [
+        'provisional' => true,
+        'scope' => 'po_deliveries',
+        'max_deliveries' => null,
+
+        'override' => [
+            'permission' => 'dv.override-incomplete',
+        ],
+
+        'checks' => [
+            ['key' => 'delivery_documents', 'label' => 'Delivery documents complete', 'severity' => 'waivable'],
+            ['key' => 'supplier_checklist', 'label' => 'Supplier document checklist', 'severity' => 'waivable'],
+            ['key' => 'has_quantities', 'label' => 'Delivered quantities entered', 'severity' => 'block'],
+            ['key' => 'po_state', 'label' => 'PO verified and open', 'severity' => 'block'],
+            ['key' => 'no_voided', 'label' => 'No voided delivery', 'severity' => 'block'],
+            ['key' => 'property_docs', 'label' => 'Equipment decisions and PAR / ICS done', 'severity' => 'waivable'],
+            ['key' => 'amount_check', 'label' => 'Typed Amount matches quantity x price', 'severity' => 'warn'],
+        ],
+
+        'supplier_checklist' => [
+            'sample' => true,
+            'items' => [
+                ['key' => 'oss', 'label' => 'OSS (meaning to be confirmed)', 'required' => true],
+                ['key' => 'itr', 'label' => 'ITR (meaning to be confirmed)', 'required' => true],
+                ['key' => 'philgeps', 'label' => 'PhilGEPS registration', 'required' => true],
+                ['key' => 'mayors_permit', 'label' => "Mayor's permit", 'required' => true],
+                ['key' => 'signed_po', 'label' => 'Signed (scanned) PO', 'required' => true],
+                ['key' => 'coa_transmittal', 'label' => 'COA transmittal', 'required' => true],
+                ['key' => 'bac_resolution', 'label' => 'BAC resolution', 'required' => true],
+                ['key' => 'invitation_to_bid', 'label' => 'Invitation to bid', 'required' => true],
+            ],
+        ],
+    ],
+
     'audit' => [
         'subject_types' => [
             \App\Models\User::class => 'User',
@@ -353,6 +410,7 @@ return [
             \App\Models\PropertySeries::class => 'Property series',
             \App\Models\PropertyDecision::class => 'Property decision',
             \App\Models\PropertyDocument::class => 'Property document',
+            \App\Models\PaymentReview::class => 'Payment review',
         ],
 
         'fields' => [
@@ -411,6 +469,9 @@ return [
             'document' => 'Document',
             'document_number' => 'Number',
             'sub_par_user' => 'Sub-PAR user',
+            'deliveries' => 'Deliveries',
+            'checklist' => 'Supplier checklist',
+            'override_failures' => 'Waived checks',
         ],
 
         'events' => [
@@ -438,6 +499,9 @@ return [
             'property_document_issued' => 'Property document issued',
             'property_printed' => 'Property document printed',
             'property_counter_set' => 'Property counter set',
+            'dv_review_created' => 'Payment review started',
+            'dv_review_saved' => 'Supplier checklist saved',
+            'dv_override_recorded' => 'Override recorded',
             'login' => 'Login',
             'login_failed' => 'Failed login',
             'login_blocked' => 'Login blocked',

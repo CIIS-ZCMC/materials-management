@@ -9,6 +9,7 @@ use App\Http\Controllers\DeliveryDocumentController;
 use App\Http\Controllers\DeliveryItemController;
 use App\Http\Controllers\ItemCategoryController;
 use App\Http\Controllers\ItemController;
+use App\Http\Controllers\PaymentReviewController;
 use App\Http\Controllers\PersonnelController;
 use App\Http\Controllers\PoDocumentController;
 use App\Http\Controllers\PoPrintController;
@@ -17,12 +18,16 @@ use App\Http\Controllers\PropertyPrintController;
 use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\UnitController;
+use App\Http\Controllers\DashboardController;
 use Illuminate\Support\Facades\Route;
+
 
 Route::redirect('/', '/login')->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::inertia('dashboard', 'dashboard')->name('dashboard');
+
+    // Step 9.1: open to every logged-in user (no section gate); DashboardService decides what each user receives.
+    Route::get('dashboard', DashboardController::class)->name('dashboard');
 
     // Steps 3.2, 3.3, 3.5 and 3.6: PO list, detail, create, edit, record extension, verify, escalate
     // and send back. The section gate opens the pages; PurchaseOrderPolicy checks po.view / po.create /
@@ -211,9 +216,22 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('documents/{document}/print', PropertyPrintController::class)->name('documents.print');
         });
 
-    Route::inertia('dv-finance', 'dv-finance/index')
-        ->middleware('can:section.dv-finance')
-        ->name('dv-finance.index');
+    // Step 7.1: the DV & Finance queue and the payment review (Part 4 step 1). The section gate opens the pages;
+    // PaymentReviewPolicy checks dv.review-checklist (start, checklist, void), dv.override-incomplete (override) and
+    // PaymentReadinessRule the state of the PO and the review. Reading needs dv.review-checklist or dv.override-incomplete;
+    // Messenger and Finance open the landing page but get 403 on a review (their screens come in step 7.3).
+    // 'create' must stay above {paymentReview}. Create needs ?purchase_order=ID.
+    Route::middleware('can:section.dv-finance')->group(function () {
+        Route::get('dv-finance', [PaymentReviewController::class, 'queue'])->name('dv-finance.index');
+
+        // 'create' must stay above {paymentReview}.
+        Route::get('payment-reviews/create', [PaymentReviewController::class, 'create'])->name('payment-reviews.create');
+        Route::post('payment-reviews', [PaymentReviewController::class, 'store'])->name('payment-reviews.store');
+        Route::get('payment-reviews/{paymentReview}', [PaymentReviewController::class, 'show'])->whereNumber('paymentReview')->name('payment-reviews.show');
+        Route::put('payment-reviews/{paymentReview}/checklist', [PaymentReviewController::class, 'saveChecklist'])->whereNumber('paymentReview')->name('payment-reviews.checklist');
+        Route::post('payment-reviews/{paymentReview}/override', [PaymentReviewController::class, 'override'])->whereNumber('paymentReview')->name('payment-reviews.override');
+        Route::post('payment-reviews/{paymentReview}/void', [PaymentReviewController::class, 'void'])->whereNumber('paymentReview')->name('payment-reviews.void');
+    });
 
     Route::inertia('reports', 'reports/index')
         ->middleware('can:section.reports')

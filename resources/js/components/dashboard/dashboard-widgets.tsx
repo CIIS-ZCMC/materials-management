@@ -1,0 +1,237 @@
+import { Link } from '@inertiajs/react';
+import { Badge } from '@/components/ui/badge';
+import { orDash } from '@/components/purchase-orders/po-format';
+import { cn } from '@/lib/utils';
+import type { DashboardWidgets } from './dashboard-types';
+import { EmptyNote, LegendRow, StackedBar, WidgetCard } from './widget-card';
+
+// The real widgets of step 9.1. Numbers come from the server; the browser only draws them.
+
+const STATUS_COLOR: Record<string, string> = {
+    draft: 'bg-slate-400',
+    uploaded: 'bg-sky-500',
+    escalated: 'bg-amber-500',
+    verified: 'bg-[#0f8a3e]',
+    for_termination_approval: 'bg-orange-500',
+    for_termination: 'bg-red-500',
+    cancelled: 'bg-neutral-500',
+    terminated: 'bg-red-800',
+};
+
+const PROGRESS_COLOR: Record<string, string> = {
+    not_delivered: 'bg-amber-500',
+    partial: 'bg-sky-500',
+    full: 'bg-[#0f8a3e]',
+};
+
+const FALLBACK_COLOR = 'bg-muted-foreground';
+
+export function PoStatusWidget({ data }: { data: NonNullable<DashboardWidgets['po_status']> }) {
+    const verifiedTotal = data.verified_progress.reduce((sum, item) => sum + item.count, 0);
+
+    return (
+        <WidgetCard title="POs by status" description={`${data.open_total} open · ${data.closed_total} closed (closed POs are not counted below)`}>
+            <StackedBar
+                label="Open POs by status"
+                segments={data.statuses.map((item) => ({ value: item.count, className: STATUS_COLOR[item.value] ?? FALLBACK_COLOR }))}
+            />
+
+            <div className="mt-4 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+                {data.statuses.map((item) => (
+                    <LegendRow key={item.value} color={STATUS_COLOR[item.value] ?? FALLBACK_COLOR} label={item.label} count={item.count} />
+                ))}
+            </div>
+
+            <div className="mt-5 border-t pt-4">
+                <p className="mb-3 text-sm font-medium">Verified POs by delivery progress</p>
+                {verifiedTotal === 0 ? (
+                    <p className="text-sm text-muted-foreground">No open verified POs yet.</p>
+                ) : (
+                    <>
+                        <StackedBar
+                            label="Verified POs by delivery progress"
+                            segments={data.verified_progress.map((item) => ({
+                                value: item.count,
+                                className: PROGRESS_COLOR[item.value] ?? FALLBACK_COLOR,
+                            }))}
+                        />
+                        <div className="mt-3 grid gap-2">
+                            {data.verified_progress.map((item) => (
+                                <LegendRow key={item.value} color={PROGRESS_COLOR[item.value] ?? FALLBACK_COLOR} label={item.label} count={item.count} />
+                            ))}
+                        </div>
+                    </>
+                )}
+            </div>
+        </WidgetCard>
+    );
+}
+
+export function OverdueWidget({ data }: { data: NonNullable<DashboardWidgets['overdue']> }) {
+    const description =
+        data.grace_days === null
+            ? 'Verified POs past their due date and not fully delivered · grace period not set yet'
+            : `Verified POs past their due date and not fully delivered · grace period ${data.grace_days} days`;
+
+    return (
+        <WidgetCard title="Overdue POs" description={description}>
+            {data.rows.length === 0 ? (
+                <EmptyNote positive>Nothing is overdue right now.</EmptyNote>
+            ) : (
+                <ul className="-my-1 divide-y">
+                    {data.rows.map((row) => {
+                        const body = (
+                            <div className="flex items-center justify-between gap-3 px-1 py-2.5">
+                                <div className="min-w-0">
+                                    <div className="truncate text-sm font-medium">{row.po_number}</div>
+                                    <div className="truncate text-xs text-muted-foreground">
+                                        {row.supplier} · due {orDash(row.due_date)} · {row.progress}
+                                    </div>
+                                </div>
+                                <Badge variant={row.past_grace ? 'destructive' : 'secondary'} className="shrink-0">
+                                    {row.days_late}d late{row.past_grace ? ' · past grace' : ''}
+                                </Badge>
+                            </div>
+                        );
+
+                        return (
+                            <li key={row.id}>
+                                {data.can_open ? (
+                                    <Link href={`/purchase-orders/${row.id}`} className="block rounded-md transition-colors hover:bg-muted/50">
+                                        {body}
+                                    </Link>
+                                ) : (
+                                    body
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+            {data.total > data.rows.length && (
+                <p className="mt-3 text-xs text-muted-foreground">
+                    Showing the {data.rows.length} most late of {data.total} overdue POs.
+                </p>
+            )}
+        </WidgetCard>
+    );
+}
+
+const BAR_AREA_PX = 96; // tallest bar; the count label sits above it
+
+export function TransactionsWidget({ data }: { data: NonNullable<DashboardWidgets['transactions']> }) {
+    const days = data.days;
+    const max = Math.max(1, ...days.map((day) => day.count));
+    const quiet = days.every((day) => day.count === 0);
+    const middle = days[Math.floor(days.length / 2)];
+    const last = days.length - 1;
+
+    return (
+        <WidgetCard
+            title={`Deliveries, last ${days.length} days`}
+            description={`${data.total} recorded in total · one delivery = one IAR · voided not counted`}
+        >
+            {quiet ? (
+                <EmptyNote>No deliveries in the last {days.length} days.</EmptyNote>
+            ) : (
+                <>
+                    <div className="relative" role="img" aria-label={`Deliveries recorded per day, peak ${max} a day`}>
+                        <div className="pointer-events-none absolute inset-x-0 top-4 bottom-0 flex flex-col justify-between">
+                            <div className="border-t border-dashed" />
+                            <div className="border-t border-dashed" />
+                            <div className="border-t" />
+                        </div>
+                        <div className="relative flex items-end gap-1.5" style={{ height: BAR_AREA_PX + 16 }}>
+                            {days.map((day, index) => (
+                                <div
+                                    key={day.date}
+                                    className="flex h-full flex-1 flex-col items-center justify-end gap-0.5"
+                                    title={`${day.label}: ${day.count} ${day.count === 1 ? 'delivery' : 'deliveries'}`}
+                                >
+                                    {day.count > 0 && <span className="text-[10px] leading-none tabular-nums text-muted-foreground">{day.count}</span>}
+                                    <div
+                                        className={cn(
+                                            'w-full rounded-t',
+                                            day.count === 0 ? 'bg-muted' : index === last ? 'bg-[#0f8a3e]' : 'bg-[#0f8a3e]/60',
+                                        )}
+                                        style={{ height: day.count === 0 ? 2 : Math.max(6, Math.round((day.count / max) * BAR_AREA_PX)) }}
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                    <div className="mt-2 flex justify-between text-[11px] text-muted-foreground">
+                        <span>{days[0]?.label}</span>
+                        <span>{middle?.label}</span>
+                        <span>{days[last]?.label} · today {data.today}</span>
+                    </div>
+                </>
+            )}
+        </WidgetCard>
+    );
+}
+
+export function SupplierWidget({ data }: { data: NonNullable<DashboardWidgets['suppliers']> }) {
+    return (
+        <WidgetCard
+            title="Low-performing suppliers"
+            description={`Most overdue POs right now · suppliers with at least ${data.min_pos} verified POs`}
+        >
+            {data.rows.length === 0 ? (
+                <EmptyNote positive>No ranked supplier has overdue POs.</EmptyNote>
+            ) : (
+                <ol className="space-y-3">
+                    {data.rows.map((row, index) => (
+                        <li key={row.supplier_id} className="space-y-1.5">
+                            <div className="flex items-center gap-3">
+                                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium">
+                                    {index + 1}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                    <div className="truncate text-sm font-medium">{row.name}</div>
+                                    <div className="text-xs text-muted-foreground">
+                                        {row.overdue} of {row.verified} verified POs overdue
+                                    </div>
+                                </div>
+                                <Badge variant={row.share >= 50 ? 'destructive' : 'secondary'}>{row.share}%</Badge>
+                            </div>
+                            <div className="ml-9 h-1.5 rounded-full bg-muted">
+                                <div
+                                    className={cn('h-1.5 rounded-full', row.share >= 50 ? 'bg-destructive' : 'bg-[#0f8a3e]')}
+                                    style={{ width: `${Math.min(100, row.share)}%` }}
+                                />
+                            </div>
+                        </li>
+                    ))}
+                </ol>
+            )}
+        </WidgetCard>
+    );
+}
+
+export function PropertyWidget({ data }: { data: NonNullable<DashboardWidgets['property']> }) {
+    return (
+        <WidgetCard title="Property documentation pending" description="Delivered lines waiting for the Inventory Team">
+            <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-2xl font-semibold tabular-nums">{data.pending_decision}</div>
+                    <p className="text-xs text-muted-foreground">waiting for the equipment decision</p>
+                </div>
+                <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-2xl font-semibold tabular-nums">{data.pending_documents}</div>
+                    <p className="text-xs text-muted-foreground">waiting for PAR, Sub-PAR or ICS</p>
+                </div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                {data.provisional ? (
+                    <span className="text-muted-foreground">PAR and ICS value limits are still provisional.</span>
+                ) : (
+                    <span />
+                )}
+                <Link href="/property-documents" className="text-sm text-[#0f8a3e] underline-offset-4 hover:underline dark:text-[#f5e400]">
+                    Open Property Documents
+                </Link>
+            </div>
+        </WidgetCard>
+    );
+}
