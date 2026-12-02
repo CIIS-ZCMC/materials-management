@@ -2,7 +2,7 @@
 
 This guide explains how to run the system so your office mates on the same Wi-Fi or LAN can access it through your laptop's IPv4 address.
 
-**Your laptop's IPv4:** `10.10.175.89`
+**Your laptop's IPv4:** `10.10.177.234`
 *(If this changes, update it everywhere it appears below: the URLs, `vite.config.ts`, and `.env`.)*
 
 ---
@@ -28,7 +28,7 @@ This guide explains how to run the system so your office mates on the same Wi-Fi
 
 > ### ⚠️ The `composer dev` rule
 > `composer dev` **only works for you, locally.** It binds to `localhost` (127.0.0.1).
-> - You **cannot** use `http://10.10.175.89:8000` while it is running.
+> - You **cannot** use `http://10.10.177.234:8000` while it is running.
 > - Your office mate **cannot** connect (they'll see `ERR_CONNECTION_REFUSED`).
 >
 > **To share the app, use Method B or C instead of `composer dev`.**
@@ -44,7 +44,7 @@ Do these before sharing for the first time (and re-check them if your IP changes
 To prevent the **419 Page Expired** error, make sure `.env` contains:
 
 ```env
-APP_URL=http://10.10.175.89:8000
+APP_URL=http://10.10.177.234:8000
 SESSION_DOMAIN=null
 ```
 
@@ -70,7 +70,7 @@ Set the `hmr` block to your IP:
 server: {
     host: '0.0.0.0',
     hmr: {
-        host: '10.10.175.89', // Must match your current IP
+        host: '10.10.177.234', // Must match your current IP
     },
     // ...
 }
@@ -103,7 +103,7 @@ Use this when your mate just needs to look at the app right now and you don't ne
    ```powershell
    php artisan serve --host=0.0.0.0 --port=8000
    ```
-4. Tell your mate to open: **<http://10.10.175.89:8000>**
+4. Tell your mate to open: **<http://10.10.177.234:8000>**
 
 > **Note:** Re-run `npm run build` every time you change React code.
 
@@ -125,7 +125,7 @@ php artisan serve --host=0.0.0.0 --port=8000
 npm run dev -- --host
 ```
 
-Your mate opens: **<http://10.10.175.89:8000>**
+Your mate opens: **<http://10.10.177.234:8000>**
 
 ---
 
@@ -133,10 +133,10 @@ Your mate opens: **<http://10.10.175.89:8000>**
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| **"419 Page Expired"** when logging in | Laravel's security token is mismatched from switching between `localhost` and `10.10.175.89`. | Clear browser cookies for `10.10.175.89:8000`, or use an Incognito window. Also confirm `hmr.host` in `vite.config.ts` is your IP. |
+| **"419 Page Expired"** when logging in | Laravel's security token is mismatched from switching between `localhost` and `10.10.177.234`. | Clear browser cookies for `10.10.177.234:8000`, or use an Incognito window. Also confirm `hmr.host` in `vite.config.ts` is your IP. |
 | **Black screen / no CSS** on your mate's browser | Vite isn't running with `--host`, or `hmr.host` in `vite.config.ts` is `localhost`. | Use Method B (`npm run build`), or fix your Vite config. |
 | **Mate can't connect at all** | Windows Firewall is blocking the ports. | See [2.2 Windows Firewall](#22-windows-firewall): allow TCP `8000` and `5173`, and set the network to Private. |
-| **"Network Error" / timeout** on mate's PC | Client Isolation (common on hospital/office Wi-Fi) blocks laptop-to-laptop traffic. | Ask IT whether the network blocks it. Test by having your mate run `ping 10.10.175.89` in Command Prompt. If it fails, the network is blocking you. |
+| **"Network Error" / timeout** on mate's PC | Client Isolation (common on hospital/office Wi-Fi) blocks laptop-to-laptop traffic. | Ask IT whether the network blocks it. Test by having your mate run `ping 10.10.177.234` in Command Prompt. If it fails, the network is blocking you. |
 
 ### Quick checklist when something fails
 
@@ -144,4 +144,4 @@ Your mate opens: **<http://10.10.175.89:8000>**
 - [ ] IP in `.env`, `vite.config.ts`, and the URL matches your current IPv4 (`ipconfig`)
 - [ ] Ran `php artisan optimize:clear` after editing `.env`
 - [ ] Firewall allows ports `8000` and `5173`; network profile is Private
-- [ ] Mate can `ping 10.10.175.89`
+- [ ] Mate can `ping 10.10.177.234`

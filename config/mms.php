@@ -357,9 +357,13 @@ return [
     |                    no_voided           no delivery of the review was voided
     |                    property_docs       every delivered line has its equipment decision and PAR / Sub-PAR / ICS (step 6.2)
     |                    amount_check        typed Amount against quantity x price (step 6.1d), information only
-    | supplier_checklist  a SAMPLE (`sample` true) taken from the abbreviations of the old "Transmittal to Procurement" sheet;
-    |                  the meaning of OSS and ITR is a guess. required: true = must be marked OK or N/A. Replace this list when
-    |                  the MMS Office sends the real checklist (one place, no code change).
+    | supplier_checklist  one list per MODE OF PROCUREMENT (the PO's `mode_of_procurement` text, matched through `mode_map`),
+    |                  read from the ZCMC "Checklist for Alternative Procurement" forms (Payment column), `sample` true until the
+    |                  MMS Office confirms them. A review COPIES the list it started with (form, revision and items), so a later
+    |                  change here never alters an open review. A PO with no mode, or one not in `mode_map`, gets `fallback_form`
+    |                  and the page says so. required: true = must be marked OK or N/A; false = "if applicable", never blocks.
+    |                  The DV itself, the IAR, the charge invoice / DR and the ICS are NOT listed: the system holds or makes
+    |                  them (delivery documents check, property check, step 7.2). To change a form: edit it here, no code change.
     */
     'dv' => [
         'provisional' => true,
@@ -382,15 +386,144 @@ return [
 
         'supplier_checklist' => [
             'sample' => true,
-            'items' => [
-                ['key' => 'oss', 'label' => 'OSS (meaning to be confirmed)', 'required' => true],
-                ['key' => 'itr', 'label' => 'ITR (meaning to be confirmed)', 'required' => true],
-                ['key' => 'philgeps', 'label' => 'PhilGEPS registration', 'required' => true],
-                ['key' => 'mayors_permit', 'label' => "Mayor's permit", 'required' => true],
-                ['key' => 'signed_po', 'label' => 'Signed (scanned) PO', 'required' => true],
-                ['key' => 'coa_transmittal', 'label' => 'COA transmittal', 'required' => true],
-                ['key' => 'bac_resolution', 'label' => 'BAC resolution', 'required' => true],
-                ['key' => 'invitation_to_bid', 'label' => 'Invitation to bid', 'required' => true],
+
+            // The PO's "Mode of procurement" text (print.procurement_modes) => the form below. Compared without case.
+            'mode_map' => [
+                'Competitive/Public Bidding' => 'competitive',
+                'Nego. Proc. - Small Value Procurement' => 'small_value',
+                'Nego. Proc. - Emergency Cases' => 'emergency',
+            ],
+
+            // Used when the PO has no mode, or a mode that is not in the map. The review page says so.
+            'fallback_form' => 'competitive',
+
+            'forms' => [
+                'competitive' => [
+                    'label' => 'Checklist for Alternative Procurement: Competitive',
+                    'form_no' => 'ZCMC-F-ACCTG-06-G',
+                    'revision' => '3',
+                    'effectivity' => 'July 21, 2026',
+                    'items' => [
+                        ['key' => 'po_conformed', 'label' => 'Approved Purchase Order conformed by the supplier', 'required' => true],
+                        ['key' => 'burs_obr', 'label' => "BUR's / OBR's", 'required' => true],
+                        ['key' => 'ntp_signed', 'label' => 'Notice to Proceed (signed)', 'required' => true],
+                        ['key' => 'noa_signed', 'label' => 'Notice of Award (signed)', 'required' => true],
+                        ['key' => 'bac_resolution', 'label' => 'BAC Resolution', 'required' => true],
+                        ['key' => 'purchase_request', 'label' => 'Purchase Request (PR)', 'required' => true],
+                        ['key' => 'caf', 'label' => 'Certification as to Availability of Funds (CAF)', 'required' => true],
+                        ['key' => 'mayors_permit', 'label' => "Mayor's / Business Permit (old permit and receipt for renewal if expired)", 'required' => true],
+                        ['key' => 'philgeps_award_posting', 'label' => 'PhilGEPS posting of Award, PO and NTP', 'required' => true],
+                        ['key' => 'website_award_posting', 'label' => 'Website posting of Award, PO and NTP', 'required' => true],
+                        ['key' => 'coa_transmittal', 'label' => 'COA Transmittal', 'required' => true],
+                        ['key' => 'philgeps_cert', 'label' => 'PhilGEPS Certificate of Registration (Platinum)', 'required' => true],
+                        ['key' => 'oss', 'label' => 'Omnibus Sworn Statement (OSS)', 'required' => true],
+                        ['key' => 'abstract_of_bids', 'label' => 'Abstract of Bids', 'required' => true],
+                        ['key' => 'sealed_bids', 'label' => 'Sealed Bids', 'required' => true],
+                        ['key' => 'philgeps_posting_itb', 'label' => 'PhilGEPS posting of Invitation to Bid', 'required' => true],
+                        ['key' => 'website_posting_itb', 'label' => 'Website posting of Invitation to Bid', 'required' => true],
+                        ['key' => 'fda_cpr', 'label' => 'FDA Certificate of Product Registration / Certificate of Medical Devices Registration (if applicable)', 'required' => false],
+                        ['key' => 'fda_lto', 'label' => 'FDA License to Operate (if applicable)', 'required' => false],
+                        ['key' => 'stock_position', 'label' => 'Stock Position (for stocking)', 'required' => false],
+                        ['key' => 'delivery_schedule', 'label' => 'Delivery Schedule (if applicable)', 'required' => false],
+                        ['key' => 'warranty_cert', 'label' => 'Warranty Certificate (for equipment)', 'required' => false],
+                        ['key' => 'calibration_cert', 'label' => 'Calibration Certificate (for equipment, if applicable)', 'required' => false],
+                        ['key' => 'training_cert', 'label' => 'Certificate of Training (for equipment, if applicable)', 'required' => false],
+                        ['key' => 'guarantee_letter', 'label' => 'Guarantee Letter of Supplier (if applicable)', 'required' => false],
+                        ['key' => 'par_receipt', 'label' => 'Property Acknowledgment Receipt (equipment of 50,000 php and above)', 'required' => false],
+                        ['key' => 'vat_exempt_cert', 'label' => 'Updated certificate of VAT-exempt medicines / medical devices (Covid-19, until Dec. 31, 2023 only)', 'required' => false],
+                        ['key' => 'extension_request', 'label' => 'Letter of request for extension of delivery term / waiver of liquidated damages (if applicable)', 'required' => false],
+                        ['key' => 'extension_approved', 'label' => 'Approved letter for extension (if applicable)', 'required' => false],
+                        ['key' => 'participants_list', 'label' => 'List of participants for seminars / trainings (if applicable)', 'required' => false],
+                        ['key' => 'recipients_list', 'label' => 'List of recipients for tokens / giveaways / souvenirs (if applicable)', 'required' => false],
+                        ['key' => 'cancellation_letter', 'label' => 'Letter of cancellation for undelivered items (if applicable)', 'required' => false],
+                        ['key' => 'cancellation_reply', 'label' => 'Reply letter to the cancellation (ZCMC, if applicable)', 'required' => false],
+                        ['key' => 'ld_certification', 'label' => 'Certification on the date for computation of liquidating damages (if applicable)', 'required' => false],
+                    ],
+                ],
+                'small_value' => [
+                    'label' => 'Checklist for Alternative Procurement: Small Value',
+                    'form_no' => 'ZCMC-F-ACCTG-06-C',
+                    'revision' => '3',
+                    'effectivity' => 'July 21, 2026',
+                    'items' => [
+                        ['key' => 'po_conformed', 'label' => 'Approved Purchase Order conformed by the supplier', 'required' => true],
+                        ['key' => 'burs_obr', 'label' => "BUR's / OBR's", 'required' => true],
+                        ['key' => 'ntp_signed', 'label' => 'Notice to Proceed (signed)', 'required' => true],
+                        ['key' => 'noa_signed', 'label' => 'Notice of Award (signed)', 'required' => true],
+                        ['key' => 'bac_resolution', 'label' => 'BAC Resolution', 'required' => true],
+                        ['key' => 'purchase_request', 'label' => 'Purchase Request (PR)', 'required' => true],
+                        ['key' => 'caf', 'label' => 'Certification as to Availability of Funds (CAF)', 'required' => true],
+                        ['key' => 'mayors_permit', 'label' => "Mayor's / Business Permit (old permit and receipt for renewal if expired)", 'required' => true],
+                        ['key' => 'certification_svp', 'label' => 'Certification for Small Value Procurement', 'required' => true],
+                        ['key' => 'philgeps_award_posting', 'label' => 'PhilGEPS posting of Award (ABC above 50,000)', 'required' => true],
+                        ['key' => 'website_award_posting', 'label' => 'Website posting of Award, PO and NTP (if necessary)', 'required' => true],
+                        ['key' => 'abstract_of_quotations', 'label' => 'Abstract of Quotations with validation', 'required' => true],
+                        ['key' => 'price_quotations', 'label' => 'Price Quotations with validation (at least 3)', 'required' => true],
+                        ['key' => 'document_request_list', 'label' => 'Document Request List', 'required' => true],
+                        ['key' => 'philgeps_cert', 'label' => 'PhilGEPS Organization ID / PhilGEPS Certification (for Red Membership - Merchant Details from PhilGEPS)', 'required' => true],
+                        ['key' => 'philgeps_posting_itb', 'label' => 'PhilGEPS posting of Invitation to Bid', 'required' => true],
+                        ['key' => 'website_posting_itb', 'label' => 'Website posting of Invitation to Bid', 'required' => true],
+                        ['key' => 'itr', 'label' => 'Annual Income Tax Return (ITR, above 500,000 php)', 'required' => true],
+                        ['key' => 'oss', 'label' => 'Omnibus Sworn Statement (OSS, above 50,000 php)', 'required' => true],
+                        ['key' => 'fda_cpr', 'label' => 'FDA Certificate of Product Registration / Certificate of Medical Devices Registration (if applicable)', 'required' => false],
+                        ['key' => 'fda_lto', 'label' => 'FDA License to Operate (if applicable)', 'required' => false],
+                        ['key' => 'stock_position', 'label' => 'Stock Position (for stocking)', 'required' => false],
+                        ['key' => 'evaluation', 'label' => 'Evaluation (if not the lowest bidder / tie bids)', 'required' => false],
+                        ['key' => 'technical_specs', 'label' => 'Technical Specifications (if applicable)', 'required' => false],
+                        ['key' => 'warranty_cert', 'label' => 'Warranty Certificate (for equipment)', 'required' => false],
+                        ['key' => 'calibration_cert', 'label' => 'Calibration Certificate (for equipment, if applicable)', 'required' => false],
+                        ['key' => 'training_cert', 'label' => 'Certificate of Training (for equipment, if applicable)', 'required' => false],
+                        ['key' => 'guarantee_letter', 'label' => 'Guarantee Letter of Supplier (if applicable)', 'required' => false],
+                        ['key' => 'par_receipt', 'label' => 'Property Acknowledgment Receipt (equipment of 50,000 php and above)', 'required' => false],
+                        ['key' => 'vat_exempt_cert', 'label' => 'Updated certificate of VAT-exempt medicines / medical devices (Covid-19, until Dec. 31, 2023 only)', 'required' => false],
+                        ['key' => 'extension_request', 'label' => 'Letter of request for extension of delivery term / waiver of liquidated damages (if applicable)', 'required' => false],
+                        ['key' => 'extension_approved', 'label' => 'Approved letter for extension (if applicable)', 'required' => false],
+                        ['key' => 'participants_list', 'label' => 'List of participants for seminars / trainings (if applicable)', 'required' => false],
+                        ['key' => 'recipients_list', 'label' => 'List of recipients for tokens / giveaways / souvenirs (if applicable)', 'required' => false],
+                        ['key' => 'cancellation_letter', 'label' => 'Letter of cancellation for undelivered items (if applicable)', 'required' => false],
+                        ['key' => 'cancellation_reply', 'label' => 'Reply letter to the cancellation (ZCMC, if applicable)', 'required' => false],
+                        ['key' => 'ld_certification', 'label' => 'Certification on the date for computation of liquidating damages (if applicable)', 'required' => false],
+                    ],
+                ],
+                'emergency' => [
+                    'label' => 'Checklist for Alternative Procurement: Emergency',
+                    'form_no' => 'ZCMC-F-ACCTG-06-D',
+                    'revision' => '4',
+                    'effectivity' => 'July 21, 2026',
+                    'items' => [
+                        ['key' => 'po_conformed', 'label' => 'Approved Purchase Order conformed by the supplier', 'required' => true],
+                        ['key' => 'burs_obr', 'label' => "BUR's / OBR's", 'required' => true],
+                        ['key' => 'ntp_signed', 'label' => 'Notice to Proceed (signed)', 'required' => true],
+                        ['key' => 'noa_signed', 'label' => 'Notice of Award (signed)', 'required' => true],
+                        ['key' => 'bac_resolution', 'label' => 'BAC Resolution', 'required' => true],
+                        ['key' => 'purchase_request', 'label' => 'Purchase Request (PR)', 'required' => true],
+                        ['key' => 'caf', 'label' => 'Certification as to Availability of Funds (CAF)', 'required' => true],
+                        ['key' => 'mayors_permit', 'label' => "Mayor's / Business Permit (old permit and receipt for renewal if expired)", 'required' => true],
+                        ['key' => 'website_award_posting', 'label' => 'Website posting of Award, PO (NTP if necessary)', 'required' => true],
+                        ['key' => 'price_quotations', 'label' => 'Price Quotations with validation', 'required' => true],
+                        ['key' => 'itr', 'label' => 'Annual Income Tax Return (ITR, above 500,000 php)', 'required' => true],
+                        ['key' => 'oss', 'label' => 'Omnibus Sworn Statement (OSS, above 50,000 php)', 'required' => true],
+                        ['key' => 'certificate_of_emergency', 'label' => 'Certificate of Emergency', 'required' => true],
+                        ['key' => 'invitation_to_bid', 'label' => 'Invitation to bid', 'required' => true],
+                        ['key' => 'fda_cpr', 'label' => 'FDA Certificate of Product Registration / Certificate of Medical Devices Registration (if applicable)', 'required' => false],
+                        ['key' => 'fda_lto', 'label' => 'FDA License to Operate (if applicable)', 'required' => false],
+                        ['key' => 'stock_position', 'label' => 'Stock Position (for stocking)', 'required' => false],
+                        ['key' => 'stocking_justification', 'label' => 'Justification for stocking items for more than one month (if applicable)', 'required' => false],
+                        ['key' => 'warranty_cert', 'label' => 'Warranty Certificate (for equipment)', 'required' => false],
+                        ['key' => 'calibration_cert', 'label' => 'Calibration Certificate (for equipment, if applicable)', 'required' => false],
+                        ['key' => 'training_cert', 'label' => 'Certificate of Training (for equipment, if applicable)', 'required' => false],
+                        ['key' => 'guarantee_letter', 'label' => 'Guarantee Letter of Supplier (if applicable)', 'required' => false],
+                        ['key' => 'par_receipt', 'label' => 'Property Acknowledgment Receipt (equipment of 50,000 php and above)', 'required' => false],
+                        ['key' => 'vat_exempt_cert', 'label' => 'Updated certificate of VAT-exempt medicines / medical devices (Covid-19, until Dec. 31, 2023 only)', 'required' => false],
+                        ['key' => 'extension_request', 'label' => 'Letter of request for extension of delivery term / waiver of liquidated damages (if applicable)', 'required' => false],
+                        ['key' => 'extension_approved', 'label' => 'Approved letter for extension (if applicable)', 'required' => false],
+                        ['key' => 'participants_list', 'label' => 'List of participants for seminars / trainings (if applicable)', 'required' => false],
+                        ['key' => 'recipients_list', 'label' => 'List of recipients for tokens / giveaways / souvenirs (if applicable)', 'required' => false],
+                        ['key' => 'cancellation_letter', 'label' => 'Letter of cancellation for undelivered items (if applicable)', 'required' => false],
+                        ['key' => 'cancellation_reply', 'label' => 'Reply letter to the cancellation (ZCMC, if applicable)', 'required' => false],
+                        ['key' => 'ld_certification', 'label' => 'Certification on the date for computation of liquidating damages (if applicable)', 'required' => false],
+                    ],
+                ],
             ],
         ],
     ],
@@ -472,6 +605,7 @@ return [
             'deliveries' => 'Deliveries',
             'checklist' => 'Supplier checklist',
             'override_failures' => 'Waived checks',
+            'checklist_form' => 'Checklist form',
         ],
 
         'events' => [

@@ -18,7 +18,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
         
         // Add this line to trust your local network IP
-        $middleware->trustHosts(at: ['10.10.175.89', 'localhost', '127.0.0.1']);
+       $middleware->trustHosts(at: array_filter([
+    parse_url((string) env('APP_URL'), PHP_URL_HOST),
+    'localhost',
+    '127.0.0.1',
+]));
 
         $middleware->web(append: [
             HandleAppearance::class,

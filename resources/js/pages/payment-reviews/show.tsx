@@ -40,7 +40,11 @@ type Review = {
     created_at: string;
     deliveries: DeliveryRow[];
     checks: Check[];
-    checklist: { sample: boolean; items: ChecklistItem[] };
+    checklist: {
+        sample: boolean;
+        form: { label: string; form_no: string | null; revision: string | null; effectivity: string | null; mode: string | null; fallback: boolean };
+        items: ChecklistItem[];
+    };
     override: { reason: string | null; by: string | null; at: string; waived: string[]; covers_now: boolean } | null;
     void: { reason: string | null; by: string | null; at: string | null } | null;
     can: { edit_checklist: boolean; override: boolean; void: boolean };
@@ -117,6 +121,29 @@ export default function PaymentReviewShow({ review }: { review: Review }) {
         router.put(`${base}/checklist`, { items }, visit);
     }
 
+    // Quick fill (browser only, nothing is saved until "Save checklist"): fill what is still blank, then change the few exceptions.
+    function fillBlank(filter: (item: ChecklistItem) => boolean, state: 'ok' | 'na') {
+        setMarks((current) =>
+            Object.fromEntries(
+                review.checklist.items.map((item) => {
+                    const mark = current[item.key] ?? { state: '', note: '' };
+
+                    return [item.key, !mark.state && filter(item) ? { ...mark, state } : mark];
+                }),
+            ),
+        );
+        setError(null);
+    }
+
+    function undoChanges() {
+        setMarks(Object.fromEntries(review.checklist.items.map((item) => [item.key, { state: item.state ?? '', note: item.note ?? '' }])));
+        setError(null);
+    }
+
+    const markedCount = review.checklist.items.filter((item) => marks[item.key]?.state).length;
+    const requiredBlank = review.checklist.items.filter((item) => item.required && !marks[item.key]?.state).length;
+    const changed = review.checklist.items.some((item) => (marks[item.key]?.state ?? '') !== (item.state ?? '') || (marks[item.key]?.note ?? '') !== (item.note ?? ''));
+
     const open = review.status.value === 'open';
 
     return (
@@ -181,7 +208,7 @@ export default function PaymentReviewShow({ review }: { review: Review }) {
                 {/* 3. Supplier document checklist */}
                 <SectionCard
                     title="Supplier document checklist"
-                    description="Mark each item OK, Missing or N/A. A required item that is Missing or not marked fails the check above."
+                    description="Mark each item OK, Missing or N/A. A required item that is Missing or not marked fails the check above. Items marked if applicable never fail it."
                     actions={
                         review.can.edit_checklist && (
                             <Button type="button" size="sm" disabled={busy} onClick={saveChecklist}>
@@ -190,15 +217,55 @@ export default function PaymentReviewShow({ review }: { review: Review }) {
                         )
                     }
                 >
-                    {review.checklist.sample && <Notice tone="info">This list is a sample until the MMS Office sends the real one.</Notice>}
+                    <p className="text-sm font-medium">
+                        {review.checklist.form.label}
+                        {review.checklist.form.form_no && (
+                            <span className="ml-2 font-normal text-muted-foreground">
+                                {review.checklist.form.form_no}
+                                {review.checklist.form.revision ? `, Rev. ${review.checklist.form.revision}` : ''}
+                                {review.checklist.form.effectivity ? `, effective ${review.checklist.form.effectivity}` : ''}
+                            </span>
+                        )}
+                    </p>
+                    {review.checklist.form.fallback && (
+                        <Notice tone="warning">
+                            {review.checklist.form.mode
+                                ? `The PO's mode of procurement ("${review.checklist.form.mode}") has no checklist of its own yet, so this list is used.`
+                                : 'The PO has no mode of procurement, so this list is used. Set the mode on the PO and start a new review to get the right list.'}
+                        </Notice>
+                    )}
+                    {review.checklist.sample && <Notice tone="info">The lists were read from the office forms and are pending MMS confirmation.</Notice>}
                     {review.reasons.edit_checklist && <p className="text-sm text-muted-foreground">{review.reasons.edit_checklist}</p>}
+
+                    {review.can.edit_checklist && (
+                        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed bg-muted/30 p-3">
+                            <span className="text-sm text-muted-foreground">Quick fill (only items not marked yet):</span>
+                            <Button type="button" size="sm" variant="outline" onClick={() => fillBlank(() => true, 'ok')}>
+                                Mark all OK
+                            </Button>
+                            <Button type="button" size="sm" variant="outline" onClick={() => fillBlank((item) => item.required, 'ok')}>
+                                Mark required OK
+                            </Button>
+                            <Button type="button" size="sm" variant="outline" onClick={() => fillBlank((item) => !item.required, 'na')}>
+                                Mark "if applicable" N/A
+                            </Button>
+                            <Button type="button" size="sm" variant="ghost" disabled={!changed} onClick={undoChanges}>
+                                Undo unsaved changes
+                            </Button>
+                        </div>
+                    )}
+                    <p className="text-sm text-muted-foreground">
+                        {markedCount} of {review.checklist.items.length} marked
+                        {requiredBlank > 0 ? `, ${requiredBlank} required not marked yet` : ', every required item is marked'}
+                        {changed ? '. You have unsaved changes: press Save checklist.' : '.'}
+                    </p>
 
                     <ul className="space-y-2">
                         {review.checklist.items.map((item) => (
                             <li key={item.key} className="grid gap-2 rounded-lg border bg-background p-3 sm:grid-cols-[1fr_9rem_1fr] sm:items-center">
                                 <Label htmlFor={`state-${item.key}`} className="break-words">
                                     {item.label}
-                                    {item.required && <span className="ml-1 text-xs font-normal text-muted-foreground">(required)</span>}
+                                    <span className="ml-1 text-xs font-normal text-muted-foreground">{item.required ? '(required)' : '(if applicable)'}</span>
                                 </Label>
                                 <select
                                     id={`state-${item.key}`}

@@ -24,6 +24,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $override_by
  * @property Carbon|null $override_at
  * @property array<string, array{label: string, subjects: list<int|string>, reason: string|null}>|null $override_snapshot
+ * @property array<string, mixed>|null $checklist_snapshot the supplier checklist copied at start (form, revision, items)
  * @property string|null $void_reason
  * @property int|null $voided_by
  * @property Carbon|null $voided_at
@@ -32,6 +33,7 @@ use Illuminate\Support\Carbon;
  *
  * Not mass-assignable on purpose:
  * - status: changed only through App\Support\StatusTransition::apply()
+ * - checklist_snapshot: set only by PaymentReviewService::create()
  * - override_*: set only by PaymentReviewService::recordOverride()
  * - void_*: set only by PaymentReviewService::void()
  * - created_by: set only by PaymentReviewService::create()
@@ -54,6 +56,7 @@ class PaymentReview extends Model
             'status' => PaymentReviewStatus::class,
             'rule_provisional' => 'boolean',
             'override_snapshot' => 'array',
+            'checklist_snapshot' => 'array',
             'override_at' => 'datetime',
             'voided_at' => 'datetime',
         ];

@@ -155,9 +155,17 @@ function dvrev_latest(): PaymentReview
     return PaymentReview::query()->latest('id')->firstOrFail();
 }
 
+/** The keys of the review's own checklist (the list it copied when it started). @return list<string> */
+function dvrev_keys(PaymentReview $review, bool $requiredOnly = false): array
+{
+    $items = PaymentReadinessRule::checklistFor($review->fresh())['items'];
+
+    return array_values(array_map(fn (array $item) => $item['key'], $requiredOnly ? array_filter($items, fn (array $item) => $item['required']) : $items));
+}
+
 function dvrev_mark_all(User $user, PaymentReview $review, string $state = 'ok')
 {
-    $items = array_map(fn (array $item) => ['key' => $item['key'], 'state' => $state], config('mms.dv.supplier_checklist.items'));
+    $items = array_map(fn (string $key) => ['key' => $key, 'state' => $state], dvrev_keys($review));
 
     return test()->actingAs($user)->put("/payment-reviews/{$review->id}/checklist", ['items' => $items]);
 }
@@ -175,6 +183,19 @@ function dvrev_ready(): array
     dvrev_mark_all($processor, $review)->assertSessionHasNoErrors();
 
     return [$po, $line, $delivery, $item, $review, $processor];
+}
+
+/** A review started for a PO that has the given mode of procurement (null = none). Nothing is marked. */
+function dvrev_started(?string $mode): PaymentReview
+{
+    [$po, [$line]] = dvrev_po([10]);
+    $po->forceFill(['mode_of_procurement' => $mode])->save();
+    $delivery = dvrev_delivery($po);
+    dvrev_line($delivery, $line);
+
+    dvrev_review(dvrev_processor(), $po, [$delivery])->assertSessionHasNoErrors();
+
+    return dvrev_latest();
 }
 
 function dvrev_eval(PaymentReview $review): array
@@ -338,7 +359,7 @@ it('fails delivery_documents (waivable) when a delivery is reopened', function (
 
 it('fails supplier_checklist for an item not marked, a missing item, and passes with n/a', function () {
     [, , , , $review, $processor] = dvrev_ready();
-    $keys = array_column(config('mms.dv.supplier_checklist.items'), 'key');
+    $keys = dvrev_keys($review, requiredOnly: true);
 
     // missing
     $this->actingAs($processor)->put("/payment-reviews/{$review->id}/checklist", ['items' => [['key' => $keys[0], 'state' => 'missing', 'note' => 'Not sent']]])->assertSessionHasNoErrors();
@@ -500,7 +521,7 @@ it('covers only what it snapshots: a later new failure needs a new override', fu
     expect(dvrev_eval($review)['state'])->toBe(PaymentReadinessRule::READY_WITH_OVERRIDE);
 
     $this->actingAs($processor)->put("/payment-reviews/{$review->id}/checklist", [
-        'items' => [['key' => config('mms.dv.supplier_checklist.items.0.key'), 'state' => 'missing']],
+        'items' => [['key' => dvrev_keys($review, requiredOnly: true)[0], 'state' => 'missing']],
     ])->assertSessionHasNoErrors();
 
     expect(dvrev_failed($review))->toContain('supplier_checklist')
@@ -555,7 +576,7 @@ it('refuses the override in the Service too (second line of defence), and an ove
 
 it('saves the checklist, audits the change, and refuses an unknown item or state', function () {
     [, , , , $review, $processor] = dvrev_ready();
-    $key = config('mms.dv.supplier_checklist.items.1.key');
+    $key = dvrev_keys($review, requiredOnly: true)[1];
 
     $this->actingAs($processor)->put("/payment-reviews/{$review->id}/checklist", ['items' => [['key' => $key, 'state' => 'missing', 'note' => 'Asked the supplier']]])->assertSessionHasNoErrors();
 
@@ -690,6 +711,8 @@ it('sends the review page its checks, deliveries, checklist and buttons', functi
             ->has('review.deliveries', 1)
             ->has('review.checks', 7)
             ->where('review.checklist.sample', true)
+            ->where('review.checklist.form.fallback', true)
+            ->where('review.checklist.form.form_no', 'ZCMC-F-ACCTG-06-G')
             ->where('review.can.edit_checklist', true)
             ->where('review.can.override', false)
             ->where('review.can.void', true));
@@ -737,4 +760,110 @@ it('never changes the PO or its deliveries: a review only reads', function () {
     expect($po->fresh()->status)->toBe(PurchaseOrderStatus::Verified)
         ->and($po->fresh()->closed_at)->toBeNull()
         ->and($delivery->fresh()->status)->toBe(DeliveryStatus::ForUploading);
+});
+
+// ---- step 7.1b: the checklist follows the mode of procurement ----------------------------------------
+
+it('picks the checklist form from the mode of procurement of the PO', function () {
+    $competitive = PaymentReadinessRule::checklistFor(dvrev_started('Competitive/Public Bidding'));
+    $small = PaymentReadinessRule::checklistFor(dvrev_started('Nego. Proc. - Small Value Procurement'));
+    $emergency = PaymentReadinessRule::checklistFor(dvrev_started('Nego. Proc. - Emergency Cases'));
+
+    $keys = fn (array $list) => array_column($list['items'], 'key');
+
+    expect($competitive['form_no'])->toBe('ZCMC-F-ACCTG-06-G')->and($competitive['fallback'])->toBeFalse()
+        ->and($keys($competitive))->toContain('sealed_bids', 'abstract_of_bids')->not->toContain('certification_svp')
+        ->and($small['form_no'])->toBe('ZCMC-F-ACCTG-06-C')
+        ->and($keys($small))->toContain('certification_svp', 'price_quotations', 'itr')->not->toContain('sealed_bids')
+        ->and($emergency['form_no'])->toBe('ZCMC-F-ACCTG-06-D')
+        ->and($keys($emergency))->toContain('certificate_of_emergency')->not->toContain('sealed_bids');
+});
+
+it('matches the mode without caring about case, and stores it on the review', function () {
+    $review = dvrev_started('  competitive/public bidding ');
+    $list = PaymentReadinessRule::checklistFor($review);
+
+    expect($list['form'])->toBe('competitive')->and($list['fallback'])->toBeFalse()->and($list['mode'])->toBe('competitive/public bidding');
+});
+
+it('uses the fallback form and says so when the mode is empty or unknown', function () {
+    $none = PaymentReadinessRule::checklistFor(dvrev_started(null));
+    $unknown = PaymentReadinessRule::checklistFor(dvrev_started('Direct Contracting'));
+
+    expect($none['fallback'])->toBeTrue()->and($none['mode'])->toBeNull()->and($none['form'])->toBe('competitive')
+        ->and($unknown['fallback'])->toBeTrue()->and($unknown['mode'])->toBe('Direct Contracting');
+
+    $this->actingAs(dvrev_processor())->get('/payment-reviews/'.dvrev_latest()->id)
+        ->assertInertia(fn (Assert $page) => $page->where('review.checklist.form.fallback', true)->where('review.checklist.form.mode', 'Direct Contracting'));
+});
+
+it('copies the list when the review starts, so a later change in config does not alter it', function () {
+    $old = dvrev_started('Competitive/Public Bidding');
+    $before = dvrev_keys($old);
+
+    config(['mms.dv.supplier_checklist.forms.competitive.items' => [['key' => 'only_one', 'label' => 'Only one', 'required' => true]]]);
+
+    expect(dvrev_keys($old))->toBe($before)->and($before)->not->toContain('only_one');
+
+    $new = dvrev_started('Competitive/Public Bidding');
+
+    expect(dvrev_keys($new))->toBe(['only_one']);
+});
+
+it('works out the list from the PO for a review that has no copy yet (made before step 7.1b)', function () {
+    $review = dvrev_started('Nego. Proc. - Emergency Cases');
+    $review->forceFill(['checklist_snapshot' => null])->save();
+
+    expect(dvrev_keys($review))->toContain('certificate_of_emergency');
+
+    $this->actingAs(dvrev_processor())->get("/payment-reviews/{$review->id}")->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('review.checklist.form.form_no', 'ZCMC-F-ACCTG-06-D'));
+});
+
+it('never fails the check for an "if applicable" item, and fails for a required one', function () {
+    [, , , , $review, $processor] = dvrev_ready();
+    $all = PaymentReadinessRule::checklistFor($review)['items'];
+    $optional = array_values(array_filter($all, fn (array $item) => ! $item['required']));
+    $required = array_values(array_filter($all, fn (array $item) => $item['required']));
+
+    expect($optional)->not->toBe([])->and($required)->not->toBe([]);
+
+    // everything required is OK; the optional ones were marked OK too by the helper, so mark them Missing now
+    $this->actingAs($processor)->put("/payment-reviews/{$review->id}/checklist", ['items' => array_map(fn (array $i) => ['key' => $i['key'], 'state' => 'missing'], $optional)])->assertSessionHasNoErrors();
+    expect(dvrev_failed($review))->toBe([]);
+
+    $this->actingAs($processor)->put("/payment-reviews/{$review->id}/checklist", ['items' => [['key' => $required[0]['key'], 'state' => 'missing']]])->assertSessionHasNoErrors();
+    expect(dvrev_failed($review))->toBe(['supplier_checklist']);
+});
+
+it('refuses a checklist key that belongs to another form', function () {
+    $review = dvrev_started('Competitive/Public Bidding');
+
+    $this->actingAs(dvrev_processor())->put("/payment-reviews/{$review->id}/checklist", ['items' => [['key' => 'certificate_of_emergency', 'state' => 'ok']]])
+        ->assertSessionHasErrors('items.0.key');
+});
+
+it('lists no DV, IAR or charge invoice in the checklist: the system holds or makes them', function () {
+    foreach (config('mms.dv.supplier_checklist.forms') as $form) {
+        $keys = array_column($form['items'], 'key');
+
+        expect($keys)->not->toContain('dv')->not->toContain('iar')->not->toContain('charge_invoice')->not->toContain('ics');
+    }
+});
+
+it('keeps every checklist key valid and unique inside its form', function () {
+    foreach (config('mms.dv.supplier_checklist.forms') as $name => $form) {
+        $keys = array_column($form['items'], 'key');
+
+        expect($keys)->toBe(array_values(array_unique($keys)), $name);
+
+        foreach ($keys as $key) {
+            expect(preg_match('/^[a-z0-9_]{1,60}$/', $key))->toBe(1, "{$name}: {$key}");
+        }
+    }
+
+    foreach (config('mms.dv.supplier_checklist.mode_map') as $mode => $form) {
+        expect(config('mms.dv.supplier_checklist.forms'))->toHaveKey($form);
+        expect(config('mms.print.procurement_modes'))->toContain($mode);
+    }
 });

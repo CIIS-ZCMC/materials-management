@@ -1,6 +1,6 @@
 # PHASE-7-PLAN: Part 4, DV preparation and finance processing
 
-**Written 2026-12-01 (step 7.0, planning only: nothing built, no project file changed).**
+**Written 2026-12-01 (step 7.0, planning only: nothing built, no project file changed). UPDATED 2026-12-02 after step 7.1 (and 7.1b) was built and checked: see "Update after 7.1" in section 1, the status line of 7.1, the changed attach lists and prompt of 7.2, and the new questions M14 and M15 in section 6.**
 Replaces Phase 7 of DEVELOPMENT-GUIDE.docx (written 2026-11-12, before Phases 4 to 6 existed).
 Sources: the final flowchart `MMS_PO_to_DV_Workflow.pdf` (Part 4, Flow C and the system-wide requirements; it wins over the briefing), the briefing (slide 10), CONTEXT.md (decisions 1 to 61), PROGRESS.md (to 2026-11-29), PHASE-6-PLAN.md, the office workbook `VOUCHER_JANUARY_2026.xlsm` (sheets Main, Voucher, Certification, PRICE DIFFERENTIAL, Transmital, TRANSMITAL TO PROCUREMENT, vat computation) and the scanned IAR (form ZCMC-F-MM-03 Rev. 4).
 Where this file differs from the guide, this file wins. Same use as before: one step per chat, attach CONTEXT.md and PROGRESS.md (updated after the previous step) plus the files listed.
@@ -13,20 +13,38 @@ Where this file differs from the guide, this file wins. Same use as before: one 
 
 | Step | Status | Result |
 |---|---|---|
-| Phases 0 to 6 | Done | Through 6.3 (decisions 1 to 61). 41 permissions. Last full `php artisan test` 2026-11-26 (only the 3 known kit failures accepted); not rerun after 6.2 and 6.3. |
+| Phases 0 to 6 | Done | Through 6.3 (decisions 1 to 61). 41 permissions (7.1 added none). Full `php artisan test` 2026-12-02: 3 failed (the known kit tests), 3 skipped, 584 passed (5,024 assertions). |
+| 9.1 | Built early in another chat | Dashboard widgets (CONTEXT decision 63). `DashboardTest` 13 passed. Placeholder cards for 7.2, 7.3, 8.1 and 8.2: each of those steps replaces its placeholder (see `config/dashboard.php`). |
 | 7.0 | **Done 2026-12-01** | This plan. |
-| 7.1 | Not started | Payment review (supplier checklist, readiness checks) and the MMS Head override. |
+| 7.1 | **Done 2026-12-02** (7.1 and 7.1b) | Payment review (supplier checklist by mode of procurement, readiness checks) and the MMS Head override. `PaymentReviewTest` 42 passed (663 assertions); full run 584 passed, 3 known kit failures, 3 skipped. CONTEXT decision 62. |
 | 7.2 | Not started | Generate the DV (record, number, editable amounts, transmittal grouping). |
 | 7.2b | Not started | Print the DV and the IAR Transmittal, send to Finance processing. |
 | 7.3 | Not started | Handover, Finance confirms, Cashier disburses or Finance returns, `syncClosed()`. |
 
-Numbers to remember: decisions run to 61 (**new ones start at 62**); test helper prefixes already used: `delivery*`, `ddoc_`, `po_doc_*`, `po_types_*`, `ditem_`, `ditem2_`, `damt_`, `dfull_`, `prop_`, `pprint_`; new ones proposed here: `dvrev_` (7.1), `dv_` (7.2), `dvprint_` (7.2b), `dvfin_` (7.3).
+Numbers to remember: decisions run to 63 (62 = payment review, 63 = dashboard; **new ones start at 64**); test helper prefixes already used: `delivery*`, `ddoc_`, `po_doc_*`, `po_types_*`, `ditem_`, `ditem2_`, `damt_`, `dfull_`, `prop_`, `pprint_`; new ones proposed here: `dvrev_` (7.1, used), `dv_` (7.2), `dvprint_` (7.2b), `dvfin_` (7.3).
 
-**Before 7.1 (10 minutes):**
+**Before 7.1 (DONE 2026-12-02; kept for the record):**
 1. Run the full `php artisan test` once and write the numbers in PROGRESS.md (not run since 2026-11-26).
 2. Rerun `php artisan test --filter=PropertyPrintTest` (the Fund Cluster fix of 6.3 was copied after the last run) and open one ICS PDF in the browser (never seen).
 3. Attach the latest `config/mms_access.php`, the `DvStatus` enum, `routes/web.php` and the output of `php artisan mms:access-matrix` to the 7.1 chat (see section 5).
 4. The SANITIZED workbook already exists: `SAMPLE_DV_and_Transmittal_Forms.xlsx` plus its PDF preview (made in 7.0 from the office workbook: fake suppliers, people and amounts; the fixed officials (Accounting heads, Medical Center Chief, the two regular signatories) kept as printed on the form so the session sees the real values for config; the macro amount-in-words replaced by sample text). Attach ONLY these in 7.2 and 7.2b. The real workbook stays out of chats (PHASE-6-PLAN note 10); it holds real supplier and staff names.
+
+### Update after 7.1 (2026-12-02): what 7.2 must know
+
+- **Permissions found (nothing was added):** `dv.review-checklist` (DV Processor job: start a review, mark the checklist, void a review), `dv.override-incomplete` (MMS Head role: override; the Head may also read a review). `dv.prepare` and `dv.forward` (DV Processor and Messenger) and the `finance.*` names already exist in `config/mms_access.php` and belong to 7.2 and 7.3: map them first. Still to propose in 7.2: the DV counter permission (`dv.manage-numbers`, Admin) and its section.
+- **Section `dv-finance`** opens with any of the 7 DV and finance permissions. Messenger and Finance can open the landing page (`/dv-finance`, it shows them a note) but get 403 on a review. Admin, Procurement and Inventory Team are outside the section (403). Admin, MMS Head, Finance and Procurement are outside `section.deliveries`, so review pages link to the PO page, not the delivery pages.
+- **Tables built:** `payment_reviews` (PO, `status` open or voided, `rule_provisional`, `checklist_snapshot` json, override columns, void columns), `payment_review_deliveries` (unique nullable `active_delivery_id` = the database backstop: a delivery on at most one OPEN review; NULL once the review is voided), `payment_review_checklist` (item key, label, state ok / missing / na, note, `set_by`). Enum `PaymentReviewStatus` (open, voided; reason required for voided; void goes through `StatusTransition`, audit log `dv`).
+- **Rule class `App\Support\PaymentReadinessRule`** reads `dv.checks` (severities block / waivable / warn). `evaluate($review)` returns `state` (`ready`, `needs_override`, `ready_with_override`, `blocked`), `checks`, `block_failed`, `waivable_failed`, `warnings`, `covered`. **7.2 and 7.2b must call this same rule** to decide whether a DV may be generated, printed and sent (generate: `ready` or `ready_with_override`). The override snapshot stores per-check failing ids and covers a check only if EVERY current failing id is inside the snapshot (decision 62).
+- **Eligible deliveries (62a):** only "Documents complete", not voided, with an active quantity row, and not on another open review. The delivery set of a review is fixed: to change it, void the review and start a new one. A DV in 7.2 starts from a READY review.
+- **Supplier checklist (7.1b):** one list per MODE OF PROCUREMENT (the PO's `mode_of_procurement` text): Competitive (form ZCMC-F-ACCTG-06-G Rev. 3), Small Value (06-C Rev. 3), Emergency (06-D Rev. 4), all effective July 21, 2026, read from the scanned office forms (config `dv.supplier_checklist.forms` and `mode_map`). A PO with no or an unknown mode gets the fallback form (Competitive) and the page says so. A review COPIES its list when it starts (`checklist_snapshot`), so editing the config never changes an open review. Required items must be OK or N/A; "if applicable" items never block. The DV, IAR, charge invoice / DR and ICS are NOT checklist items (the system holds or makes them). OSS = Omnibus Sworn Statement, ITR = Annual Income Tax Return. Still pending MMS confirmation (M4, M14).
+- **Deviations kept:** no repository interface in 7.1 (the Service and the rule query the database directly, as `DeliveryTotals` does); a voided review writes the `status_changed` audit event, not a separate `dv_review_voided`; the frontend uses literal URLs (`/dv-finance`, `/payment-reviews/...`) instead of wayfinder imports. The queue has no search box.
+- **Files built in 7.1 (attach them to 7.2):** `PaymentReviewStatus.php`, `PaymentReview.php`, `PaymentReviewChecklistItem.php`, `PaymentReadinessRule.php`, `PaymentReviewPolicy.php`, `PaymentReviewService.php`, `PaymentReviewController.php`, the four Form Requests (`StorePaymentReviewRequest`, `SavePaymentReviewChecklistRequest`, `RecordPaymentOverrideRequest`, `VoidPaymentReviewRequest`), the four migrations (`2026_12_01_110000` to `110200` and `2026_12_02_090000`), `po-payment-actions.tsx`, `payment-shared.tsx`, `pages/dv-finance/index.tsx`, `pages/payment-reviews/create.tsx` and `show.tsx`, `PaymentReviewTest.php`. Changed: `routes/web.php`, `config/mms.php` (`dv.*`), `PurchaseOrderController` (the `payment` prop of the PO detail), PO `show.tsx`.
+- **Test run note (Windows):** `php artisan test` runs the tests in a child PHP process, so `php -d memory_limit=...` is ignored by it. The full run crashed in dompdf (`addImagePngAlpha`, 128 MB) until the memory limit was raised for the test process (`php -d memory_limit=-1 vendor/bin/pest` or an `<ini name="memory_limit" .../>` line in `phpunit.xml`). Root cause to fix later (not in Phase 7): the 1.2 MB `public/images/DOH.png` used in PDFs; use a small copy (decision 27).
+
+**Before 7.2 (10 minutes):**
+1. Update PROGRESS.md and CONTEXT.md with `UPDATES-7.1-9.1.md` (decisions 62 and 63, the 7.0 entries, the 7.1 and 9.1 lines).
+2. Ask MMS the new questions M14 and M15 (section 6) together with M1 to M13; none blocks 7.2.
+3. Attach the files listed in 7.2 below (the 7.1 files are the new ones).
 
 ---
 
@@ -107,7 +125,7 @@ These are NOT final. They are built so that MMS's answer is a configuration chan
 - Delivery and PO statuses do not change in Part 4. The PO badge stays as in 6.1.
 
 ### 5.2 Permissions (what is NEEDED; look for an existing name first)
-Today: 41 permissions. The DV-related names are not in the notes I have; 7.1 maps this table to the real names before proposing anything.
+Today: 41 permissions (7.1 added none). Mapped in 7.1: review, start, checklist and void = `dv.review-checklist`; override = `dv.override-incomplete`; DV generation / editing / printing and sending to Finance processing are probably `dv.prepare` (and `dv.forward` for the Messenger handover): 7.2 confirms from `config/mms_access.php` before proposing anything; Finance steps = the `finance.*` names. Only the DV counter permission is still to propose.
 
 | Need | Default holder | Name to look for first | If none exists (proposed, rename to fit) |
 |---|---|---|---|
@@ -144,6 +162,8 @@ Tell me before adding any permission. After adding or renaming one: `php artisan
 | M10 | Handover: what exactly is the proof (signed copy, photo, both)? Is the DPU clearance given? Who receives at Finance? | DPU, Finance | D10: optional signed scan, photo off |
 | M11 | Finance: who records the ORS/BURS no. (Accounting before the DV?), the Check/ADA data and the JEV no.? Cashier and Accounting one login or two? Return flow? | Finance | D11, one Finance role |
 | M12 | The IAR "Complete / Partial" tick: should a PARTIAL acceptance restrict what can be paid? | MMS Head | Not used |
+| M14 | Supplier checklist forms (7.1b): are the Competitive Rev. 3, Small Value Rev. 3 and Emergency Rev. 4 lists right? Which items are really required, and are others (Direct Contracting, Negotiated, Shopping) used and needed? Should "if applicable" items become required for some item categories (drugs and medical devices: FDA; equipment: calibration, warranty, training)? | Accounting, DV team | Three lists in `dv.supplier_checklist.forms`; fallback to Competitive; "if applicable" never blocks |
+| M15 | Should a PO without a mode of procurement be blocked from a payment review, or use the fallback list? Is the Document Tracking Matrix (Finance Service Division) ever to be kept in the system? | DV team, Finance | Fallback list with a warning; matrix not built |
 | M13 | Who exactly does each Part 4 job (names for the job presets) and who covers whom | MMS Head | Dummy users |
 
 ---
@@ -156,7 +176,7 @@ Tell me before adding any permission. After adding or renaming one: `php artisan
 >
 > Rules: (1) Work only on the step named below. Do not change completed steps except where this step needs it. (2) Give complete files with full paths, only new or changed files, and exact PowerShell commands (config:clear, route:clear, wayfinder:generate, npm run build, restart composer dev). (3) Follow CONTEXT.md; if something is missing or conflicts, ask me before guessing. (4) No email: where the flow says "email", fire a Laravel event or record a pending notice only. (5) BEFORE CODING, show me the migration summary, new permissions, routes and rules, and wait for my OK. Tell me before adding a library, a permission or a migration. (6) Tell me which existing tests your change could break, and say so if you changed an existing test. (7) The code may not be run in the session: the first test run can show small errors in the tests, I will paste the output and you fix it; say clearly what was and was not run. (8) At the end give: how to test (what to click, what I should see), the updated PROGRESS.md and CONTEXT.md as find-and-replace blocks, and the files to attach next time. (9) If the chat runs long, stop at a safe point, update PROGRESS.md with what is done and the next micro-step. (10) Environment: Windows, PowerShell, Pest with SQLite; if a test needs a real program (qpdf), use a closed temp file and skip the test when the program is missing. (11) Start your answer with: files used, files changed, files created.
 >
-> Decisions go up to 61, number new ones from 62. Say which existing tests could break and which were or were not run. Show migrations, permissions, routes and rules and WAIT for my OK before coding. Keep every unconfirmed step provisional in config/mms.php, marked in the docs.
+> Decisions go up to 63 (62 = payment review, 63 = dashboard), number new ones from 64. Say which existing tests could break and which were or were not run. Show migrations, permissions, routes and rules and WAIT for my OK before coding. Keep every unconfirmed step provisional in config/mms.php, marked in the docs.
 >
 > Project rules to keep: Controller -> Service -> Repository, Policies and Form Requests; rules in `App\Support\*Rule` classes used by both Policy and Service; every status change through `StatusTransition::apply()`; audit through `App\Support\Audit`; money in centavos through `App\Support\Money`; quantities through `App\Support\Quantity`; locks in a fixed order (PO row first); derived values are computed, never stored; every unconfirmed rule lives in config and carries a `provisional` marker.
 
@@ -170,6 +190,8 @@ Tell me before adding any permission. After adding or renaming one: `php artisan
 ---
 
 ### 7.1 Payment review: supplier checklist, readiness checks, MMS Head override
+
+**Status: DONE 2026-12-02 (7.1, then 7.1b: the checklist follows the mode of procurement; small additions: a View button in the "Open reviews" queue and quick-fill buttons on the checklist). Tests: `PaymentReviewTest` 42 passed. Browser check by the user: queue, review page, readiness checks and checklist working; the MMS Head override screen was not reported explicitly. See "Update after 7.1" in section 1 and CONTEXT decision 62. The text below is the original prompt, kept for the record.**
 
 **Dependencies:** Phases 4 to 6 (documents, deliveries, items, property records), section 4 defaults D1, D4 to D7. **No DV exists yet**: the review is the scope and the gate that 7.2 builds on. (Design alternative the session may propose instead: create the DV shell first and attach the review to it; I recommend review first, because the flowchart starts with "Review supplier document checklist".)
 
@@ -210,7 +232,9 @@ Tell me before adding any permission. After adding or renaming one: `php artisan
 
 **Attach**
 - CONTEXT.md, PROGRESS.md, this PHASE-7-PLAN.md, the final flowchart (Part 4)
-- The 7.1 files (rule, service, policy, controller, tables, `show.tsx`)
+- The 7.1 files (list in "Update after 7.1", section 1): `PaymentReadinessRule.php`, `PaymentReviewService.php`, `PaymentReviewPolicy.php`, `PaymentReviewController.php`, `PaymentReview.php`, `PaymentReviewChecklistItem.php`, `PaymentReviewStatus.php`, the four migrations, `routes/web.php`, `pages/payment-reviews/show.tsx`, `po-payment-actions.tsx`, `PaymentReviewTest.php` (the `dvrev_` helpers are the pattern for `dv_` tests)
+- `PurchaseOrderController.php` (the `payment` prop) and PO `show.tsx` (the Payments tab goes here)
+- `config/dashboard.php` (7.2 removes its "Pending DVs" placeholder and adds the real widget with a test, decision 63)
 - IAR numbering pattern: `IarNumberService.php`, `IarSeries`, `IarNumber`, `admin/iar-numbers/index.tsx`; property numbering: `PropertyNumberService.php`, the "Property Numbers" admin screen
 - `PurchaseOrder.php`, `Supplier.php`, `Delivery.php`, `DeliveryAmounts.php`, `Money.php`, `DeliveryRule.php`, `DeliveryDocumentRule.php`, `DeliveryService.php`
 - `config/mms.php`, `config/mms_access.php`, the `DvStatus` enum, `StatusModelTest`
@@ -218,10 +242,10 @@ Tell me before adding any permission. After adding or renaming one: `php artisan
 
 **Prompt**
 
-> Step 7.2: generate the DV. Read CONTEXT.md decisions 2, 9, 17, 20, 46, 59, 61 and the 7.1 decision, the final flowchart Part 4 steps 2 to 3, and PHASE-7-PLAN.md D1 to D3, D8, D12. Provisional defaults stay in `config/mms.php` and are marked.
+> Step 7.2: generate the DV. Read CONTEXT.md decisions 2, 9, 17, 20, 46, 59, 61, 62 (payment review) and 63 (dashboard placeholders), the final flowchart Part 4 steps 2 to 3, and PHASE-7-PLAN.md D1 to D3, D8, D12. Provisional defaults stay in `config/mms.php` and are marked.
 >
 > Build:
-> - **Generate DV** from a payment review that is READY (or ready with override): creates a DV in `draft` with the review's PO and deliveries, prefilled as in D8 (payee snapshot, Fund Cluster, PR / PO / invoice / IAR numbers, gross = sum of the deliveries' typed Amounts, tax type and supply type chosen by the Processor, suggested deductions from `dv.tax`). One active DV per review; a delivery cannot be on two active DVs; one PO per DV.
+> - **Generate DV** from a payment review that is READY (or ready with override). Call `PaymentReadinessRule::evaluate()` in the Policy and again in the Service under the locks (PO row, review row, delivery rows by id); the permission is probably the existing `dv.prepare` (check `config/mms_access.php` first). Keep the review's deliveries, its `checklist_snapshot` (form and revision) and its override snapshot available to the DV record: creates a DV in `draft` with the review's PO and deliveries, prefilled as in D8 (payee snapshot, Fund Cluster, PR / PO / invoice / IAR numbers, gross = sum of the deliveries' typed Amounts, tax type and supply type chosen by the Processor, suggested deductions from `dv.tax`). One active DV per review; a delivery cannot be on two active DVs; one PO per DV.
 > - **Numbering (D2)**: copy the IAR / property pattern (suggest, confirm or edit, unique, voided never reused, Admin sets the counter on a "DV Numbers" screen with its own permission and section). SHOW ME the exact format `V-26-0001` and ask before building it.
 > - **Edit while draft** (and again after `returned`): fields in D8, deductions as rows (label, amount, source suggested or typed), amount due derived. A difference between gross and the sum of delivery Amounts is a warning only. Every edit audited with old and new values. After the DV leaves draft nothing is editable.
 > - **Void a draft DV** with a reason (D12): ask before adding the status `voided` to `DvStatus`; tell me what it changes in `StatusModelTest`.
@@ -297,16 +321,16 @@ Tell me before adding any permission. After adding or renaming one: `php artisan
 
 ## 9. Order to follow
 
-1. Section 1 "Before 7.1" checklist.
+1. Section 1 "Before 7.1" checklist (done) and "Before 7.2" checklist.
 2. Send section 6 (M1 to M13) to MMS, Accounting and the DPU, so the final answers can replace the defaults by changing the config.
-3. 7.1, then 7.2, then 7.2b, then 7.3, each in its own chat with a fresh PROGRESS.md and CONTEXT.md. 7.2b needs the sanitized workbook; it can wait while 7.3 is built, but 7.3 needs "For Finance Processing" to exist, so 7.2b comes first unless you move the status button into 7.3.
+3. 7.1 (done), then 7.2, then 7.2b, then 7.3, each in its own chat with a fresh PROGRESS.md and CONTEXT.md. 7.2b needs the sanitized workbook; it can wait while 7.3 is built, but 7.3 needs "For Finance Processing" to exist, so 7.2b comes first unless you move the status button into 7.3.
 4. After each step: update PROGRESS.md and CONTEXT.md, run `php artisan test`, and tick the box only after the tests pass and you have checked it in the browser.
 5. Not in Phase 7 (parked, section 6 M9): penalty / liquidated damages computation, retention certification, price differential, "return to Procurement" list, emailing COA (Phase 11), dashboard widgets for Pending DVs (Phase 9).
 
 ---
 
-## 10. Text to add after 7.0 (planning only)
+## 10. Text to add after 7.0 (planning only; SUPERSEDED: `UPDATES-7.1-9.1.md` contains these entries together with 7.1 and 9.1)
 
 **PROGRESS.md.** In the header add: "Step 7.0 (Phase 7 plan) DONE 2026-12-01: PHASE-7-PLAN.md written, nothing built. Next: 7.1." Change the Phase 7 heading to "Phase 7: Part 4, DV and Finance (plan: PHASE-7-PLAN.md)" and the list to: `[x] 7.0 Plan`, `[ ] 7.1 Payment review and MMS Head override`, `[ ] 7.2 Generate the DV`, `[ ] 7.2b Print the DV and the Transmittal, send to Finance processing`, `[ ] 7.3 Handover, Finance, disbursement or return, syncClosed()`. Under Open questions add: "2026-12-01 (Phase 7): M1 to M13 of PHASE-7-PLAN.md section 6 are open; every Part 4 step is built on provisional defaults kept in `dv.*` of `config/mms.php`."
 
-**CONTEXT.md.** Under "Assumptions to confirm" add one bullet: "Part 4 (2026-12-01, planning only): built on PROVISIONAL defaults D1 to D13 of PHASE-7-PLAN.md: a DV pays one PO and one or more of its complete deliveries; number `V-26-0001`; the IAR Transmittal is a dated list of DVs; readiness checks with severities in `dv.checks`; pending property documents are a waivable block; the MMS Head overrides waivable checks only, with a reason and a snapshot; tax, retention and accountant figures are suggestions from the office workbook, to be confirmed by Accounting; handover = optional signed scan, photo off until DPU clears it; Finance confirms, the Cashier disburses or Finance returns; `syncClosed()` closes a PO when it is fully delivered (or cancelled) and every delivery with quantities is on a disbursed DV." Do NOT add a numbered decision for the plan: decision 62 is the first one built in 7.1.
+**CONTEXT.md.** Under "Assumptions to confirm" add one bullet: "Part 4 (2026-12-01, planning only): built on PROVISIONAL defaults D1 to D13 of PHASE-7-PLAN.md: a DV pays one PO and one or more of its complete deliveries; number `V-26-0001`; the IAR Transmittal is a dated list of DVs; readiness checks with severities in `dv.checks`; pending property documents are a waivable block; the MMS Head overrides waivable checks only, with a reason and a snapshot; tax, retention and accountant figures are suggestions from the office workbook, to be confirmed by Accounting; handover = optional signed scan, photo off until DPU clears it; Finance confirms, the Cashier disburses or Finance returns; `syncClosed()` closes a PO when it is fully delivered (or cancelled) and every delivery with quantities is on a disbursed DV." Do NOT add a numbered decision for the plan: decision 62 is the first one built in 7.1 (done).

@@ -130,15 +130,79 @@ final class PaymentReadinessRule
     }
 
     /**
-     * The supplier-document checklist (a SAMPLE until MMS sends the real one).
+     * The supplier-document checklist of a review: the list COPIED when the review was started (form, revision, items).
+     * A review made before the copy existed (no snapshot) gets the list worked out now from the PO's mode of procurement.
      *
+     * @return array{form: string, label: string, form_no: string|null, revision: string|null, effectivity: string|null, mode: string|null, fallback: bool, items: list<array{key: string, label: string, required: bool}>}
+     */
+    public static function checklistFor(PaymentReview $review): array
+    {
+        $snapshot = $review->checklist_snapshot;
+
+        if (is_array($snapshot) && isset($snapshot['items']) && is_array($snapshot['items'])) {
+            return [
+                'form' => (string) ($snapshot['form'] ?? ''),
+                'label' => (string) ($snapshot['label'] ?? 'Supplier document checklist'),
+                'form_no' => $snapshot['form_no'] ?? null,
+                'revision' => $snapshot['revision'] ?? null,
+                'effectivity' => $snapshot['effectivity'] ?? null,
+                'mode' => $snapshot['mode'] ?? null,
+                'fallback' => (bool) ($snapshot['fallback'] ?? false),
+                'items' => self::normalizeItems($snapshot['items']),
+            ];
+        }
+
+        $review->loadMissing('purchaseOrder');
+
+        return self::checklistSnapshot($review->purchaseOrder);
+    }
+
+    /**
+     * Works out the list for a PO from its mode of procurement (config mms.dv.supplier_checklist). This is what a new
+     * review stores. An empty mode, or one that is not in `mode_map`, uses `fallback_form` and is marked as a fallback.
+     *
+     * @return array{form: string, label: string, form_no: string|null, revision: string|null, effectivity: string|null, mode: string|null, fallback: bool, items: list<array{key: string, label: string, required: bool}>}
+     */
+    public static function checklistSnapshot(PurchaseOrder $po): array
+    {
+        $forms = (array) config('mms.dv.supplier_checklist.forms', []);
+        $mode = trim((string) ($po->mode_of_procurement ?? ''));
+        $map = [];
+
+        foreach ((array) config('mms.dv.supplier_checklist.mode_map', []) as $text => $key) {
+            $map[mb_strtolower(trim((string) $text))] = (string) $key;
+        }
+
+        $key = $mode === '' ? null : ($map[mb_strtolower($mode)] ?? null);
+        $fallback = $key === null || ! isset($forms[$key]);
+
+        if ($fallback) {
+            $key = (string) config('mms.dv.supplier_checklist.fallback_form', '');
+        }
+
+        $form = is_array($forms[$key] ?? null) ? $forms[$key] : [];
+
+        return [
+            'form' => (string) $key,
+            'label' => (string) ($form['label'] ?? 'Supplier document checklist'),
+            'form_no' => isset($form['form_no']) ? (string) $form['form_no'] : null,
+            'revision' => isset($form['revision']) ? (string) $form['revision'] : null,
+            'effectivity' => isset($form['effectivity']) ? (string) $form['effectivity'] : null,
+            'mode' => $mode === '' ? null : $mode,
+            'fallback' => $fallback,
+            'items' => self::normalizeItems((array) ($form['items'] ?? [])),
+        ];
+    }
+
+    /**
+     * @param  array<int, mixed>  $rows
      * @return list<array{key: string, label: string, required: bool}>
      */
-    public static function checklistItems(): array
+    private static function normalizeItems(array $rows): array
     {
         $items = [];
 
-        foreach ((array) config('mms.dv.supplier_checklist.items', []) as $row) {
+        foreach ($rows as $row) {
             $key = is_array($row) ? (string) ($row['key'] ?? '') : '';
 
             if (preg_match('/^[a-z0-9_]{1,60}$/', $key) !== 1 || isset($items[$key])) {
@@ -431,7 +495,7 @@ final class PaymentReadinessRule
         $unmarked = [];
         $missing = [];
 
-        foreach (self::checklistItems() as $item) {
+        foreach (self::checklistFor($review)['items'] as $item) {
             if (! $item['required']) {
                 continue;
             }

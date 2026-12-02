@@ -165,6 +165,7 @@ class PaymentReviewService
         $head = $user->can(PaymentReadinessRule::overridePermission());
 
         $saved = $review->checklist->keyBy('item_key');
+        $checklist = PaymentReadinessRule::checklistFor($review);
 
         return [
             'id' => $review->id,
@@ -190,11 +191,12 @@ class PaymentReviewService
             ], $evaluation['checks']),
             'checklist' => [
                 'sample' => PaymentReadinessRule::checklistIsSample(),
+                'form' => collect($checklist)->only(['label', 'form_no', 'revision', 'effectivity', 'mode', 'fallback'])->all(),
                 'items' => array_map(fn (array $item): array => [
                     ...$item,
                     'state' => ($saved[$item['key']] ?? null)?->state,
                     'note' => ($saved[$item['key']] ?? null)?->note,
-                ], PaymentReadinessRule::checklistItems()),
+                ], $checklist['items']),
             ],
             'override' => $review->override_at === null ? null : [
                 'reason' => $review->override_reason,
@@ -308,7 +310,11 @@ class PaymentReviewService
 
                 $review = new PaymentReview;
                 $review->fill(['purchase_order_id' => $po->id, 'rule_provisional' => PaymentReadinessRule::provisional()]);
-                $review->forceFill(['created_by' => $actor->getKey()])->save();
+                $review->forceFill([
+                    'created_by' => $actor->getKey(),
+                    // The checklist is copied now, so a later change in config never alters this review.
+                    'checklist_snapshot' => PaymentReadinessRule::checklistSnapshot($po),
+                ])->save();
 
                 foreach ($rows as $delivery) {
                     $review->deliveries()->attach($delivery->id, ['active_delivery_id' => $delivery->id]);
@@ -323,6 +329,7 @@ class PaymentReviewService
                     new: [
                         'purchase_order' => $po->po_number,
                         'deliveries' => $rows->map(fn (Delivery $d) => "IAR {$d->iar_number}")->implode(', '),
+                        'checklist_form' => $review->checklist_snapshot['label'].' (Rev. '.($review->checklist_snapshot['revision'] ?? '?').')',
                     ],
                     extra: ['purchase_order_id' => $po->id, 'rule_provisional' => $review->rule_provisional],
                     causer: $actor,
@@ -347,7 +354,7 @@ class PaymentReviewService
      */
     public function saveChecklist(PaymentReview $review, array $marks, User $actor): PaymentReview
     {
-        $items = collect(PaymentReadinessRule::checklistItems())->keyBy('key');
+        $items = collect(PaymentReadinessRule::checklistFor($review)['items'])->keyBy('key');
         $errors = [];
 
         foreach (array_values($marks) as $index => $mark) {
