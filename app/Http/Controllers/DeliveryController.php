@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\DeliveryItemStatus;
 use App\Enums\DeliveryProgress;
 use App\Http\Requests\SaveDeliveryRequest;
 use App\Http\Requests\VoidDeliveryRequest;
 use App\Models\Delivery;
+use App\Models\DeliveryItem;
 use App\Models\PurchaseOrder;
 use App\Policies\DeliveryPolicy;
 use App\Services\DeliveryDocumentService;
@@ -13,6 +15,7 @@ use App\Services\DeliveryItemService;
 use App\Services\DeliveryService;
 use App\Services\PoConsolidatedPdfService;
 use App\Support\DeliveryTotals;
+use App\Support\NextStepRule;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -112,6 +115,7 @@ class DeliveryController extends Controller
         $update = Gate::inspect('update', $delivery);
         $void = Gate::inspect('void', $delivery);
         $canEncode = (bool) request()->user()?->can(DeliveryPolicy::ENCODE);
+        $documents = $this->documents->panel($delivery, request()->user());
 
         return Inertia::render('deliveries/show', [
             'delivery' => $this->service->detail($delivery),
@@ -123,7 +127,9 @@ class DeliveryController extends Controller
                 'void_reason' => ! $void->allowed() && $canEncode ? $void->message() : null,
             ],
             // Step 5.3: the documents panel (checklist, files, and the buttons this person may use).
-            'documents' => $this->documents->panel($delivery, request()->user()),
+            'documents' => $documents,
+            // "Your next step" for the person looking at this delivery (App\Support\NextStepRule::forDelivery), or null.
+            'next_step' => $this->nextStep($delivery, $documents),
             // Step 6.1: every PO line with its running totals, the history of this delivery, and the Update button.
             'items' => $this->items->panel($delivery, request()->user()),
         ]);
@@ -170,6 +176,29 @@ class DeliveryController extends Controller
         return redirect()
             ->to('/deliveries/'.$delivery->id)
             ->with('success', $message);
+    }
+
+    /**
+     * @param  array<string, mixed>  $documents  the documents panel (its buttons and checklist are the facts)
+     * @return array<string, mixed>|null
+     */
+    private function nextStep(Delivery $delivery, array $documents): ?array
+    {
+        $user = request()->user();
+
+        if ($user === null) {
+            return null;
+        }
+
+        return NextStepRule::forDelivery([
+            'status' => $delivery->status->value,
+            'can_upload' => (bool) $documents['can_upload'],
+            'can_complete' => (bool) $documents['can_complete'],
+            'missing' => $documents['checklist']['missing'],
+            'can_update_items' => $user->can(DeliveryPolicy::UPDATE_ITEMS),
+            'handles_documents' => $user->canAny([DeliveryPolicy::UPLOAD_DOCS, DeliveryPolicy::ENCODE]),
+            'has_items' => DeliveryItem::query()->where('delivery_id', $delivery->id)->where('status', DeliveryItemStatus::Active->value)->exists(),
+        ]);
     }
 
     /**

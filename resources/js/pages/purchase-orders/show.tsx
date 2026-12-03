@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { ArrowLeft, Pencil } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { PoDeliveriesData } from '@/components/deliveries/delivery-types';
@@ -8,6 +8,8 @@ import Heading from '@/components/heading';
 import PageTabs from '@/components/page-tabs';
 import PoPaymentActions from '@/components/payment-reviews/po-payment-actions';
 import type { PoPaymentData } from '@/components/payment-reviews/payment-shared';
+import NextStepBanner from '@/components/purchase-orders/next-step-banner';
+import type { NextStep } from '@/components/purchase-orders/next-step-banner';
 import OverdueBadgeSlot from '@/components/purchase-orders/overdue-badge-slot';
 import { buildPoSteps } from '@/components/purchase-orders/po-flow';
 import type { PoJourney } from '@/components/purchase-orders/po-flow';
@@ -89,6 +91,8 @@ type PurchaseOrder = {
     deliveries: PoDeliveriesData;
     payment: PoPaymentData;
     journey: PoJourney;
+    // "Your next step" for the person looking at the page (App\Support\NextStepRule), or null when there is nothing for them to do.
+    next_step: NextStep | null;
 };
 
 type Props = { purchaseOrder: PurchaseOrder };
@@ -227,8 +231,13 @@ const extensionColumns: ListColumn<ExtensionRow>[] = [
 ];
 
 export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
+    // ?tab=documents in the address opens that tab (after "Create PO" Procurement lands on Documents, and the dashboard can link to a tab).
+    const { url } = usePage();
+    const requestedTab = new URLSearchParams(url.split('?')[1] ?? '').get('tab');
+
     // React state: which tab is open. Changing it re-draws the page without reloading it.
-    const [tab, setTab] = useState<TabKey>('details');
+    const [tab, setTab] = useState<TabKey>(() => (TABS.some((t) => t.key === requestedTab) ? (requestedTab as TabKey) : 'details'));
+    const tabLabels = Object.fromEntries(TABS.map((t) => [t.key, t.label]));
 
     return (
         <>
@@ -277,6 +286,9 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                     })}
                 />
 
+                {/* What this person should do next (or who has the PO now). The server decides; the target tab gets a dot below. */}
+                <NextStepBanner step={po.next_step} currentTab={tab} tabLabels={tabLabels} onOpenTab={(key) => setTab(key as TabKey)} />
+
                 {/* The Admin sees why the PO was escalated, right where the fix starts. */}
                 {po.escalation && (
                     <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
@@ -293,7 +305,13 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                 {po.review.send_back_reason && <p className="text-sm text-muted-foreground">{po.review.send_back_reason}</p>}
 
                 {/* Tabs: same underline style as the rest of the app; they wrap on a phone instead of scrolling sideways */}
-                <PageTabs wrap label="Purchase order sections" items={TABS.map((t) => ({ key: t.key, label: t.label, active: tab === t.key, onClick: () => setTab(t.key) }))} />
+                <PageTabs wrap label="Purchase order sections" items={TABS.map((t) => ({
+                        key: t.key,
+                        label: t.label,
+                        active: tab === t.key,
+                        attention: po.next_step?.tone === 'action' && po.next_step.tab === t.key && tab !== t.key,
+                        onClick: () => setTab(t.key),
+                    }))} />
 
                 {tab === 'details' && (
                     <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">

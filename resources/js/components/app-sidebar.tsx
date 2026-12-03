@@ -118,7 +118,7 @@ export function AppSidebar() {
                             asChild
                             className="hover:bg-sidebar-accent/60"
                         >
-                            <Link href={dashboard()} prefetch>
+                            <Link href={dashboard()}>
                                 <AppLogo />
                             </Link>
                         </SidebarMenuButton>

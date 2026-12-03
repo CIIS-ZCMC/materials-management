@@ -32,7 +32,8 @@ export function NavMain({
                             tooltip={{ children: item.title }}
                             className="relative h-9 text-sidebar-foreground/80 transition-colors data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-sm data-[active=true]:before:absolute data-[active=true]:before:top-1.5 data-[active=true]:before:bottom-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-1 data-[active=true]:before:rounded-r-full data-[active=true]:before:bg-sidebar-primary data-[active=true]:before:content-[''] data-[active=true]:[&>svg]:text-sidebar-primary"
                         >
-                            <Link href={item.href} prefetch>
+                            {/* No prefetch: it keeps a hovered page for about 30 seconds, so a list could show old rows after a delivery or a decision. */}
+                            <Link href={item.href}>
                                 {item.icon && <item.icon />}
                                 <span>{item.title}</span>
                             </Link>

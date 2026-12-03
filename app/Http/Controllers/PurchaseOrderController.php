@@ -31,9 +31,12 @@ use App\Services\PoExtensionService;
 use App\Services\PoHistoryService;
 use App\Services\PoReviewService;
 use App\Services\PurchaseOrderService;
+use App\Support\DeliveryDocumentRule;
 use App\Support\DeliveryTotals;
 use App\Support\DisplayTime;
 use App\Support\Money;
+use App\Support\NextStepRule;
+use App\Support\PaymentReadinessRule;
 use App\Support\PoDocumentChecklist;
 use App\Support\PoDocumentRule;
 use App\Support\PropertyDocumentRule;
@@ -41,6 +44,7 @@ use App\Support\ScheduleSplit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -136,7 +140,10 @@ class PurchaseOrderController extends Controller
     {
         $po = $this->service->create($request->validated());
 
-        return $this->saved($po, "Purchase order {$po->po_number} created.");
+        // Procurement lands on the Documents tab: the next thing to do is to upload the PO Bundle (see NextStepRule).
+        $query = $request->user()?->can('po.upload-files') ? ['tab' => 'documents'] : [];
+
+        return $this->saved($po, "Purchase order {$po->po_number} created.", $query);
     }
 
     public function edit(PurchaseOrder $purchaseOrder): Response
@@ -226,9 +233,16 @@ class PurchaseOrderController extends Controller
     }
 
     /** One place for the success toast (the flash message shared by HandleInertiaRequests). */
-    private function saved(PurchaseOrder $po, string $message): RedirectResponse
+    private function saved(PurchaseOrder $po, string $message, array $query = []): RedirectResponse
     {
-        return redirect()->route('purchase-orders.show', $po)->with('success', $message);
+        $url = route('purchase-orders.show', $po);
+
+        // ?tab=documents opens that tab of the PO page (a plain query string, read by the page).
+        if ($query !== []) {
+            $url .= '?'.http_build_query($query);
+        }
+
+        return redirect($url)->with('success', $message);
     }
 
     /**
@@ -307,7 +321,7 @@ class PurchaseOrderController extends Controller
         // Step 7.1: the "Payment review" button and the open reviews of this PO (only for people who may read reviews).
         $payment = $this->payments->panel($po, request()->user());
 
-        return [
+        $data = [
             'id' => $po->id,
             'po_number' => $po->po_number,
             'supplier' => $po->supplier->name,
@@ -354,6 +368,116 @@ class PurchaseOrderController extends Controller
             // The progress bar at the top of the PO page: how far this PO has got. Facts only; the page works out the steps.
             'journey' => $this->journey($po, (bool) ($payment['can_view'] ?? false)),
         ];
+
+        // "Your next step" for the person looking at the page, worked out from the arrays above (see App\Support\NextStepRule).
+        $data['next_step'] = $this->nextStep($po, $data);
+
+        return $data;
+    }
+
+    /**
+     * Where the deliveries of this PO stand, for the next step: how many still need files, how many only need "Mark complete", how many
+     * have complete documents but no delivered quantity yet (and the id of the first of each, so a single one can be linked).
+     * A PO has a handful of deliveries, so one small check per delivery is fine.
+     *
+     * @return array<string, int|null>
+     */
+    private function deliveryFacts(PurchaseOrder $po): array
+    {
+        $facts = [
+            'active_deliveries' => 0,
+            'deliveries_to_upload' => 0,
+            'deliveries_to_complete' => 0,
+            'deliveries_awaiting_items' => 0,
+            'first_to_upload_id' => null,
+            'first_to_complete_id' => null,
+            'first_awaiting_items_id' => null,
+        ];
+
+        $deliveries = Delivery::query()
+            ->where('purchase_order_id', $po->id)
+            ->where('status', '!=', DeliveryStatus::Voided->value)
+            ->orderBy('id')
+            ->get();
+
+        $facts['active_deliveries'] = $deliveries->count();
+
+        $withItems = $deliveries->isEmpty() ? [] : DB::table('delivery_items')
+            ->whereIn('delivery_id', $deliveries->pluck('id')->all())
+            ->where('status', DeliveryItemStatus::Active->value)
+            ->distinct()
+            ->pluck('delivery_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        foreach ($deliveries as $delivery) {
+            if ($delivery->status === DeliveryStatus::ForUploading) {
+                $delivery->setRelation('purchaseOrder', $po);
+                $key = DeliveryDocumentRule::missing($delivery) === [] ? 'to_complete' : 'to_upload';
+            } elseif ($delivery->status === DeliveryStatus::Complete && ! in_array($delivery->id, $withItems, true)) {
+                $key = 'awaiting_items';
+            } else {
+                continue;
+            }
+
+            $facts['deliveries_'.$key]++;
+            $facts['first_'.$key.'_id'] ??= $delivery->id;
+        }
+
+        return $facts;
+    }
+
+    /**
+     * What this person should do next on this PO, or null. The facts come from data the page already has (the permission flags of
+     * the buttons and the journey), so the banner can never disagree with the buttons. One extra count (deliveries still waiting for
+     * their documents) is read only for a verified PO and only for people who handle deliveries.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>|null
+     */
+    private function nextStep(PurchaseOrder $po, array $data): ?array
+    {
+        $user = request()->user();
+
+        if ($user === null || $po->isClosed()) {
+            return null;
+        }
+
+        $handlesDeliveries = $user->canAny(['delivery.upload-docs', 'delivery.encode', 'delivery.update-items']);
+        $review = $data['payment']['reviews'][0] ?? null;
+        $dv = $data['journey']['dv'] ?? null;
+
+        return NextStepRule::resolve($po->status->value, [
+            'po_id' => $po->id,
+            'po_number' => $po->po_number,
+            'is_uploader' => $user->can('po.upload-files'),
+            'is_reviewer' => $user->can('po.review'),
+            'can_upload' => (bool) $data['documents']['can_upload'],
+            'can_submit' => (bool) $data['documents']['can_submit'],
+            'has_documents' => $po->status === PurchaseOrderStatus::Draft && $this->documents->hasActive($po),
+            'can_verify' => (bool) $data['review']['can_verify'],
+            'can_escalate' => (bool) $data['review']['can_escalate'],
+            'can_send_back' => (bool) $data['review']['can_send_back'],
+            'can_edit' => (bool) $data['edit']['allowed'],
+            'progress' => $data['journey']['progress'],
+            'can_encode' => $user->can('delivery.encode'),
+            'can_upload_delivery_docs' => $user->can('delivery.upload-docs'),
+            'can_update_items' => $user->can('delivery.update-items'),
+            ...($po->status === PurchaseOrderStatus::Verified && $handlesDeliveries ? $this->deliveryFacts($po) : []),
+            'property_pending' => (int) $data['journey']['property']['pending'],
+            'can_property' => (bool) $data['journey']['property']['can_open'] && $user->canAny(['equipment.decide', 'par.generate', 'ics.generate']),
+            'can_review_payment' => $user->can('dv.review-checklist'),
+            'payment_can_start' => (bool) ($data['payment']['can_start'] ?? false),
+            // "Payment review" may be pressed on any verified PO; the banner is shown only when a delivery can really be chosen.
+            'eligible_deliveries' => $po->status === PurchaseOrderStatus::Verified && $user->can('dv.review-checklist') && ($data['payment']['can_start'] ?? false)
+                ? count(array_filter(PaymentReadinessRule::eligibility($po), fn (array $row) => $row['reason'] === null))
+                : 0,
+            'review_id' => $data['journey']['review']['id'] ?? null,
+            'review_ready' => in_array($review['state']['value'] ?? '', ['ready', 'ready_with_override'], true),
+            'can_prepare_dv' => $user->can('dv.prepare'),
+            'dv_id' => $dv['id'] ?? null,
+            'dv_status' => $dv['status'] ?? null,
+        ]);
     }
 
     /**

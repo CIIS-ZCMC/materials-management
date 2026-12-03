@@ -26,6 +26,7 @@ Written without PHP in the writing session: run the tests first (see STEP-9.1-NO
 | Pending Finance returns | PLACEHOLDER | section `dv-finance` | DVs with status `returned` | **7.3** |
 | Open replacement requests | PLACEHOLDER | section `replacements` | replacement records | **8.2** |
 | Termination requests | PLACEHOLDER | section `cancellations` | POs `for_termination_approval` / `for_termination` | **8.1** |
+| Waiting for you (card) | PLANNED, pass 3 of 9.1c | every user, shown only when something is waiting | batch version of `NextStepRule`, counted per step | **9.1c pass 3** |
 
 ## Wiring a placeholder later (add this line to the prompt of 7.2, 7.3, 8.1, 8.2)
 > Also fill the dashboard widget "<title>": delete its entry from `config/dashboard.php` "placeholders", add a
@@ -50,6 +51,22 @@ question 1).
    closed, and partial lateness. OPEN QUESTION: what does MMS call "low performing"?
 5. **Property pending** = same two states as step 6.2 (no active decision; active decision with a missing
    document). A closed PO does not hide a line (same default as 6.2).
+
+## 9.1c Guided workflow, "Your next step" (pass 1 built 2026-12-03)
+
+**Where it belongs.** Not Phase 7: it spans the PO, delivery, property and payment pages, while Phase 7 is DV and Finance only. Not a separate phase either: pass 3 is a dashboard card and it reuses the 9.1 pattern (the server is the gate). So it sits in Phase 9 as step 9.1c. Phase 7 and 8 steps keep their own scope and only ADD their steps to `NextStepRule` (one case and one test each).
+
+**How it works.** `App\Support\NextStepRule` is pure: status + facts -> ONE step for this person, or null. The controller gathers facts from data the page already has, so the banner cannot disagree with the buttons. tone "action" = green banner (and a dot on the target tab); tone "wait" = grey banner (who has it now). No migration, no permission, no route. See CONTEXT.md decision 65.
+
+| Pass | What | Status |
+|---|---|---|
+| 1 | PO page: banner, tab dot, `?tab=`; rule for the PO and for a delivery; `DeliveryController` sends `next_step` | DONE 2026-12-03 (21 + 5 tests passed, browser check working) |
+| 2 | Banner on the Deliveries page (by-hand edit of `deliveries/show.tsx`); Property documents list and line page (decide, issue PAR/Sub-PAR or ICS, print, "next pending line"); DV & Finance pages (queue banner, DV page: the IAR transmittal once 7.2b exists) | NOT built; prompt `PROMPT-9.1c-pass2.md` |
+| 3 | Dashboard card "Waiting for you" (counts per step, gated like the 9.1 widgets, each count links to the PO list or page) and a PO list filter "waiting for me" | NOT built |
+
+**Rules for every later step (add to the prompt of 7.2b, 7.3, 8.1, 8.2, 8.3):** add the steps of your new screen to `NextStepRule` (a case, a fact, a test in `NextStepRuleTest`), pass the fact from the controller that already builds the page, never add a permission for it, and keep the order of the work (delivery, documents complete, delivered quantities, property documents, payment review, DV).
+
+**PROVISIONAL.** The wording of each step per role is a first proposal. Review it with MMS users.
 
 ## Not built
 Charts library (none needed), date-range filter, export (Phase 9.2), per-user layout, auto-refresh.

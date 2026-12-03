@@ -13,6 +13,8 @@ export type PageTabItem = {
     active: boolean;
     icon?: LucideIcon;
     count?: number;
+    // A small pulsing dot: "this tab has something for you to do" (used by the PO page's next step).
+    attention?: boolean;
     href?: string;
     onClick?: () => void;
 };
@@ -41,6 +43,13 @@ export default function PageTabs({ items, label, compact = false, wrap = false, 
         <>
             {item.icon && <item.icon className={cn('size-4', item.active && 'text-[#0f8a3e] dark:text-[#f5e400]')} />}
             {item.label}
+            {item.attention && (
+                <span className="relative flex size-2.5">
+                    <span className="absolute inline-flex size-full rounded-full bg-amber-400 opacity-75 motion-safe:animate-ping" />
+                    <span className="relative inline-flex size-2.5 rounded-full bg-amber-500" />
+                    <span className="sr-only">needs your action</span>
+                </span>
+            )}
             {item.count !== undefined && (
                 <span
                     className={cn(
