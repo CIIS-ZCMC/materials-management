@@ -266,6 +266,8 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
 
                 {/* How far this PO has got. Delivery opens the Deliveries tab; the review and DV steps link to their pages when the person may open them. */}
                 <FlowStrip
+                    compact
+                    wrap
                     label="Progress of this purchase order"
                     steps={buildPoSteps({
                         status: po.status,

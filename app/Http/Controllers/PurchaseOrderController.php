@@ -2,7 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\DeliveryItemStatus;
 use App\Enums\DeliveryProgress;
+use App\Enums\DeliveryStatus;
+use App\Enums\PropertyDecisionStatus;
+use App\Enums\PropertyDocumentStatus;
 use App\Enums\PurchaseOrderSource;
 use App\Enums\PurchaseOrderStatus;
 use App\Http\Requests\EscalatePurchaseOrderRequest;
@@ -10,10 +14,14 @@ use App\Http\Requests\RecordExtensionRequest;
 use App\Http\Requests\SavePurchaseOrderRequest;
 use App\Http\Requests\SendBackPurchaseOrderRequest;
 use App\Http\Requests\VerifyPurchaseOrderRequest;
+use App\Models\Delivery;
+use App\Models\DeliveryItem;
 use App\Models\DisbursementVoucher;
 use App\Models\PaymentReview;
 use App\Models\PoExtension;
 use App\Models\PoItem;
+use App\Models\PropertyDecision;
+use App\Models\PropertyDocument;
 use App\Models\PurchaseOrder;
 use App\Services\DeliveryService;
 use App\Services\PaymentReviewService;
@@ -28,6 +36,7 @@ use App\Support\DisplayTime;
 use App\Support\Money;
 use App\Support\PoDocumentChecklist;
 use App\Support\PoDocumentRule;
+use App\Support\PropertyDocumentRule;
 use App\Support\ScheduleSplit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -352,7 +361,11 @@ class PurchaseOrderController extends Controller
      * verified PO, whether a payment review is open, and the latest DV that is not voided with its transmittal. A person who may not
      * read payment reviews still sees which step the PO is at, but gets no review id, DV id or DV number (so no link is drawn).
      *
-     * @return array{progress: string|null, review: array{id: int|null}|null, dv: array{id: int|null, number: string|null, status: string, transmitted: bool}|null}
+     * `property` counts the delivered lines (active quantity rows of deliveries that are not voided) and how many of them still wait for
+     * an equipment decision or a PAR / Sub-PAR / ICS; it uses PropertyDocumentRule::state(), like the payment review check, so the screens
+     * never disagree. `can_open` says whether the person may open the Property documents pages (the sidebar's own gate).
+     *
+     * @return array{progress: string|null, property: array{total: int, pending: int, can_open: bool}, review: array{id: int|null}|null, dv: array{id: int|null, number: string|null, status: string, transmitted: bool}|null}
      */
     private function journey(PurchaseOrder $po, bool $canSeeIds): array
     {
@@ -372,8 +385,39 @@ class PurchaseOrderController extends Controller
             ->latest('id')
             ->first();
 
+        $liveDeliveryIds = Delivery::query()
+            ->where('purchase_order_id', $po->id)
+            ->where('status', '!=', DeliveryStatus::Voided->value)
+            ->pluck('id')
+            ->all();
+
+        $lines = $liveDeliveryIds === [] ? collect() : DeliveryItem::query()
+            ->with('propertyDecisions.documents')
+            ->whereIn('delivery_id', $liveDeliveryIds)
+            ->where('status', DeliveryItemStatus::Active->value)
+            ->get();
+
+        $pending = 0;
+
+        foreach ($lines as $line) {
+            /** @var DeliveryItem $line */
+            $decision = $line->propertyDecisions->first(fn (PropertyDecision $d) => $d->status === PropertyDecisionStatus::Active);
+            $issued = $decision
+                ? $decision->documents->filter(fn (PropertyDocument $d) => $d->status === PropertyDocumentStatus::Issued)->pluck('type')->all()
+                : [];
+
+            if (PropertyDocumentRule::state($decision, $issued) !== PropertyDocumentRule::STATE_DONE) {
+                $pending++;
+            }
+        }
+
         return [
             'progress' => $progress?->value,
+            'property' => [
+                'total' => $lines->count(),
+                'pending' => $pending,
+                'can_open' => Gate::allows('section.property-documents'),
+            ],
             'review' => $review ? ['id' => $canSeeIds ? $review->id : null] : null,
             'dv' => $dv ? [
                 'id' => $canSeeIds ? $dv->id : null,

@@ -17,9 +17,20 @@ export type FlowStep = {
     viewing?: boolean;
 };
 
-export default function FlowStrip({ steps, label = 'Progress of this payment' }: { steps: FlowStep[]; label?: string }) {
+// compact = tighter spacing; wrap = steps wrap onto a second line instead of scrolling sideways (used when there are many steps).
+export default function FlowStrip({
+    steps,
+    label = 'Progress of this payment',
+    compact = false,
+    wrap = false,
+}: {
+    steps: FlowStep[];
+    label?: string;
+    compact?: boolean;
+    wrap?: boolean;
+}) {
     return (
-        <ol className="flex items-center gap-1 overflow-x-auto rounded-xl border bg-card px-4 py-3 text-sm shadow-sm" aria-label={label}>
+        <ol className={cn('flex items-center rounded-xl border bg-card text-sm shadow-sm', wrap ? 'flex-wrap gap-y-1' : 'overflow-x-auto', compact ? 'gap-0.5 px-3 py-2.5' : 'gap-1 px-4 py-3')} aria-label={label}>
             {steps.map((step, index) => {
                 const inner = (
                     <>
@@ -50,7 +61,7 @@ export default function FlowStrip({ steps, label = 'Progress of this payment' }:
                     </>
                 );
 
-                const base = 'flex items-center gap-2 rounded-md border-b-2 px-2 py-1';
+                const base = cn('flex items-center rounded-md border-b-2 py-1', compact ? 'gap-1.5 px-1.5' : 'gap-2 px-2');
 
                 return (
                     <li key={step.label} className="flex shrink-0 items-center gap-1">
@@ -74,7 +85,7 @@ export default function FlowStrip({ steps, label = 'Progress of this payment' }:
                         ) : (
                             <span className={cn(base, 'border-transparent')}>{inner}</span>
                         )}
-                        {index < steps.length - 1 && <ChevronRight className="size-4 shrink-0 text-muted-foreground/60" />}
+                        {index < steps.length - 1 && <ChevronRight className={cn('shrink-0 text-muted-foreground/60', compact ? 'size-3.5' : 'size-4')} />}
                     </li>
                 );
             })}

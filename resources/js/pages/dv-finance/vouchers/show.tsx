@@ -340,11 +340,19 @@ export default function VoucherShow({ voucher: v }: { voucher: Voucher }) {
 
                                     {rows.length === 0 && <p className="rounded-lg border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">No deductions.</p>}
 
+                                    {/* Column titles, so it is clear what each box is (the placeholders disappear once something is typed). */}
+                                    {rows.length > 0 && (
+                                        <div className="hidden gap-2 px-[calc(0.5rem+1px)] text-xs font-medium text-muted-foreground sm:flex">
+                                            <span className="min-w-48 flex-1">Deduction name</span>
+                                            <span className="w-36">Amount (PHP)</span>
+                                        </div>
+                                    )}
+
                                     {rows.map((r, i) => (
                                         <div key={i} className="space-y-1">
                                             <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-2">
-                                                <Input className="min-w-48 flex-1" aria-label="Deduction" disabled={!editable} value={r.label} onChange={(e) => setRow(i, { label: e.target.value })} />
-                                                <Input className="w-36 tabular-nums" aria-label="Amount" inputMode="decimal" disabled={!editable} value={r.amount} onChange={(e) => setRow(i, { amount: e.target.value })} />
+                                                <Input className="min-w-48 flex-1" aria-label="Deduction name" placeholder="Deduction name, e.g. Withholding tax" disabled={!editable} value={r.label} onChange={(e) => setRow(i, { label: e.target.value })} />
+                                                <Input className="w-36 tabular-nums" aria-label="Amount (PHP)" placeholder="0.00" inputMode="decimal" disabled={!editable} value={r.amount} onChange={(e) => setRow(i, { amount: e.target.value })} />
                                                 <Badge variant={r.source === 'suggested' ? 'secondary' : 'outline'}>{r.source === 'suggested' ? 'Suggested' : 'Typed'}</Badge>
                                                 {editable && (
                                                     <Button
