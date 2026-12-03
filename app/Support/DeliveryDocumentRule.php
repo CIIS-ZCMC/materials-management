@@ -69,7 +69,16 @@ final class DeliveryDocumentRule
             return $reason;
         }
 
-        return $delivery->status === DeliveryStatus::Complete ? null : 'Only a "Documents complete" delivery can be reopened for uploading.';
+        if ($delivery->status !== DeliveryStatus::Complete) {
+            return 'Only a "Documents complete" delivery can be reopened for uploading.';
+        }
+
+        // Step 7.2 (decision 64): a delivery that a DV pays (even a draft one) is not reopened; void the DV first.
+        if ($number = DvRule::activeNumberForDelivery($delivery->id)) {
+            return "This delivery is on DV {$number}. Void that DV first.";
+        }
+
+        return null;
     }
 
     /**

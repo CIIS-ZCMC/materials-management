@@ -85,7 +85,11 @@ function CheckIcon({ check }: { check: Check }) {
     );
 }
 
-export default function PaymentReviewShow({ review }: { review: Review }) {
+// Step 7.2: the DV made from this review (if any) and whether the user may generate one now (DisbursementVoucherPolicy + DvRule).
+type VoucherInfo = { id: number; number: string; status: { value: string; label: string } } | null;
+type DvInfo = { can_generate: boolean; reason: string | null };
+
+export default function PaymentReviewShow({ review, voucher, dv }: { review: Review; voucher: VoucherInfo; dv: DvInfo }) {
     const base = `/payment-reviews/${review.id}`;
     const [marks, setMarks] = useState<Record<string, { state: string; note: string }>>(
         Object.fromEntries(review.checklist.items.map((item) => [item.key, { state: item.state ?? '', note: item.note ?? '' }])),
@@ -171,6 +175,29 @@ export default function PaymentReviewShow({ review }: { review: Review }) {
                 </div>
 
                 {review.provisional && <Notice tone="warning">{PROVISIONAL_NOTE}</Notice>}
+
+                {/* Step 7.2: the Disbursement Voucher */}
+                {open && (voucher || dv.can_generate || dv.reason) && (
+                    <SectionCard title="Disbursement voucher" description="The DV is generated from this review once every check passes (or the MMS Head has overridden the waivable ones).">
+                        {voucher ? (
+                            <div className="flex flex-wrap items-center gap-3 text-sm">
+                                <span>
+                                    DV <span className="font-mono font-medium">{voucher.number}</span> <Badge variant="outline">{voucher.status.label}</Badge>
+                                </span>
+                                <Button asChild size="sm" variant="outline">
+                                    <Link href={`/dv-finance/vouchers/${voucher.id}`}>Open the DV</Link>
+                                </Button>
+                                <span className="text-muted-foreground">This review is locked while the DV exists. Void the DV to change the review.</span>
+                            </div>
+                        ) : dv.can_generate ? (
+                            <Button asChild size="sm">
+                                <Link href={`${base}/dv/create`}>Generate DV</Link>
+                            </Button>
+                        ) : (
+                            dv.reason && <p className="text-sm text-muted-foreground">{dv.reason}</p>
+                        )}
+                    </SectionCard>
+                )}
                 {review.void && (
                     <Notice tone="danger">
                         This review was voided: {review.void.reason ?? 'no reason was recorded'} · {review.void.by ?? '—'} · {review.void.at ?? '—'}

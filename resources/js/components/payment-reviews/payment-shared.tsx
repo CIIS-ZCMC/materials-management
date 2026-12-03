@@ -15,6 +15,8 @@ export type PoPaymentData = {
     can_view: boolean;
     provisional: boolean;
     reviews: { id: number; state: PaymentState; deliveries: number; created_at: string | null }[];
+    // Step 7.2: the DVs of this PO.
+    vouchers?: { id: number; number: string; status: { value: string; label: string } }[];
 };
 
 export function PaymentStateBadge({ state }: { state: PaymentState }) {

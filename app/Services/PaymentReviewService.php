@@ -239,6 +239,10 @@ class PaymentReviewService
             'blocked_reason' => $create !== null && ! $create->allowed() && $starts ? $create->message() : null,
             'can_view' => $canView,
             'provisional' => PaymentReadinessRule::provisional(),
+            // Step 7.2: the DVs of this PO (read by dv.prepare or dv.override-incomplete).
+            'vouchers' => $user?->hasAnyPermission(['dv.prepare', 'dv.override-incomplete'])
+                ? app(DisbursementVoucherService::class)->forPo($po)
+                : [],
             'reviews' => ! $canView ? [] : PaymentReview::query()
                 ->where('purchase_order_id', $po->id)
                 ->where('status', PaymentReviewStatus::Open->value)

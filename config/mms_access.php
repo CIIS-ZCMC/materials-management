@@ -82,6 +82,7 @@ return [
         'audit.view',                 // read the audit log
         'iar.manage',                 // Admin: IAR number series, set counters, see voided numbers (step 5.1)
         'property.manage-numbers',    // Admin: PAR / Sub-PAR / ICS number counters and voided numbers (step 6.2)
+        'dv.manage-numbers',          // Admin: DV number counters and voided numbers (step 7.2)
         'reports.view',               // dashboard, archive search, exports
     ],
 
@@ -89,6 +90,7 @@ return [
         'Admin' => [
             'iar.manage',
             'property.manage-numbers',
+            'dv.manage-numbers',
             'po.view',
             'po.edit',
             'users.manage',
@@ -221,6 +223,7 @@ return [
         'audit-log' => ['audit.view'],
         'iar-numbers' => ['iar.manage'],
         'property-numbers' => ['property.manage-numbers'],
+        'dv-numbers' => ['dv.manage-numbers'],
     ],
 
     'retired_permissions' => [

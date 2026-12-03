@@ -97,7 +97,8 @@
 |                   and the form (over-delivery is the only reason to do it). Set false to refuse it (403 with
 |                   the reason). Only adding is affected: editing, voiding and item entry are not. Derived each
 |                   time from the totals, so a voided delivery that made the PO full frees it again.
-| dv.*              Step 7.1: the payment review (checks, severities, the sample supplier checklist, override permission). All
+| dv.*              Steps 7.1 and 7.2: the payment review (checks, severities, the supplier checklists, override permission) and
+|                   the DV (numbering, tax and retention suggestions, accountant rule, modes of payment, transmittal). All
 |                   PROVISIONAL; see the block above 'audit' for each key.
 | audit.subject_types  Model class => label shown in the Audit Log filter.
 |                   Later steps add Delivery, etc. here (step 6.1: DeliveryItem).
@@ -364,11 +365,95 @@ return [
     |                  and the page says so. required: true = must be marked OK or N/A; false = "if applicable", never blocks.
     |                  The DV itself, the IAR, the charge invoice / DR and the ICS are NOT listed: the system holds or makes
     |                  them (delivery documents check, property check, step 7.2). To change a form: edit it here, no code change.
+    |
+    | Step 7.2 (the DV; PHASE-7-PLAN D2, D3, D8; every value PROVISIONAL, a DV stores `rule_provisional`):
+    | numbering        prefix, year_digits (2 or 4) and padding of the DV number: V- + 26 + - + 0001 = V-26-0001. A GUESS (the
+    |                  workbook prints "V - 25 -" plus a serial; question M2). Staff confirm or type the number when they generate.
+    | modes_of_payment the choices of "Mode of Payment" on the DV (typed by the Processor, empty by default).
+    | tax              SUGGESTED deduction rows (staff accept or change each one; question M7, Accounting must confirm):
+    |                    vat_divisor_bp   11200 = the gross of a VAT-registered supplier is divided by 1.12 to get the base
+    |                    types            vat_reg / non_vat / tax_exempt: `base` (net_of_vat or gross) and the `rows`: kind, label and
+    |                                     rate_bp (basis points, 100 = 1%; a number, or one per supply group goods / services)
+    |                    supply_types     the "Type of supplies" list of the workbook: label, group (goods or services),
+    |                                     retention_bp (500 = 5%) and retention_default (the "with retention" tick starts on)
+    |                  The workbook ALSO takes 5% VAT of the gross from a NON-VAT supplier; that looks wrong, so it is kept here
+    |                  only because the workbook does it (non_vat, row "vat"): ask Accounting, then change or remove the row.
+    | accountant_rules who prints under "C. Certified": `line_cents` (50,000,000 = PHP 500,000.00), `basis` (amount_due like the
+    |                  workbook, or gross), `above` and `at_or_below` (name and position). The Medical Center Chief under "D" is
+    |                  the newest entry of print.signatories. Both are copied onto the DV when it is saved.
+    | transmittal      mode daily_batch (a DV joins the open transmittal of that day; step 7.2b) or per_dv; numbered false.
     */
     'dv' => [
         'provisional' => true,
         'scope' => 'po_deliveries',
         'max_deliveries' => null,
+
+        'numbering' => [
+            'prefix' => 'V-',
+            'year_digits' => 2,
+            'padding' => 4,
+        ],
+
+        'modes_of_payment' => [
+            'mds_check' => 'MDS Check',
+            'commercial_check' => 'Commercial Check',
+            'ada' => 'ADA',
+            'others' => 'Others (please specify)',
+        ],
+
+        'tax' => [
+            'vat_divisor_bp' => 11200,
+
+            'types' => [
+                'vat_reg' => [
+                    'label' => 'VAT-registered',
+                    'base' => 'net_of_vat',
+                    'rows' => [
+                        ['kind' => 'withholding_tax', 'label' => 'W/Holding Tax', 'rate_bp' => ['goods' => 100, 'services' => 100]],
+                        ['kind' => 'vat', 'label' => 'VAT', 'rate_bp' => 500],
+                    ],
+                ],
+                'non_vat' => [
+                    'label' => 'Non-VAT',
+                    'base' => 'gross',
+                    'rows' => [
+                        ['kind' => 'withholding_tax', 'label' => 'W/Holding Tax', 'rate_bp' => ['goods' => 100, 'services' => 1000]],
+                        ['kind' => 'vat', 'label' => 'VAT', 'rate_bp' => 500],
+                    ],
+                ],
+                'tax_exempt' => [
+                    'label' => 'Tax-exempt',
+                    'base' => 'gross',
+                    'rows' => [],
+                ],
+            ],
+
+            'supply_types' => [
+                'drugs_meds' => ['label' => 'Drugs and meds', 'group' => 'goods', 'retention_bp' => 100, 'retention_default' => false],
+                'medical_supplies' => ['label' => 'Medical/surgical supplies', 'group' => 'goods', 'retention_bp' => 100, 'retention_default' => false],
+                'office_supplies' => ['label' => 'Office supplies', 'group' => 'goods', 'retention_bp' => 100, 'retention_default' => false],
+                'medical_equipment' => ['label' => 'Medical equipment', 'group' => 'goods', 'retention_bp' => 500, 'retention_default' => true],
+                'office_equipment' => ['label' => 'Office equipment', 'group' => 'goods', 'retention_bp' => 500, 'retention_default' => true],
+                'other_equipment' => ['label' => 'Other equipment', 'group' => 'goods', 'retention_bp' => 500, 'retention_default' => true],
+                'motor_vehicle' => ['label' => 'Motor vehicle', 'group' => 'goods', 'retention_bp' => 500, 'retention_default' => true],
+                'medical_books' => ['label' => 'Medical books', 'group' => 'goods', 'retention_bp' => 500, 'retention_default' => true],
+                'maintenance_calibration' => ['label' => 'Preventive maintenance/calibration services', 'group' => 'services', 'retention_bp' => 100, 'retention_default' => false],
+                'accommodation_catering' => ['label' => 'Accommodation/catering services', 'group' => 'services', 'retention_bp' => 100, 'retention_default' => false],
+                'other_services' => ['label' => 'Other services', 'group' => 'services', 'retention_bp' => 100, 'retention_default' => false],
+            ],
+        ],
+
+        'accountant_rules' => [
+            'line_cents' => 50000000,
+            'basis' => 'amount_due',
+            'above' => ['name' => 'FRITZIE LYNN T. CABILIN-RAMOS', 'position' => 'Accountant IV'],
+            'at_or_below' => ['name' => 'HAZEL T. MANANQUIL', 'position' => 'Accountant III'],
+        ],
+
+        'transmittal' => [
+            'mode' => 'daily_batch',
+            'numbered' => false,
+        ],
 
         'override' => [
             'permission' => 'dv.override-incomplete',
@@ -544,6 +629,9 @@ return [
             \App\Models\PropertyDecision::class => 'Property decision',
             \App\Models\PropertyDocument::class => 'Property document',
             \App\Models\PaymentReview::class => 'Payment review',
+            \App\Models\DisbursementVoucher::class => 'Disbursement voucher',
+            \App\Models\DvSeries::class => 'DV series',
+            \App\Models\DvNumber::class => 'DV number',
         ],
 
         'fields' => [
@@ -606,6 +694,23 @@ return [
             'checklist' => 'Supplier checklist',
             'override_failures' => 'Waived checks',
             'checklist_form' => 'Checklist form',
+            'dv_number' => 'DV number',
+            'dv_date' => 'DV date',
+            'mode_of_payment' => 'Mode of payment',
+            'mode_other' => 'Mode of payment (other)',
+            'payee_name' => 'Payee',
+            'payee_address' => 'Payee address',
+            'payee_tin' => 'Payee TIN',
+            'ors_burs_no' => 'ORS/BURS no.',
+            'responsibility_center' => 'Responsibility center',
+            'mfo_pap' => 'MFO/PAP',
+            'particulars' => 'Particulars',
+            'tax_type' => 'Tax type',
+            'supply_type' => 'Supply type',
+            'gross' => 'Gross amount',
+            'deductions' => 'Deductions',
+            'amount_due' => 'Amount due',
+            'accountant' => 'Accountant (C. Certified)',
         ],
 
         'events' => [
@@ -636,6 +741,12 @@ return [
             'dv_review_created' => 'Payment review started',
             'dv_review_saved' => 'Supplier checklist saved',
             'dv_override_recorded' => 'Override recorded',
+            'dv_generated' => 'DV generated',
+            'dv_updated' => 'DV edited',
+            'dv_voided' => 'DV voided',
+            'dv_number_reserved' => 'DV number reserved',
+            'dv_number_voided' => 'DV number voided',
+            'dv_counter_set' => 'DV counter set',
             'login' => 'Login',
             'login_failed' => 'Failed login',
             'login_blocked' => 'Login blocked',

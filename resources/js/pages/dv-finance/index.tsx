@@ -15,6 +15,7 @@ type OpenRow = { id: number; po_id: number; po_number: string; supplier: string 
 
 type Props = {
     can_read: boolean;
+    can_vouchers?: boolean;
     tab: 'ready' | 'open';
     counts: { ready: number; open: number };
     rows: ReadyRow[] | OpenRow[];
@@ -83,7 +84,7 @@ const openColumns: ListColumn<OpenRow>[] = [
     },
 ];
 
-export default function DvFinanceIndex({ can_read, tab, counts, rows, page, provisional }: Props) {
+export default function DvFinanceIndex({ can_read, can_vouchers, tab, counts, rows, page, provisional }: Props) {
     const [loading, setLoading] = useState(false);
 
     const go = (url: string | null, params: Record<string, string> = {}) => {
@@ -98,6 +99,17 @@ export default function DvFinanceIndex({ can_read, tab, counts, rows, page, prov
                 <Heading title="DV & Finance" description="Part 4: review the supplier documents, then prepare the DV." />
 
                 {provisional && can_read && <Notice tone="warning">{PROVISIONAL_NOTE}</Notice>}
+
+                {can_vouchers && (
+                    <div className="flex flex-wrap gap-2">
+                        <Button asChild size="sm" variant="outline">
+                            <Link href="/dv-finance/vouchers">Disbursement vouchers</Link>
+                        </Button>
+                        <Button asChild size="sm" variant="outline">
+                            <Link href="/dv-finance/transmittals">IAR transmittals</Link>
+                        </Button>
+                    </div>
+                )}
 
                 {!can_read ? (
                     <p className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">

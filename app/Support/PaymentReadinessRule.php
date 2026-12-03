@@ -302,14 +302,26 @@ final class PaymentReadinessRule
         return $review->status === PaymentReviewStatus::Voided ? 'This payment review was voided and can no longer be changed.' : null;
     }
 
+    /** Step 7.2: while an active DV exists the review is frozen (checklist, override and void are refused); voiding the DV unfreezes it. */
+    public static function frozenBlockReason(PaymentReview $review): ?string
+    {
+        $number = DvRule::activeNumberForReview($review->id);
+
+        return $number === null ? null : "DV {$number} was generated from this review, so it can no longer be changed. Void that DV first.";
+    }
+
     public static function checklistBlockReason(PaymentReview $review): ?string
     {
-        return self::openBlockReason($review);
+        return self::openBlockReason($review) ?? self::frozenBlockReason($review);
     }
 
     public static function voidBlockReason(PaymentReview $review): ?string
     {
-        return $review->status === PaymentReviewStatus::Voided ? 'This payment review is already voided.' : null;
+        if ($review->status === PaymentReviewStatus::Voided) {
+            return 'This payment review is already voided.';
+        }
+
+        return self::frozenBlockReason($review);
     }
 
     /**
@@ -317,7 +329,7 @@ final class PaymentReadinessRule
      */
     public static function overrideBlockReason(PaymentReview $review, array $evaluation): ?string
     {
-        if ($reason = self::openBlockReason($review)) {
+        if ($reason = self::openBlockReason($review) ?? self::frozenBlockReason($review)) {
             return $reason;
         }
 

@@ -6,9 +6,12 @@ use App\Http\Requests\RecordPaymentOverrideRequest;
 use App\Http\Requests\SavePaymentReviewChecklistRequest;
 use App\Http\Requests\StorePaymentReviewRequest;
 use App\Http\Requests\VoidPaymentReviewRequest;
+use App\Models\DisbursementVoucher;
 use App\Models\PaymentReview;
 use App\Models\PurchaseOrder;
+use App\Services\DisbursementVoucherService;
 use App\Services\PaymentReviewService;
+use App\Support\DvRule;
 use App\Support\PaymentReadinessRule;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,7 +26,10 @@ use Inertia\Response;
  */
 class PaymentReviewController extends Controller
 {
-    public function __construct(private readonly PaymentReviewService $service) {}
+    public function __construct(
+        private readonly PaymentReviewService $service,
+        private readonly DisbursementVoucherService $vouchers,
+    ) {}
 
     /** The DV & Finance landing page. People without a review permission (Messenger, Finance) see a short note until step 7.3. */
     public function queue(Request $request): Response
@@ -45,6 +51,8 @@ class PaymentReviewController extends Controller
 
         return Inertia::render('dv-finance/index', [
             'can_read' => true,
+            // Step 7.2: links to the DV list and the transmittals.
+            'can_vouchers' => Gate::forUser($request->user())->allows('viewAny', DisbursementVoucher::class),
             ...$this->service->queue(is_string($tab) ? $tab : null),
         ]);
     }
@@ -73,6 +81,12 @@ class PaymentReviewController extends Controller
 
         return Inertia::render('payment-reviews/show', [
             'review' => $this->service->detail($paymentReview, $request->user()),
+            // Step 7.2: the DV made from this review (if any) and whether the user may generate one now.
+            'voucher' => $this->vouchers->activeForReview($paymentReview),
+            'dv' => [
+                'can_generate' => Gate::forUser($request->user())->allows('generate', [DisbursementVoucher::class, $paymentReview]),
+                'reason' => $request->user()->can('dv.prepare') ? DvRule::generateBlockReason($paymentReview) : null,
+            ],
         ]);
     }
 

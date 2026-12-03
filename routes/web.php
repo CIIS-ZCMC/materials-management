@@ -1,12 +1,14 @@
 <?php
 
 use App\Http\Controllers\Admin\AuditLogController;
+use App\Http\Controllers\Admin\DvNumberController;
 use App\Http\Controllers\Admin\IarNumberController;
 use App\Http\Controllers\Admin\PropertyNumberController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\DeliveryController;
 use App\Http\Controllers\DeliveryDocumentController;
 use App\Http\Controllers\DeliveryItemController;
+use App\Http\Controllers\DisbursementVoucherController;
 use App\Http\Controllers\ItemCategoryController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\PaymentReviewController;
@@ -231,6 +233,19 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('payment-reviews/{paymentReview}/checklist', [PaymentReviewController::class, 'saveChecklist'])->whereNumber('paymentReview')->name('payment-reviews.checklist');
         Route::post('payment-reviews/{paymentReview}/override', [PaymentReviewController::class, 'override'])->whereNumber('paymentReview')->name('payment-reviews.override');
         Route::post('payment-reviews/{paymentReview}/void', [PaymentReviewController::class, 'void'])->whereNumber('paymentReview')->name('payment-reviews.void');
+
+        // Step 7.2: generate, show, edit and void a DV; the DV list and the transmittals. DisbursementVoucherPolicy checks dv.prepare
+        // (and dv.override-incomplete for reading) and DvRule the state. 'preview' and 'number-suggestion' are JSON helpers and must
+        // stay above {voucher}. Needs no review permission of its own: the generate routes check dv.prepare in the Policy.
+        Route::get('payment-reviews/{paymentReview}/dv/create', [DisbursementVoucherController::class, 'create'])->whereNumber('paymentReview')->name('payment-reviews.dv.create');
+        Route::post('payment-reviews/{paymentReview}/dv', [DisbursementVoucherController::class, 'store'])->whereNumber('paymentReview')->name('payment-reviews.dv.store');
+        Route::get('dv-finance/vouchers', [DisbursementVoucherController::class, 'index'])->name('dv-finance.vouchers.index');
+        Route::get('dv-finance/transmittals', [DisbursementVoucherController::class, 'transmittals'])->name('dv-finance.transmittals');
+        Route::get('dv-finance/preview', [DisbursementVoucherController::class, 'preview'])->name('dv-finance.preview');
+        Route::get('dv-finance/number-suggestion', [DisbursementVoucherController::class, 'numberSuggestion'])->name('dv-finance.number-suggestion');
+        Route::get('dv-finance/vouchers/{voucher}', [DisbursementVoucherController::class, 'show'])->whereNumber('voucher')->name('dv-finance.vouchers.show');
+        Route::put('dv-finance/vouchers/{voucher}', [DisbursementVoucherController::class, 'update'])->whereNumber('voucher')->name('dv-finance.vouchers.update');
+        Route::post('dv-finance/vouchers/{voucher}/void', [DisbursementVoucherController::class, 'void'])->whereNumber('voucher')->name('dv-finance.vouchers.void');
     });
 
     Route::inertia('reports', 'reports/index')
@@ -286,6 +301,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->group(function () {
                 Route::get('property-numbers', 'index')->name('property-numbers.index');
                 Route::put('property-numbers/counter', 'setCounter')->name('property-numbers.counter');
+            });
+
+        // Step 7.2: DV number counters (Admin). SetDvCounterRequest and the controller check dv.manage-numbers.
+        Route::middleware('can:section.dv-numbers')
+            ->controller(DvNumberController::class)
+            ->group(function () {
+                Route::get('dv-numbers', 'index')->name('dv-numbers.index');
+                Route::put('dv-numbers/counter', 'setCounter')->name('dv-numbers.counter');
             });
     });
 });

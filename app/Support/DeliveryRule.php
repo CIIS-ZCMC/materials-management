@@ -90,6 +90,11 @@ final class DeliveryRule
             return 'This PO is closed, so its deliveries can no longer be voided.';
         }
 
+        // Step 7.2: a delivery on an active DV stays as it is; void the DV first.
+        if ($number = DvRule::activeNumberForDelivery($delivery->id)) {
+            return "This delivery is on DV {$number}. Void that DV first.";
+        }
+
         return null;
     }
 

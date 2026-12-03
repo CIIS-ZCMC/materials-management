@@ -13,6 +13,8 @@ use App\Enums\Concerns\HasTransitions;
  *                        clearance); built as a manual confirm for now
  * Returned ............. Finance sent it back with remarks; MMS corrects it (back to Draft)
  * PaymentDisbursed ..... Cashier marked it paid; final
+ * Voided ............... step 7.2 (PHASE-7-PLAN D12): a wrong DV, kept on record with a reason. Only a Draft or a
+ *                        Returned DV can be voided; its number is never reused; its deliveries and review are free again.
  *
  * Finance's own steps (return with remarks, payment disbursed) are not restated in the final
  * flowchart: carried over from the briefing and flagged. ReceivedByFinance and Returned may
@@ -27,6 +29,7 @@ enum DvStatus: string implements Transitionable
     case ReceivedByFinance = 'received_by_finance';
     case Returned = 'returned';
     case PaymentDisbursed = 'payment_disbursed';
+    case Voided = 'voided';
 
     public function label(): string
     {
@@ -36,23 +39,25 @@ enum DvStatus: string implements Transitionable
             self::ReceivedByFinance => 'Received by Finance',
             self::Returned => 'Returned by Finance',
             self::PaymentDisbursed => 'Payment disbursed',
+            self::Voided => 'Voided',
         };
     }
 
     public function allowedNext(): array
     {
         return match ($this) {
-            self::Draft => [self::ForFinanceProcessing],
+            self::Draft => [self::ForFinanceProcessing, self::Voided],
             self::ForFinanceProcessing => [self::ReceivedByFinance],
             self::ReceivedByFinance => [self::PaymentDisbursed, self::Returned],
-            self::Returned => [self::Draft],
+            self::Returned => [self::Draft, self::Voided],
             self::PaymentDisbursed => [],
+            self::Voided => [],
         };
     }
 
     public function requiresReasonFor(Transitionable $to): bool
     {
-        // Finance must say what is needed ("returned with remarks").
-        return $to === self::Returned;
+        // Finance must say what is needed ("returned with remarks"); a void always needs its reason.
+        return $to === self::Returned || $to === self::Voided;
     }
 }
