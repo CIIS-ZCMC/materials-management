@@ -1,10 +1,9 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { ArrowLeft } from 'lucide-react';
+import DvNav from '@/components/dv-finance/dv-nav';
 import Heading from '@/components/heading';
 import PaginationBar from '@/components/pagination-bar';
 import type { PaginationMeta } from '@/components/pagination-bar';
 import { Notice } from '@/components/section-card';
-import { Button } from '@/components/ui/button';
 
 // Step 7.2: the IAR transmittals (read only). A transmittal is a DATED LIST of DVs with no number of its own. Printing and adding a DV
 // to the day's transmittal come in step 7.2b, so this list stays empty until then.
@@ -16,13 +15,11 @@ export default function Transmittals({ transmittals, mode }: { transmittals: Pag
             <Head title="IAR transmittals" />
 
             <div className="space-y-4 p-4 md:space-y-6">
-                <Button asChild variant="outline" size="sm">
-                    <Link href="/dv-finance">
-                        <ArrowLeft className="size-4" /> DV & Finance
-                    </Link>
-                </Button>
+                <Heading title="DV & Finance" description="Part 4: review the supplier documents, then prepare the DV." />
 
-                <Heading title="IAR transmittals" description={mode === 'per_dv' ? 'One transmittal for each DV.' : 'One transmittal for each day: a dated list of DVs.'} />
+                <DvNav />
+
+                <p className="text-sm text-muted-foreground">{mode === 'per_dv' ? 'One transmittal for each DV.' : 'One transmittal for each day: a dated list of DVs.'}</p>
 
                 <Notice tone="warning">Printing and adding DVs to a transmittal come in the next step. This page only lists what exists.</Notice>
 

@@ -83,6 +83,9 @@ const adminNavItems: MmsNavItem[] = [
     { title: 'Audit Log', href: auditLog(), icon: ScrollText, section: 'audit-log' },
     { title: 'IAR Numbers', href: iarNumbers(), icon: Hash, section: 'iar-numbers' },
     { title: 'Property Numbers', href: propertyNumbers(), icon: Hash, section: 'property-numbers' },
+    // Step 7.2. A plain address for now; swap for the generated helper (import { index as dvNumbers } from
+    // '@/routes/admin/dv-numbers') once `php artisan wayfinder:generate` has produced it and the route name is confirmed.
+    { title: 'DV Numbers', href: '/admin/dv-numbers', icon: Hash, section: 'dv-numbers' },
 ];
 
 const footerNavItems: NavItem[] = [

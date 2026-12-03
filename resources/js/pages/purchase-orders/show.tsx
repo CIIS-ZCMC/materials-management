@@ -3,10 +3,14 @@ import { ArrowLeft, Pencil } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { PoDeliveriesData } from '@/components/deliveries/delivery-types';
 import PoDeliveriesPanel from '@/components/deliveries/po-deliveries-panel';
+import FlowStrip from '@/components/dv-finance/flow-strip';
 import Heading from '@/components/heading';
+import PageTabs from '@/components/page-tabs';
 import PoPaymentActions from '@/components/payment-reviews/po-payment-actions';
 import type { PoPaymentData } from '@/components/payment-reviews/payment-shared';
 import OverdueBadgeSlot from '@/components/purchase-orders/overdue-badge-slot';
+import { buildPoSteps } from '@/components/purchase-orders/po-flow';
+import type { PoJourney } from '@/components/purchase-orders/po-flow';
 import PoDocumentsPanel from '@/components/purchase-orders/po-documents-panel';
 import type { PoDocumentsData } from '@/components/purchase-orders/po-documents-panel';
 import { formatPhp, orDash } from '@/components/purchase-orders/po-format';
@@ -84,6 +88,7 @@ type PurchaseOrder = {
     documents: PoDocumentsData;
     deliveries: PoDeliveriesData;
     payment: PoPaymentData;
+    journey: PoJourney;
 };
 
 type Props = { purchaseOrder: PurchaseOrder };
@@ -259,6 +264,17 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                     </div>
                 </div>
 
+                {/* How far this PO has got. Delivery opens the Deliveries tab; the review and DV steps link to their pages when the person may open them. */}
+                <FlowStrip
+                    label="Progress of this purchase order"
+                    steps={buildPoSteps({
+                        status: po.status,
+                        journey: po.journey,
+                        canOpenPayment: po.payment.can_view,
+                        onOpenDeliveries: () => setTab('deliveries'),
+                    })}
+                />
+
                 {/* The Admin sees why the PO was escalated, right where the fix starts. */}
                 {po.escalation && (
                     <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
@@ -274,23 +290,8 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                 {po.review.reason && <p className="text-sm text-muted-foreground">{po.review.reason}</p>}
                 {po.review.send_back_reason && <p className="text-sm text-muted-foreground">{po.review.send_back_reason}</p>}
 
-                {/* Tabs: plain buttons, they wrap on a phone instead of scrolling sideways */}
-                <div role="tablist" className="flex flex-wrap gap-1 rounded-xl border bg-muted/40 p-1">
-                    {TABS.map((t) => (
-                        <button
-                            key={t.key}
-                            type="button"
-                            role="tab"
-                            aria-selected={tab === t.key}
-                            onClick={() => setTab(t.key)}
-                            className={`min-h-9 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-                                tab === t.key ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
-                            }`}
-                        >
-                            {t.label}
-                        </button>
-                    ))}
-                </div>
+                {/* Tabs: same underline style as the rest of the app; they wrap on a phone instead of scrolling sideways */}
+                <PageTabs wrap label="Purchase order sections" items={TABS.map((t) => ({ key: t.key, label: t.label, active: tab === t.key, onClick: () => setTab(t.key) }))} />
 
                 {tab === 'details' && (
                     <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">

@@ -2,6 +2,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import { useFlashToast } from '@/components/admin/use-flash-toast';
 import Heading from '@/components/heading';
+import PageTabs from '@/components/page-tabs';
 import PaginationBar from '@/components/pagination-bar';
 import type { PaginationMeta } from '@/components/pagination-bar';
 import ProvisionalNotice from '@/components/property/provisional-notice';
@@ -137,19 +138,11 @@ export default function PropertyDocumentsIndex({ tab, rows, counts, filters, rul
                     {rule.par_threshold} is an ICS; below {rule.ics_min} neither (remarks are required); not equipment needs no document.
                 </p>
 
-                <div className="flex flex-wrap gap-2">
-                    {TABS.map((t) => (
-                        <Button
-                            key={t.value}
-                            type="button"
-                            size="sm"
-                            variant={t.value === tab ? 'default' : 'outline'}
-                            onClick={() => go(t.value, search)}
-                        >
-                            {t.label} ({counts[t.value]})
-                        </Button>
-                    ))}
-                </div>
+                <PageTabs
+                    wrap
+                    label="Property documents"
+                    items={TABS.map((t) => ({ key: t.value, label: t.label, count: counts[t.value], active: t.value === tab, onClick: () => go(t.value, search) }))}
+                />
 
                 <form
                     className="flex max-w-xl gap-2"

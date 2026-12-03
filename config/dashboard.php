@@ -31,7 +31,7 @@ return [
             'key' => 'pending_dvs',
             'title' => 'Pending DVs',
             'description' => 'Disbursement vouchers still being prepared or waiting to be forwarded to Finance.',
-            'step' => '7.2',
+            'step' => '7.2b',
             'section' => 'dv-finance',
         ],
         [

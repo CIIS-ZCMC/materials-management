@@ -1,5 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { ArrowLeft } from 'lucide-react';
+import { useFlashToast } from '@/components/admin/use-flash-toast';
+import DvNav from '@/components/dv-finance/dv-nav';
 import Heading from '@/components/heading';
 import LiveSearchInput from '@/components/live-search-input';
 import PaginationBar from '@/components/pagination-bar';
@@ -80,6 +81,7 @@ const columns: ListColumn<Row>[] = [
 const selectClass = 'border-input h-9 rounded-md border bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
 export default function VouchersIndex({ vouchers, filters }: Props) {
+    useFlashToast(); // shows "DV V-26-0001 voided." after a void sends you back here
     const search = useLiveSearch({ url: '/dv-finance/vouchers', initial: filters.search ?? '', only: ['vouchers', 'filters'] });
 
     return (
@@ -87,18 +89,11 @@ export default function VouchersIndex({ vouchers, filters }: Props) {
             <Head title="Disbursement vouchers" />
 
             <div className="space-y-4 p-4 md:space-y-6">
-                <Button asChild variant="outline" size="sm">
-                    <Link href="/dv-finance">
-                        <ArrowLeft className="size-4" /> DV & Finance
-                    </Link>
-                </Button>
+                <Heading title="DV & Finance" description="Part 4: review the supplier documents, then prepare the DV." />
 
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <Heading title="Disbursement vouchers" description="A DV is generated from a payment review that passed its checks." />
-                    <Button asChild size="sm" variant="outline">
-                        <Link href="/dv-finance/transmittals">IAR transmittals</Link>
-                    </Button>
-                </div>
+                <DvNav />
+
+                <p className="text-sm text-muted-foreground">A DV is generated from a payment review that passed its checks.</p>
 
                 <div className="flex flex-wrap items-center gap-2">
                     <div className="min-w-64 flex-1">

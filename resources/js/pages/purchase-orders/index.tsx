@@ -2,6 +2,7 @@ import { Head, Link } from '@inertiajs/react';
 import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import Heading from '@/components/heading';
+import PageTabs from '@/components/page-tabs';
 import LiveSearchInput from '@/components/live-search-input';
 import PaginationBar from '@/components/pagination-bar';
 import type { PaginationMeta } from '@/components/pagination-bar';
@@ -210,6 +211,7 @@ export default function PurchaseOrdersIndex({ purchaseOrders, filters, statusOpt
                                     key={v}
                                     size="sm"
                                     variant={filters.view === v ? 'default' : 'ghost'}
+                                    className={filters.view === v ? 'bg-[#0f8a3e] text-white hover:bg-[#0b5a2b] dark:bg-[#f5e400] dark:text-black dark:hover:bg-[#f5e400]/90' : undefined}
                                     aria-pressed={filters.view === v}
                                     onClick={() => search.apply({ view: v === 'closed' ? 'closed' : '' })}
                                 >
@@ -220,27 +222,14 @@ export default function PurchaseOrdersIndex({ purchaseOrders, filters, statusOpt
                     </div>
                 </div>
 
-                {/* Quick tabs. "Escalated" is the Admin's queue: POs the Reviewer sent for fixing, with their remarks. */}
-                <div role="tablist" aria-label="Queue" className="flex flex-wrap gap-1 border-b pb-2">
-                    <Button
-                        role="tab"
-                        aria-selected={!showingEscalated}
-                        size="sm"
-                        variant={!showingEscalated ? 'default' : 'ghost'}
-                        onClick={() => search.apply({ status: '' })}
-                    >
-                        All POs
-                    </Button>
-                    <Button
-                        role="tab"
-                        aria-selected={showingEscalated}
-                        size="sm"
-                        variant={showingEscalated ? 'default' : 'ghost'}
-                        onClick={() => search.apply({ status: 'escalated', view: '' })}
-                    >
-                        Escalated to Admin ({escalatedCount})
-                    </Button>
-                </div>
+                {/* Queue tabs. "Escalated" is the Admin's queue: POs the Reviewer sent for fixing, with their remarks. */}
+                <PageTabs
+                    label="Queue"
+                    items={[
+                        { key: 'all', label: 'All POs', active: !showingEscalated, onClick: () => search.apply({ status: '' }) },
+                        { key: 'escalated', label: 'Escalated to Admin', count: escalatedCount, active: showingEscalated, onClick: () => search.apply({ status: 'escalated', view: '' }) },
+                    ]}
+                />
 
                 <LiveSearchInput
                     value={search.value}

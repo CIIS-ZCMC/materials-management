@@ -1,5 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
+import { useFlashToast } from '@/components/admin/use-flash-toast';
+import DvNav from '@/components/dv-finance/dv-nav';
 import Heading from '@/components/heading';
 import { PaymentStateBadge, PROVISIONAL_NOTE } from '@/components/payment-reviews/payment-shared';
 import type { PaymentState } from '@/components/payment-reviews/payment-shared';
@@ -85,6 +87,7 @@ const openColumns: ListColumn<OpenRow>[] = [
 ];
 
 export default function DvFinanceIndex({ can_read, can_vouchers, tab, counts, rows, page, provisional }: Props) {
+    useFlashToast(); // e.g. "Payment review #1 voided." arrives here after a void
     const [loading, setLoading] = useState(false);
 
     const go = (url: string | null, params: Record<string, string> = {}) => {
@@ -98,18 +101,9 @@ export default function DvFinanceIndex({ can_read, can_vouchers, tab, counts, ro
             <div className="space-y-4 p-4 md:space-y-6">
                 <Heading title="DV & Finance" description="Part 4: review the supplier documents, then prepare the DV." />
 
-                {provisional && can_read && <Notice tone="warning">{PROVISIONAL_NOTE}</Notice>}
+                {can_vouchers && <DvNav />}
 
-                {can_vouchers && (
-                    <div className="flex flex-wrap gap-2">
-                        <Button asChild size="sm" variant="outline">
-                            <Link href="/dv-finance/vouchers">Disbursement vouchers</Link>
-                        </Button>
-                        <Button asChild size="sm" variant="outline">
-                            <Link href="/dv-finance/transmittals">IAR transmittals</Link>
-                        </Button>
-                    </div>
-                )}
+                {provisional && can_read && <Notice tone="warning">{PROVISIONAL_NOTE}</Notice>}
 
                 {!can_read ? (
                     <p className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
@@ -131,7 +125,7 @@ export default function DvFinanceIndex({ can_read, can_vouchers, tab, counts, ro
                                     aria-selected={tab === t.key}
                                     onClick={() => go(null, { tab: t.key })}
                                     className={`min-h-9 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-                                        tab === t.key ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
+                                        tab === t.key ? 'bg-[#0f8a3e] text-white shadow-sm dark:bg-[#f5e400] dark:text-black' : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
                                     }`}
                                 >
                                     {t.label}

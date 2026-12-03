@@ -10,6 +10,8 @@ use App\Http\Requests\RecordExtensionRequest;
 use App\Http\Requests\SavePurchaseOrderRequest;
 use App\Http\Requests\SendBackPurchaseOrderRequest;
 use App\Http\Requests\VerifyPurchaseOrderRequest;
+use App\Models\DisbursementVoucher;
+use App\Models\PaymentReview;
 use App\Models\PoExtension;
 use App\Models\PoItem;
 use App\Models\PurchaseOrder;
@@ -293,6 +295,9 @@ class PurchaseOrderController extends Controller
             ];
         })->values();
 
+        // Step 7.1: the "Payment review" button and the open reviews of this PO (only for people who may read reviews).
+        $payment = $this->payments->panel($po, request()->user());
+
         return [
             'id' => $po->id,
             'po_number' => $po->po_number,
@@ -336,8 +341,46 @@ class PurchaseOrderController extends Controller
             'documents' => $this->documentsInfo($po),
             // Step 5.2: the Deliveries tab (rows and the Record delivery button).
             'deliveries' => $this->deliveries->panel($po),
-            // Step 7.1: the "Payment review" button and the open reviews of this PO (only for people who may read reviews).
-            'payment' => $this->payments->panel($po, request()->user()),
+            'payment' => $payment,
+            // The progress bar at the top of the PO page: how far this PO has got. Facts only; the page works out the steps.
+            'journey' => $this->journey($po, (bool) ($payment['can_view'] ?? false)),
+        ];
+    }
+
+    /**
+     * What the progress bar on the PO page needs, all DERIVED on every request (nothing is stored): the delivery progress of a
+     * verified PO, whether a payment review is open, and the latest DV that is not voided with its transmittal. A person who may not
+     * read payment reviews still sees which step the PO is at, but gets no review id, DV id or DV number (so no link is drawn).
+     *
+     * @return array{progress: string|null, review: array{id: int|null}|null, dv: array{id: int|null, number: string|null, status: string, transmitted: bool}|null}
+     */
+    private function journey(PurchaseOrder $po, bool $canSeeIds): array
+    {
+        $progress = $po->status === PurchaseOrderStatus::Verified
+            ? (DeliveryTotals::progressFor([$po->id])[$po->id] ?? null)
+            : null;
+
+        $review = PaymentReview::query()
+            ->where('purchase_order_id', $po->id)
+            ->where('status', 'open')
+            ->latest('id')
+            ->first();
+
+        $dv = DisbursementVoucher::query()
+            ->where('purchase_order_id', $po->id)
+            ->where('status', '!=', 'voided')
+            ->latest('id')
+            ->first();
+
+        return [
+            'progress' => $progress?->value,
+            'review' => $review ? ['id' => $canSeeIds ? $review->id : null] : null,
+            'dv' => $dv ? [
+                'id' => $canSeeIds ? $dv->id : null,
+                'number' => $canSeeIds ? $dv->number() : null,
+                'status' => $dv->status->value,
+                'transmitted' => $dv->transmittals()->exists(),
+            ] : null,
         ];
     }
 
