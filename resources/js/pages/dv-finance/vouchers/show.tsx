@@ -1,5 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { ClipboardCheck, FileText, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { ClipboardCheck, Download, FileText, Plus, Printer, RefreshCw, Save, Send, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useFlashToast } from '@/components/admin/use-flash-toast';
 import FlowStrip from '@/components/dv-finance/flow-strip';
@@ -56,9 +56,12 @@ type Voucher = {
     created_at: string;
     void: { reason: string | null; by: string | null; at: string | null } | null;
     transmittals: { id: number; date: string; remarks: string | null }[];
+    printed_at: string | null;
+    sent_to_finance_at: string | null;
+    coa_email_pending: boolean;
     provisional: boolean;
-    can: { edit: boolean; void: boolean };
-    reasons: { edit: string | null; void: string | null };
+    can: { edit: boolean; void: boolean; print: boolean; send: boolean };
+    reasons: { edit: string | null; void: string | null; print: string | null; send: string | null };
     options: { tax_types: Option[]; supply_types: Option[]; modes_of_payment: Option[] };
 };
 
@@ -127,6 +130,7 @@ export default function VoucherShow({ voucher: v }: { voucher: Voucher }) {
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [voiding, setVoiding] = useState(false);
     const [voidReason, setVoidReason] = useState('');
+    const [confirmingSend, setConfirmingSend] = useState(false);
 
     const set = (key: keyof FormState, value: string) => setF((current) => ({ ...current, [key]: value }));
     const setRow = (index: number, patch: Partial<Deduction>) => setRows((current) => current.map((r, i) => (i === index ? { ...r, ...patch, source: 'typed' } : r)));
@@ -186,7 +190,7 @@ export default function VoucherShow({ voucher: v }: { voucher: Voucher }) {
         { label: `Payment review #${v.review_id}`, state: 'done', href: `/payment-reviews/${v.review_id}` },
         { label: `DV ${v.number}`, state: voided ? 'void' : 'current', viewing: true },
         { label: 'IAR transmittal', state: v.transmittals.length > 0 ? 'done' : 'todo' },
-        { label: 'Finance', state: 'todo' },
+        { label: 'Finance', state: v.status.value === 'for_finance_processing' ? 'current' : 'todo' },
     ];
 
     return (
@@ -446,6 +450,54 @@ export default function VoucherShow({ voucher: v }: { voucher: Voucher }) {
                             </dl>
                         </SectionCard>
 
+                        {!voided && (
+                            <SectionCard title="Print and send" description="Print the DV, then send it to Finance processing.">
+                                <div className="space-y-3 text-sm">
+                                    <p className="text-muted-foreground">
+                                        {v.printed_at ? `Printed ${v.printed_at}.` : 'Not printed yet.'}
+                                        {v.sent_to_finance_at ? ` Sent to Finance processing ${v.sent_to_finance_at}.` : ''}
+                                    </p>
+                                    {dirty && v.can.print && <p className="text-xs text-amber-700 dark:text-amber-400">You have unsaved changes. Save first: the printout shows the saved DV.</p>}
+                                    {v.can.print && !dirty ? (
+                                        <div className="flex flex-wrap gap-2">
+                                            <Button asChild type="button" variant="outline">
+                                                <a href={`${base}/print`} target="_blank" rel="noreferrer" onClick={() => window.setTimeout(() => router.reload(), 3000)}>
+                                                    <Printer className="size-4" /> Print DV
+                                                </a>
+                                            </Button>
+                                            <Button asChild type="button" variant="outline">
+                                                <a href={`${base}/print?download=1`} onClick={() => window.setTimeout(() => router.reload(), 3000)}>
+                                                    <Download className="size-4" /> Download PDF
+                                                </a>
+                                            </Button>
+                                        </div>
+                                    ) : (
+                                        v.reasons.print && <p className="text-xs text-muted-foreground">{v.reasons.print}</p>
+                                    )}
+                                    {v.can.send && !confirmingSend && (
+                                        <Button type="button" className={brandButton} disabled={busy} onClick={() => setConfirmingSend(true)}>
+                                            <Send className="size-4" /> Send to Finance processing
+                                        </Button>
+                                    )}
+                                    {v.can.send && confirmingSend && (
+                                        <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+                                            <p className="text-xs">After sending, this DV can no longer be edited or voided here. Continue?</p>
+                                            <div className="flex flex-wrap gap-2">
+                                                <Button type="button" className={brandButton} disabled={busy} onClick={() => router.post(`${base}/send`, {}, visit)}>
+                                                    {busy ? 'Sending...' : 'Yes, send it'}
+                                                </Button>
+                                                <Button type="button" variant="ghost" disabled={busy} onClick={() => setConfirmingSend(false)}>
+                                                    Cancel
+                                                </Button>
+                                            </div>
+                                        </div>
+                                    )}
+                                    {!v.can.send && v.reasons.send && v.status.value === 'draft' && <p className="text-xs text-muted-foreground">{v.reasons.send}</p>}
+                                    {v.coa_email_pending && <p className="text-xs text-muted-foreground">Pending: email the DV files and the transmittal to COA (no email is sent yet).</p>}
+                                </div>
+                            </SectionCard>
+                        )}
+
                         {v.transmittals.length > 0 && (
                             <SectionCard title="Transmittals" description="The IAR transmittals this DV is listed on.">
                                 <ul className="space-y-1 text-sm">
@@ -453,6 +505,10 @@ export default function VoucherShow({ voucher: v }: { voucher: Voucher }) {
                                         <li key={t.id}>
                                             {t.date}
                                             {t.remarks ? ` · ${t.remarks}` : ''}
+                                            {' · '}
+                                            <a href={`/dv-finance/transmittals/${t.id}/print`} target="_blank" rel="noreferrer" className="text-[#0f8a3e] underline-offset-4 hover:underline dark:text-[#f5e400]">
+                                                Print
+                                            </a>
                                         </li>
                                     ))}
                                 </ul>

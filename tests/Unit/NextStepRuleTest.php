@@ -215,6 +215,19 @@ class NextStepRuleTest extends TestCase
         $this->assertNull($start['href']);
     }
 
+    public function test_a_printed_draft_dv_is_ready_to_send_but_an_unprinted_one_is_not(): void
+    {
+        $printed = NextStepRule::resolve('verified', ['can_prepare_dv' => true, 'dv_id' => 5, 'dv_status' => 'draft', 'dv_printed' => true]);
+        $unprinted = NextStepRule::resolve('verified', ['can_prepare_dv' => true, 'dv_id' => 5, 'dv_status' => 'draft', 'dv_printed' => false]);
+        $returned = NextStepRule::resolve('verified', ['can_prepare_dv' => true, 'dv_id' => 5, 'dv_status' => 'returned', 'dv_printed' => true]);
+
+        $this->assertSame('send_dv', $printed['key']);
+        $this->assertSame('/dv-finance/vouchers/5', $printed['href']);
+        $this->assertSame('finish_dv', $unprinted['key']);
+        $this->assertSame('finish_dv', $returned['key']);
+        $this->assertNull(NextStepRule::resolve('verified', ['can_prepare_dv' => false, 'dv_id' => 5, 'dv_status' => 'draft', 'dv_printed' => true]));
+    }
+
     public function test_no_payment_review_is_suggested_while_no_delivery_is_ready(): void
     {
         // The Payment review button exists on every verified PO, so can_start alone must not trigger the banner.

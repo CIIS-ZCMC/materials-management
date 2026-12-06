@@ -118,14 +118,26 @@ class DashboardTest extends TestCase
         $this->actingAs($this->dash_user(['dv.prepare']))
             ->get('/dashboard')
             ->assertInertia(fn (Assert $page) => $page
-                ->has('widgets.placeholders', 4)
-                ->where('widgets.placeholders.0.key', 'pending_dvs'));
+                ->has('widgets.placeholders', 3)
+                ->where('widgets.placeholders.0.key', 'dv_status'));
 
         $this->actingAs($this->dash_user(['replacement.initiate']))
             ->get('/dashboard')
             ->assertInertia(fn (Assert $page) => $page
                 ->has('widgets.placeholders', 1)
                 ->where('widgets.placeholders.0.key', 'open_replacements'));
+    }
+
+    public function test_the_pending_dvs_widget_is_for_the_dv_finance_section_only(): void
+    {
+        $this->actingAs($this->dash_user(['dv.prepare']))
+            ->get('/dashboard')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('widgets.pending_dvs', ['draft' => 0, 'ready_to_send' => 0, 'for_finance' => 0]));
+
+        $this->actingAs($this->dash_user(['po.view']))
+            ->get('/dashboard')
+            ->assertInertia(fn (Assert $page) => $page->where('widgets.pending_dvs', null));
     }
 
     public function test_po_status_counts_open_pos_and_counts_closed_ones_apart(): void

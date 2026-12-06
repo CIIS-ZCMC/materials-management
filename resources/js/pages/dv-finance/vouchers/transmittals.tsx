@@ -1,15 +1,16 @@
 import { Head, Link, router } from '@inertiajs/react';
+import { Download, Printer } from 'lucide-react';
 import DvNav from '@/components/dv-finance/dv-nav';
 import Heading from '@/components/heading';
+import { Button } from '@/components/ui/button';
 import PaginationBar from '@/components/pagination-bar';
 import type { PaginationMeta } from '@/components/pagination-bar';
-import { Notice } from '@/components/section-card';
 
-// Step 7.2: the IAR transmittals (read only). A transmittal is a DATED LIST of DVs with no number of its own. Printing and adding a DV
-// to the day's transmittal come in step 7.2b, so this list stays empty until then.
+// Steps 7.2 and 7.2b: the IAR transmittals. A transmittal is a DATED LIST of DVs with no number of its own. A DV joins the transmittal of
+// the day when it is printed; each transmittal can be printed or downloaded here (the server checks dv.prepare).
 type Row = { id: number; date: string; count: number; vouchers: { id: number; number: string; remarks: string | null }[] };
 
-export default function Transmittals({ transmittals, mode }: { transmittals: PaginationMeta & { data: Row[] }; mode: string }) {
+export default function Transmittals({ transmittals, mode, can_print }: { transmittals: PaginationMeta & { data: Row[] }; mode: string; can_print: boolean }) {
     return (
         <>
             <Head title="IAR transmittals" />
@@ -21,17 +22,31 @@ export default function Transmittals({ transmittals, mode }: { transmittals: Pag
 
                 <p className="text-sm text-muted-foreground">{mode === 'per_dv' ? 'One transmittal for each DV.' : 'One transmittal for each day: a dated list of DVs.'}</p>
 
-                <Notice tone="warning">Printing and adding DVs to a transmittal come in the next step. This page only lists what exists.</Notice>
-
                 {transmittals.data.length === 0 ? (
                     <p className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">No transmittals yet.</p>
                 ) : (
                     <div className="space-y-3">
                         {transmittals.data.map((t) => (
                             <div key={t.id} className="rounded-xl border p-4">
-                                <p className="font-medium">
-                                    {t.date} <span className="text-sm font-normal text-muted-foreground">· {t.count} DV{t.count === 1 ? '' : 's'}</span>
-                                </p>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <p className="font-medium">
+                                        {t.date} <span className="text-sm font-normal text-muted-foreground">· {t.count} DV{t.count === 1 ? '' : 's'}</span>
+                                    </p>
+                                    {can_print && (
+                                        <div className="flex flex-wrap gap-2">
+                                            <Button asChild size="sm" variant="outline">
+                                                <a href={`/dv-finance/transmittals/${t.id}/print`} target="_blank" rel="noreferrer">
+                                                    <Printer className="size-4" /> Print
+                                                </a>
+                                            </Button>
+                                            <Button asChild size="sm" variant="outline">
+                                                <a href={`/dv-finance/transmittals/${t.id}/print?download=1`}>
+                                                    <Download className="size-4" /> Download PDF
+                                                </a>
+                                            </Button>
+                                        </div>
+                                    )}
+                                </div>
                                 <ul className="mt-2 space-y-1 text-sm">
                                     {t.vouchers.map((v) => (
                                         <li key={v.id}>

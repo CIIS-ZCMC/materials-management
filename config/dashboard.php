@@ -28,13 +28,6 @@ return [
 
     'placeholders' => [
         [
-            'key' => 'pending_dvs',
-            'title' => 'Pending DVs',
-            'description' => 'Disbursement vouchers still being prepared or waiting to be forwarded to Finance.',
-            'step' => '7.2b',
-            'section' => 'dv-finance',
-        ],
-        [
             'key' => 'dv_status',
             'title' => 'DV processing status',
             'description' => 'How many DVs are in each status: draft, for Finance, received, disbursed, returned.',

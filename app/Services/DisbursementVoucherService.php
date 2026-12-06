@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\DvStatus;
+use App\Events\DvSentToFinanceProcessing;
 use App\Enums\PaymentReviewStatus;
 use App\Exceptions\InvalidStatusTransition;
 use App\Models\Delivery;
@@ -16,6 +17,7 @@ use App\Support\Audit;
 use App\Support\DisplayTime;
 use App\Support\DvAmountRule;
 use App\Support\DvNumberFormat;
+use App\Support\DvPrintRule;
 use App\Support\DvRule;
 use App\Support\DvSignatoryRule;
 use App\Support\Money;
@@ -183,6 +185,12 @@ class DisbursementVoucherService
         $voidReason = DvRule::voidBlockReason($dv);
         $can = $user->can('dv.prepare');
 
+        // Step 7.2b: the readiness result is worked out once, and only for a Draft (nothing else needs it).
+        $dv->loadMissing('paymentReview');
+        $evaluation = $dv->status === DvStatus::Draft && $dv->paymentReview !== null ? PaymentReadinessRule::evaluate($dv->paymentReview) : null;
+        $printReason = DvPrintRule::blockReason($dv, $evaluation);
+        $sendReason = DvRule::sendBlockReason($dv, $evaluation);
+
         return [
             'id' => $dv->id,
             'number' => $dv->number(),
@@ -226,8 +234,11 @@ class DisbursementVoucherService
                 'id' => $t->id, 'date' => $t->transmittal_date->toDateString(), 'remarks' => $t->pivot->remarks,
             ])->values()->all(),
             'provisional' => (bool) $dv->rule_provisional,
-            'can' => ['edit' => $can && $editReason === null, 'void' => $can && $voidReason === null],
-            'reasons' => ['edit' => $editReason, 'void' => $voidReason],
+            'printed_at' => $dv->printed_at ? DisplayTime::format($dv->printed_at) : null,
+            'sent_to_finance_at' => $dv->sent_to_finance_at ? DisplayTime::format($dv->sent_to_finance_at) : null,
+            'coa_email_pending' => $dv->coa_email_pending_at !== null,
+            'can' => ['edit' => $can && $editReason === null, 'void' => $can && $voidReason === null, 'print' => $can && $printReason === null, 'send' => $can && $sendReason === null],
+            'reasons' => ['edit' => $editReason, 'void' => $voidReason, 'print' => $printReason, 'send' => $sendReason],
             'options' => $this->options(),
         ];
     }
@@ -237,14 +248,14 @@ class DisbursementVoucherService
     {
         $dv = DisbursementVoucher::query()->with('dvNumber')->where('payment_review_id', $review->id)->where('status', '!=', DvStatus::Voided->value)->first();
 
-        return $dv === null ? null : ['id' => $dv->id, 'number' => $dv->number(), 'status' => ['value' => $dv->status->value, 'label' => $dv->status->label()]];
+        return $dv === null ? null : ['id' => $dv->id, 'number' => $dv->number(), 'status' => ['value' => $dv->status->value, 'label' => $dv->status->label()], 'printed' => $dv->printed_at !== null];
     }
 
     /** @return list<array{id: int, number: string, status: array<string, string>}> every DV of a PO, newest first (for the PO page) */
     public function forPo(PurchaseOrder $po): array
     {
         return DisbursementVoucher::query()->with('dvNumber')->where('purchase_order_id', $po->id)->orderByDesc('id')->get()
-            ->map(fn (DisbursementVoucher $dv) => ['id' => $dv->id, 'number' => $dv->number(), 'status' => ['value' => $dv->status->value, 'label' => $dv->status->label()]])
+            ->map(fn (DisbursementVoucher $dv) => ['id' => $dv->id, 'number' => $dv->number(), 'status' => ['value' => $dv->status->value, 'label' => $dv->status->label()], 'printed' => $dv->printed_at !== null])
             ->all();
     }
 
@@ -364,7 +375,11 @@ class DisbursementVoucherService
                 return false;
             }
 
+            // Step 7.2b: an edited DV is no longer the printed copy: print it again before it is sent.
+            $printCleared = $dv->printed_at !== null;
+
             $dv->forceFill($fields + [
+                'printed_at' => null,
                 'updated_by' => $actor->getKey(),
                 'tax_snapshot' => DvAmountRule::snapshot($data['tax_type'], $data['supply_type'], (bool) ($data['with_retention'] ?? ($dv->tax_snapshot['with_retention'] ?? false))),
             ])->save();
@@ -385,12 +400,52 @@ class DisbursementVoucherService
                 description: "Edited DV {$dv->number()}",
                 old: $old,
                 new: $new,
-                extra: ['purchase_order_id' => $po->id],
+                extra: ['purchase_order_id' => $po->id] + ($printCleared ? ['print_cleared' => true] : []),
                 causer: $actor,
                 log: 'dv',
             );
 
             return true;
+        });
+    }
+
+    // ---- send to Finance processing (step 7.2b) ---------------------------------------------------
+
+    /**
+     * "Send to Finance processing": Draft -> For Finance processing. Allowed only for a printed, unedited Draft DV whose payment review
+     * still passes (DvRule::sendBlockReason, asked again under the locks). Dispatches DvSentToFinanceProcessing after the commit and
+     * sets the pending notice "email the DV files and the transmittal to COA" (decision 9: no email is sent here).
+     */
+    public function sendToFinance(DisbursementVoucher $voucher, User $actor): DisbursementVoucher
+    {
+        return DB::transaction(function () use ($voucher, $actor): DisbursementVoucher {
+            [$po, $dv] = $this->lockVoucher($voucher);
+
+            if ($message = DvRule::sendBlockReason($dv)) {
+                throw ValidationException::withMessages(['form' => $message]);
+            }
+
+            try {
+                StatusTransition::apply($dv, 'status', DvStatus::ForFinanceProcessing, extra: ['purchase_order_id' => $po->id, 'dv_id' => $dv->id], log: 'dv');
+            } catch (InvalidStatusTransition $e) {
+                throw ValidationException::withMessages(['form' => $e->getMessage()]);
+            }
+
+            $now = now();
+            $dv->forceFill(['sent_to_finance_at' => $now, 'sent_by' => $actor->getKey(), 'coa_email_pending_at' => $now])->save();
+
+            Audit::log(
+                event: 'dv_sent_to_finance',
+                subject: $dv,
+                description: "Sent DV {$dv->number()} to Finance processing",
+                extra: ['purchase_order_id' => $po->id, 'coa_email' => 'pending (no email is sent yet)'],
+                causer: $actor,
+                log: 'dv',
+            );
+
+            DB::afterCommit(fn () => DvSentToFinanceProcessing::dispatch($dv, $actor));
+
+            return $dv;
         });
     }
 

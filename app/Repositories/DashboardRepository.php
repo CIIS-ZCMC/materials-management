@@ -4,6 +4,7 @@ namespace App\Repositories;
 
 use App\Enums\DeliveryItemStatus;
 use App\Enums\DeliveryStatus;
+use App\Enums\DvStatus;
 use App\Enums\PropertyBand;
 use App\Enums\PropertyDecisionStatus;
 use App\Enums\PropertyDocumentStatus;
@@ -129,6 +130,27 @@ class DashboardRepository
      * "pending_documents"). The documents a band needs come from PropertyBand::documents(), the same list
      * PropertyDocumentRule uses, so the dashboard and the property page cannot disagree.
      */
+    /**
+     * Step 7.2b, widget "Pending DVs": DVs that are not finished yet, from the same table the DV pages read. A draft that was printed
+     * (and not edited since) is ready to send; a DV "for Finance processing" waits for the Messenger.
+     *
+     * @return array{draft: int, ready_to_send: int, for_finance: int}
+     */
+    public function pendingDvCounts(): array
+    {
+        $row = DB::table('disbursement_vouchers')
+            ->selectRaw('sum(case when status = ? and printed_at is null then 1 else 0 end) as draft', [DvStatus::Draft->value])
+            ->selectRaw('sum(case when status = ? and printed_at is not null then 1 else 0 end) as ready_to_send', [DvStatus::Draft->value])
+            ->selectRaw('sum(case when status = ? then 1 else 0 end) as for_finance', [DvStatus::ForFinanceProcessing->value])
+            ->first();
+
+        return [
+            'draft' => (int) ($row->draft ?? 0),
+            'ready_to_send' => (int) ($row->ready_to_send ?? 0),
+            'for_finance' => (int) ($row->for_finance ?? 0),
+        ];
+    }
+
     public function propertyPendingDocumentCount(): int
     {
         $decisions = DB::table('property_decisions')

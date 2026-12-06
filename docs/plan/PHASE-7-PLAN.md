@@ -17,8 +17,8 @@ Where this file differs from the guide, this file wins. Same use as before: one 
 | 9.1 | Built early in another chat | Dashboard widgets (CONTEXT decision 63). `DashboardTest` 13 passed. Placeholder cards for 7.2, 7.3, 8.1 and 8.2: each of those steps replaces its placeholder (see `config/dashboard.php`). |
 | 7.0 | **Done 2026-12-01** | This plan. |
 | 7.1 | **Done 2026-12-02** (7.1 and 7.1b) | Payment review (supplier checklist by mode of procurement, readiness checks) and the MMS Head override. `PaymentReviewTest` 42 passed (663 assertions); full run 584 passed, 3 known kit failures, 3 skipped. CONTEXT decision 62. |
-| 7.2 | Not started | Generate the DV (record, number, editable amounts, transmittal grouping). |
-| 7.2b | Not started | Print the DV and the IAR Transmittal, send to Finance processing. |
+| 7.2 | **Done** (tests passed, reported by the user 2026-12-06) | Generate the DV (record, number, editable amounts, transmittal tables and list). |
+| 7.2b | **Done 2026-12-06** | Print the DV and the IAR Transmittal, send to Finance processing. `DvPrintTest` 21 passed (244 assertions); browser check by the user: working. One migration (4 columns), no new permission. Also filled the dashboard widget "Pending DVs" and added the step `send_dv` to `NextStepRule`. |
 | 7.3 | Not started | Handover, Finance confirms, Cashier disburses or Finance returns, `syncClosed()`. |
 
 Numbers to remember: decisions run to 63 (62 = payment review, 63 = dashboard; **new ones start at 64**); test helper prefixes already used: `delivery*`, `ddoc_`, `po_doc_*`, `po_types_*`, `ditem_`, `ditem2_`, `damt_`, `dfull_`, `prop_`, `pprint_`; new ones proposed here: `dvrev_` (7.1, used), `dv_` (7.2), `dvprint_` (7.2b), `dvfin_` (7.3).
@@ -263,6 +263,8 @@ Tell me before adding any permission. After adding or renaming one: `php artisan
 ---
 
 ### 7.2b Print the DV and the IAR Transmittal, send to Finance processing
+
+**STATUS: DONE 2026-12-06** (see PROGRESS.md "Step 7.2b checks" and CONTEXT.md decision 64). The prompt below is kept as it was written. It was built from the office workbook `VOUCHER_JANUARY_2026.xlsm` (layout only, no names copied) because that was what was at hand.
 
 **Dependencies:** 7.2, the real forms (sanitized workbook), D3, D9.
 

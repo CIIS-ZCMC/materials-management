@@ -42,6 +42,10 @@ use Illuminate\Support\Carbon;
  * @property string|null $approver_name
  * @property string|null $approver_position
  * @property bool $rule_provisional
+ * @property Carbon|null $printed_at
+ * @property Carbon|null $sent_to_finance_at
+ * @property int|null $sent_by
+ * @property Carbon|null $coa_email_pending_at
  * @property int $created_by
  * @property string|null $void_reason
  * @property Carbon|null $voided_at
@@ -64,6 +68,9 @@ class DisbursementVoucher extends Model
             'tax_snapshot' => 'array',
             'rule_provisional' => 'boolean',
             'voided_at' => 'datetime',
+            'printed_at' => 'datetime',
+            'sent_to_finance_at' => 'datetime',
+            'coa_email_pending_at' => 'datetime',
         ];
     }
 

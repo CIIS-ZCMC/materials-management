@@ -9,6 +9,7 @@ use App\Http\Controllers\DeliveryController;
 use App\Http\Controllers\DeliveryDocumentController;
 use App\Http\Controllers\DeliveryItemController;
 use App\Http\Controllers\DisbursementVoucherController;
+use App\Http\Controllers\DvPrintController;
 use App\Http\Controllers\ItemCategoryController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\PaymentReviewController;
@@ -246,6 +247,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('dv-finance/vouchers/{voucher}', [DisbursementVoucherController::class, 'show'])->whereNumber('voucher')->name('dv-finance.vouchers.show');
         Route::put('dv-finance/vouchers/{voucher}', [DisbursementVoucherController::class, 'update'])->whereNumber('voucher')->name('dv-finance.vouchers.update');
         Route::post('dv-finance/vouchers/{voucher}/void', [DisbursementVoucherController::class, 'void'])->whereNumber('voucher')->name('dv-finance.vouchers.void');
+
+        // Step 7.2b: print the DV and the IAR Transmittal (?download=1 sends a file), then send the DV to Finance processing.
+        Route::get('dv-finance/vouchers/{voucher}/print', [DvPrintController::class, 'voucher'])->whereNumber('voucher')->name('dv-finance.vouchers.print');
+        Route::get('dv-finance/transmittals/{transmittal}/print', [DvPrintController::class, 'transmittal'])->whereNumber('transmittal')->name('dv-finance.transmittals.print');
+        Route::post('dv-finance/vouchers/{voucher}/send', [DisbursementVoucherController::class, 'send'])->whereNumber('voucher')->name('dv-finance.vouchers.send');
     });
 
     Route::inertia('reports', 'reports/index')

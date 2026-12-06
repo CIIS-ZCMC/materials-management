@@ -5,6 +5,7 @@ namespace App\Policies;
 use App\Models\DisbursementVoucher;
 use App\Models\PaymentReview;
 use App\Models\User;
+use App\Support\DvPrintRule;
 use App\Support\DvRule;
 
 /**
@@ -55,6 +56,36 @@ class DisbursementVoucherPolicy
         $reason = DvRule::voidBlockReason($voucher);
 
         return $reason === null ? true : $this->deny($reason);
+    }
+
+    /** Step 7.2b: print or download one DV (also the call that adds it to the day's transmittal). */
+    public function print(User $user, DisbursementVoucher $voucher)
+    {
+        if (! $user->can('dv.prepare')) {
+            return false;
+        }
+
+        $reason = DvPrintRule::blockReason($voucher);
+
+        return $reason === null ? true : $this->deny($reason);
+    }
+
+    /** Step 7.2b: "Send to Finance processing". */
+    public function send(User $user, DisbursementVoucher $voucher)
+    {
+        if (! $user->can('dv.prepare')) {
+            return false;
+        }
+
+        $reason = DvRule::sendBlockReason($voucher);
+
+        return $reason === null ? true : $this->deny($reason);
+    }
+
+    /** Step 7.2b: print a transmittal. Called as Gate::authorize('printTransmittal', DisbursementVoucher::class). */
+    public function printTransmittal(User $user): bool
+    {
+        return $user->can('dv.prepare');
     }
 
     private function deny(string $reason)

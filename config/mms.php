@@ -455,6 +455,18 @@ return [
             'numbered' => false,
         ],
 
+        // Step 7.2b: the printed DV and IAR Transmittal. Form numbers are read from the footers of the office workbook.
+        // A4 like the property forms (the forms are A4); MMS_DV_PRINT_PAPER=bond switches to long bond.
+        'print' => [
+            'paper' => env('MMS_DV_PRINT_PAPER', 'a4'),
+            'dv_form' => ['no' => 'ZCMC-F-ACCTG-01', 'revision' => '1', 'effectivity' => 'August 1, 2016'],
+            'transmittal_form' => ['no' => 'ZCMC-F-MM-35', 'revision' => '1', 'effectivity' => 'April 1, 2022'],
+            // How many "LESS ..." lines the voucher has room for; more rows are cut and the audit entry says so.
+            'deduction_lines' => 5,
+            'accountant_caption' => 'Head, Accounting Unit/Authorized Representative',
+            'remark_return' => 'RETURN',
+        ],
+
         'override' => [
             'permission' => 'dv.override-incomplete',
         ],
@@ -744,6 +756,9 @@ return [
             'dv_generated' => 'DV generated',
             'dv_updated' => 'DV edited',
             'dv_voided' => 'DV voided',
+            'dv_printed' => 'DV printed',
+            'transmittal_printed' => 'IAR transmittal printed',
+            'dv_sent_to_finance' => 'DV sent to Finance processing',
             'dv_number_reserved' => 'DV number reserved',
             'dv_number_voided' => 'DV number voided',
             'dv_counter_set' => 'DV counter set',

@@ -477,6 +477,7 @@ class PurchaseOrderController extends Controller
             'can_prepare_dv' => $user->can('dv.prepare'),
             'dv_id' => $dv['id'] ?? null,
             'dv_status' => $dv['status'] ?? null,
+            'dv_printed' => (bool) ($dv['printed'] ?? false),
         ]);
     }
 
@@ -548,6 +549,7 @@ class PurchaseOrderController extends Controller
                 'number' => $canSeeIds ? $dv->number() : null,
                 'status' => $dv->status->value,
                 'transmitted' => $dv->transmittals()->exists(),
+                'printed' => $dv->printed_at !== null,
             ] : null,
         ];
     }

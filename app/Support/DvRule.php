@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\DB;
  *   generate  the review is open and READY (or ready with the override) and has no active DV
  *   edit      only while the DV is a Draft ("Returned" goes back to Draft through the existing move, step 7.3; then it is editable again)
  *   void      only a Draft or a Returned DV (the DvStatus moves); a reason is required
+ *   send      (step 7.2b) only a printed Draft DV whose review still passes; printing is DvPrintRule
  *   active    a DV that is not voided
  */
 final class DvRule
@@ -63,6 +64,29 @@ final class DvRule
         }
 
         return null;
+    }
+
+    /**
+     * Step 7.2b: "Send to Finance processing". Only a Draft DV that was printed (and not edited since: an edit clears the print) and
+     * whose payment review still passes. The Service asks again under the locks.
+     *
+     * @param  array<string, mixed>|null  $evaluation
+     */
+    public static function sendBlockReason(DisbursementVoucher $dv, ?array $evaluation = null): ?string
+    {
+        if ($dv->status === DvStatus::Voided) {
+            return 'This DV was voided and can no longer be sent.';
+        }
+
+        if ($dv->status !== DvStatus::Draft) {
+            return 'Only a draft DV can be sent to Finance processing. This DV is "'.$dv->status->label().'".';
+        }
+
+        if ($dv->printed_at === null) {
+            return 'Print the DV first. It must be printed (again, after any edit) before it is sent to Finance processing.';
+        }
+
+        return DvPrintRule::readinessReason($dv, $evaluation);
     }
 
     // ---- readers for the other rules --------------------------------------------------------------

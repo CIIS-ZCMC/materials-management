@@ -38,13 +38,14 @@ class DisbursementVoucherController extends Controller
         ]);
     }
 
-    public function transmittals(): Response
+    public function transmittals(Request $request): Response
     {
         Gate::authorize('viewAny', DisbursementVoucher::class);
 
         return Inertia::render('dv-finance/vouchers/transmittals', [
             'transmittals' => $this->service->transmittals(),
             'mode' => (string) config('mms.dv.transmittal.mode', 'daily_batch'),
+            'can_print' => $request->user()->can('dv.prepare'),
         ]);
     }
 
@@ -82,6 +83,15 @@ class DisbursementVoucherController extends Controller
         $this->service->void($voucher, $request->validated('reason'), $request->user());
 
         return redirect()->route('dv-finance.vouchers.index')->with('success', "DV {$voucher->number()} voided.");
+    }
+
+    public function send(Request $request, DisbursementVoucher $voucher): RedirectResponse
+    {
+        Gate::authorize('send', $voucher);
+
+        $this->service->sendToFinance($voucher, $request->user());
+
+        return back()->with('success', "DV {$voucher->number()} was sent to Finance processing.");
     }
 
     /** JSON: the suggested deduction rows and amount due for the form. ?gross=1250.50&tax_type=&supply_type=&with_retention=1 */

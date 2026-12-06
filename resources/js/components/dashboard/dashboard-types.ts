@@ -56,5 +56,10 @@ export type DashboardWidgets = {
         pending_documents: number;
         provisional: boolean;
     } | null;
+    pending_dvs: {
+        draft: number;
+        ready_to_send: number;
+        for_finance: number;
+    } | null;
     placeholders: PlaceholderCard[];
 };

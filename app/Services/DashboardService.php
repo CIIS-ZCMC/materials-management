@@ -24,6 +24,7 @@ use Illuminate\Support\Collection;
  *   overdue       delay.view
  *   suppliers     section.suppliers      (suppliers.view or suppliers.manage)
  *   property      section.property-documents
+ *   pending_dvs   section.dv-finance (step 7.2b)
  *   placeholders  the section of each placeholder in config/dashboard.php
  *
  * PROVISIONAL definitions (listed as open questions in docs/PHASE-9-PLAN.md):
@@ -53,6 +54,7 @@ class DashboardService
         $showSuppliers = $user->can('section.suppliers');
         $showProperty = $user->can('section.property-documents');
         $showTransactions = $user->can('po.view');
+        $showDvs = $user->can('section.dv-finance');
 
         // The verified open POs feed three widgets: read them (and their delivery progress) once, and only when
         // at least one of those widgets is shown.
@@ -71,6 +73,7 @@ class DashboardService
             'transactions' => $showTransactions ? $this->transactions($today) : null,
             'suppliers' => $showSuppliers ? $this->suppliers($overdueRows) : null,
             'property' => $showProperty ? $this->property() : null,
+            'pending_dvs' => $showDvs ? $this->repository->pendingDvCounts() : null,
             'placeholders' => $this->placeholders($user),
         ];
     }

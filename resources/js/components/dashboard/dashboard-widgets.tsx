@@ -235,3 +235,29 @@ export function PropertyWidget({ data }: { data: NonNullable<DashboardWidgets['p
         </WidgetCard>
     );
 }
+
+export function PendingDvWidget({ data }: { data: NonNullable<DashboardWidgets['pending_dvs']> }) {
+    const cells = [
+        { n: data.draft, text: 'drafts not printed yet' },
+        { n: data.ready_to_send, text: 'printed, ready to send' },
+        { n: data.for_finance, text: 'waiting to be forwarded to Finance' },
+    ];
+
+    return (
+        <WidgetCard title="Pending DVs" description="Disbursement vouchers still being prepared or waiting to be forwarded to Finance">
+            <div className="grid grid-cols-3 gap-3">
+                {cells.map((cell) => (
+                    <div key={cell.text} className="rounded-lg bg-muted/50 p-3">
+                        <div className="text-2xl font-semibold tabular-nums">{cell.n}</div>
+                        <p className="text-xs text-muted-foreground">{cell.text}</p>
+                    </div>
+                ))}
+            </div>
+            <div className="mt-3 flex justify-end text-xs">
+                <Link href="/dv-finance/vouchers" className="text-sm text-[#0f8a3e] underline-offset-4 hover:underline dark:text-[#f5e400]">
+                    Open the DV list
+                </Link>
+            </div>
+        </WidgetCard>
+    );
+}

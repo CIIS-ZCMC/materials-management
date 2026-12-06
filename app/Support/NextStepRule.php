@@ -23,7 +23,7 @@ namespace App\Support;
  *   deliveries_to_complete / first_to_complete_id (For uploading, every required file there: only "Mark complete" is left),
  *   deliveries_awaiting_items / first_awaiting_items_id (Documents complete, no delivered quantity entered yet),
  *   property_pending, can_property,
- *   can_review_payment, payment_can_start, eligible_deliveries, review_id, review_ready, can_prepare_dv, dv_id, dv_status
+ *   can_review_payment, payment_can_start, eligible_deliveries, review_id, review_ready, can_prepare_dv, dv_id, dv_status, dv_printed
  *
  * THE ORDER OF THE WORK (the flow strip of the PO page): delivery -> delivery documents complete -> delivered quantities updated
  * (PO Reviewer) -> property documents (Inventory Team) -> payment review -> DV. So "Start a payment review" is only suggested when no
@@ -122,12 +122,23 @@ final class NextStepRule
         if (self::on($f, 'can_prepare_dv') && self::filled($f, 'dv_id') && in_array($f['dv_status'] ?? null, ['draft', 'returned'], true)) {
             $returned = $f['dv_status'] === 'returned';
 
+            // Step 7.2b: a printed draft is ready to go; any edit clears the print, so this step only shows for an unedited, printed DV.
+            if (! $returned && self::on($f, 'dv_printed')) {
+                return self::action(
+                    'send_dv',
+                    'Send the DV to Finance processing',
+                    'The DV is printed. Check the printed copy and press "Send to Finance processing" on the DV page.',
+                    href: '/dv-finance/vouchers/'.$f['dv_id'],
+                    cta: 'Open the DV',
+                );
+            }
+
             return self::action(
                 'finish_dv',
                 $returned ? 'Fix the returned DV' : 'Finish the DV',
                 $returned
                     ? 'Finance returned this DV. Open it, correct what the remarks ask for and save.'
-                    : 'The DV is still a draft. Open it, check the amounts and details, and save.',
+                    : 'The DV is still a draft. Open it, check the amounts and details, save, then print it.',
                 href: '/dv-finance/vouchers/'.$f['dv_id'],
                 cta: 'Open the DV',
             );

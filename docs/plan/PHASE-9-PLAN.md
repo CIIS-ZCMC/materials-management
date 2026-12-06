@@ -20,7 +20,7 @@ Written without PHP in the writing session: run the tests first (see STEP-9.1-NO
 | Deliveries today + per-day chart | BUILT | `po.view` | `deliveries` (not voided), `date_received` | 9.1 |
 | Top low-performing suppliers | BUILT (provisional measure) | section `suppliers` | overdue POs per supplier | 9.1 (refine with 8.x) |
 | Property documentation pending | BUILT | section `property-documents` | `delivery_items`, `property_decisions`, `property_documents`, `PropertyBand::documents()` | 9.1 |
-| Pending DVs | PLACEHOLDER | section `dv-finance` | DV table | **7.2** |
+| Pending DVs | BUILT (by 7.2b, 2026-12-06) | section `dv-finance` | `disbursement_vouchers`: not printed, printed and ready to send, for Finance processing (`DashboardRepository::pendingDvCounts()`) | 7.2b |
 | DV processing status | PLACEHOLDER | section `dv-finance` | `DvStatus` counts | **7.3** |
 | PO and DV summary | PLACEHOLDER | section `dv-finance` | POs + DVs | **7.3** |
 | Pending Finance returns | PLACEHOLDER | section `dv-finance` | DVs with status `returned` | **7.3** |
@@ -65,6 +65,8 @@ question 1).
 | 3 | Dashboard card "Waiting for you" (counts per step, gated like the 9.1 widgets, each count links to the PO list or page) and a PO list filter "waiting for me" | NOT built |
 
 **Rules for every later step (add to the prompt of 7.2b, 7.3, 8.1, 8.2, 8.3):** add the steps of your new screen to `NextStepRule` (a case, a fact, a test in `NextStepRuleTest`), pass the fact from the controller that already builds the page, never add a permission for it, and keep the order of the work (delivery, documents complete, delivered quantities, property documents, payment review, DV).
+
+**Added by 7.2b (2026-12-06):** the step `send_dv` (a printed draft DV: "Send the DV to Finance processing"; fact `dv_printed`, one case and one test). Passes 2 and 3 were postponed until 7.2b was done and are still NOT built.
 
 **PROVISIONAL.** The wording of each step per role is a first proposal. Review it with MMS users.
 
