@@ -9,6 +9,7 @@ use App\Models\Delivery;
 use App\Models\PoDocument;
 use App\Models\PurchaseOrder;
 use App\Models\User;
+use App\Support\PoClosingRule;
 use App\Support\DeliveryDocumentRule;
 use App\Support\PoDocumentChecklist;
 use App\Support\PoDocumentOrder;
@@ -233,6 +234,9 @@ class DeliveryDocumentService
             }
 
             $this->transition($row, DeliveryStatus::ForUploading, $reason, ['reopened_by' => $actor->name]);
+
+            // Step 7.3a (D13): a reopened delivery is not final any more.
+            PoClosingRule::sync($po);
 
             return $row;
         });

@@ -606,7 +606,8 @@ it('shows the DV list, the DV and the transmittals to people who may read them',
 it('keeps the DV screens from people without a DV permission', function () {
     [$dv] = dv_made();
 
-    foreach ([dv_user('MMS Staff', 'messenger'), dv_user('Finance'), dv_user('Procurement')] as $user) {
+    // Step 7.3a: the Messenger and Finance may now OPEN a DV (read only, with their own buttons: see DvFinanceTest).
+    foreach ([dv_user('MMS Staff', 'encoder'), dv_user('Procurement')] as $user) {
         $this->actingAs($user)->get("/dv-finance/vouchers/{$dv->id}")->assertForbidden();
         $this->actingAs($user)->get('/dv-finance/transmittals')->assertForbidden();
     }

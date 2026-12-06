@@ -17,7 +17,7 @@ class DisbursementVoucherPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->hasAnyPermission(['dv.prepare', 'dv.override-incomplete']);
+        return $user->hasAnyPermission(['dv.prepare', 'dv.override-incomplete', 'dv.forward', 'finance.receive', 'finance.return', 'finance.mark-disbursed']);
     }
 
     public function view(User $user, DisbursementVoucher $voucher): bool
@@ -54,6 +54,41 @@ class DisbursementVoucherPolicy
         }
 
         $reason = DvRule::voidBlockReason($voucher);
+
+        return $reason === null ? true : $this->deny($reason);
+    }
+
+    /** Step 7.3a: the Messenger records the handover (D10). */
+    public function handover(User $user, DisbursementVoucher $voucher)
+    {
+        return $this->step($user, 'dv.forward', DvRule::handoverBlockReason($voucher));
+    }
+
+    public function receive(User $user, DisbursementVoucher $voucher)
+    {
+        return $this->step($user, 'finance.receive', DvRule::receiveBlockReason($voucher));
+    }
+
+    public function disburse(User $user, DisbursementVoucher $voucher)
+    {
+        return $this->step($user, 'finance.mark-disbursed', DvRule::disburseBlockReason($voucher));
+    }
+
+    public function returnToProcessor(User $user, DisbursementVoucher $voucher)
+    {
+        return $this->step($user, 'finance.return', DvRule::returnBlockReason($voucher));
+    }
+
+    public function reopen(User $user, DisbursementVoucher $voucher)
+    {
+        return $this->step($user, 'dv.prepare', DvRule::reopenBlockReason($voucher));
+    }
+
+    private function step(User $user, string $permission, ?string $reason)
+    {
+        if (! $user->can($permission)) {
+            return false;
+        }
 
         return $reason === null ? true : $this->deny($reason);
     }

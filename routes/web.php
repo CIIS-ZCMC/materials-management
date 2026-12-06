@@ -9,6 +9,7 @@ use App\Http\Controllers\DeliveryController;
 use App\Http\Controllers\DeliveryDocumentController;
 use App\Http\Controllers\DeliveryItemController;
 use App\Http\Controllers\DisbursementVoucherController;
+use App\Http\Controllers\DvFinanceController;
 use App\Http\Controllers\DvPrintController;
 use App\Http\Controllers\ItemCategoryController;
 use App\Http\Controllers\ItemController;
@@ -252,6 +253,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('dv-finance/vouchers/{voucher}/print', [DvPrintController::class, 'voucher'])->whereNumber('voucher')->name('dv-finance.vouchers.print');
         Route::get('dv-finance/transmittals/{transmittal}/print', [DvPrintController::class, 'transmittal'])->whereNumber('transmittal')->name('dv-finance.transmittals.print');
         Route::post('dv-finance/vouchers/{voucher}/send', [DisbursementVoucherController::class, 'send'])->whereNumber('voucher')->name('dv-finance.vouchers.send');
+
+        // Step 7.3a: handover (Messenger), then Finance receives and the Cashier disburses, or Finance returns and the DV Processor reopens.
+        Route::post('dv-finance/vouchers/{voucher}/handover', [DvFinanceController::class, 'handover'])->whereNumber('voucher')->name('dv-finance.vouchers.handover');
+        Route::get('dv-finance/handovers/{handover}/proof', [DvFinanceController::class, 'proof'])->whereNumber('handover')->name('dv-finance.handovers.proof');
+        Route::post('dv-finance/vouchers/{voucher}/receive', [DvFinanceController::class, 'receive'])->whereNumber('voucher')->name('dv-finance.vouchers.receive');
+        Route::post('dv-finance/vouchers/{voucher}/disburse', [DvFinanceController::class, 'disburse'])->whereNumber('voucher')->name('dv-finance.vouchers.disburse');
+        Route::post('dv-finance/vouchers/{voucher}/return', [DvFinanceController::class, 'returnToProcessor'])->whereNumber('voucher')->name('dv-finance.vouchers.return');
+        Route::post('dv-finance/vouchers/{voucher}/reopen', [DvFinanceController::class, 'reopen'])->whereNumber('voucher')->name('dv-finance.vouchers.reopen');
     });
 
     Route::inertia('reports', 'reports/index')

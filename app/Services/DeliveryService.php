@@ -17,6 +17,7 @@ use App\Models\DeliverySignatory;
 use App\Models\IarNumber;
 use App\Models\PurchaseOrder;
 use App\Policies\DeliveryPolicy;
+use App\Support\PoClosingRule;
 use App\Support\Audit;
 use App\Support\DeliveryAmounts;
 use App\Support\DeliveryRule;
@@ -454,8 +455,8 @@ class DeliveryService
                 $this->items->voidAllOfDelivery($row, $reason, Auth::user());
             }
 
-            // TODO(step 7.3 / 8.1): call PurchaseOrderService::syncClosed($row->purchaseOrder) here, because a voided
-            // delivery can change "fully delivered" (and with it whether the PO is closed). Not built yet on purpose.
+            // Step 7.3a: a voided delivery can change "fully delivered", and with it whether the PO is closed (D13).
+            PoClosingRule::sync($row->purchaseOrder()->firstOrFail());
 
             return $row;
         });

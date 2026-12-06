@@ -455,6 +455,19 @@ return [
             'numbered' => false,
         ],
 
+        // Step 7.3a (PHASE-7-PLAN D10): the handover of the DV package to Finance. PROVISIONAL until DPU and Finance answer M10.
+        // The proof is optional. A photo stays refused until the DPU clears it (set MMS_DV_HANDOVER_PHOTO=true then).
+        'handover' => [
+            'signature_scan' => true,
+            'photo_enabled' => (bool) env('MMS_DV_HANDOVER_PHOTO', false),
+        ],
+
+        // Step 7.3a (D11): what the Cashier must type when marking a payment disbursed. Keys: check_ada_no, payment_date,
+        // bank_name_account, or_no, or_date, jev_no. PROVISIONAL (the list is a guess from section E of the form).
+        'finance' => [
+            'required' => ['check_ada_no', 'payment_date', 'bank_name_account'],
+        ],
+
         // Step 7.2b: the printed DV and IAR Transmittal. Form numbers are read from the footers of the office workbook.
         // A4 like the property forms (the forms are A4); MMS_DV_PRINT_PAPER=bond switches to long bond.
         'print' => [
@@ -756,6 +769,13 @@ return [
             'dv_generated' => 'DV generated',
             'dv_updated' => 'DV edited',
             'dv_voided' => 'DV voided',
+            'dv_handover_recorded' => 'DV handover recorded',
+            'dv_received_by_finance' => 'DV received by Finance',
+            'dv_payment_disbursed' => 'DV payment disbursed',
+            'dv_returned' => 'DV returned by Finance',
+            'dv_reopened' => 'DV reopened as draft',
+            'po_closed' => 'PO closed',
+            'po_reopened' => 'PO open again',
             'dv_printed' => 'DV printed',
             'transmittal_printed' => 'IAR transmittal printed',
             'dv_sent_to_finance' => 'DV sent to Finance processing',

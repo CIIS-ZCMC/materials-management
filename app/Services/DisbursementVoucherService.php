@@ -3,6 +3,12 @@
 namespace App\Services;
 
 use App\Enums\DvStatus;
+use App\Events\DvReturned;
+use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Http\UploadedFile;
+use App\Support\PoClosingRule;
+use App\Models\DvHandover;
 use App\Events\DvSentToFinanceProcessing;
 use App\Enums\PaymentReviewStatus;
 use App\Exceptions\InvalidStatusTransition;
@@ -191,6 +197,22 @@ class DisbursementVoucherService
         $printReason = DvPrintRule::blockReason($dv, $evaluation);
         $sendReason = DvRule::sendBlockReason($dv, $evaluation);
 
+        // Step 7.3a: the Finance steps
+        $reasons7 = [
+            'handover' => DvRule::handoverBlockReason($dv),
+            'receive' => DvRule::receiveBlockReason($dv),
+            'disburse' => DvRule::disburseBlockReason($dv),
+            'return' => DvRule::returnBlockReason($dv),
+            'reopen' => DvRule::reopenBlockReason($dv),
+        ];
+        $perm7 = ['handover' => 'dv.forward', 'receive' => 'finance.receive', 'disburse' => 'finance.mark-disbursed', 'return' => 'finance.return', 'reopen' => 'dv.prepare'];
+        $can7 = [];
+        foreach ($perm7 as $key => $permission) {
+            $can7[$key] = $user->can($permission) && $reasons7[$key] === null;
+        }
+        $names = User::query()->whereIn('id', array_filter([$dv->received_by, $dv->disbursed_by, $dv->returned_by]))->pluck('name', 'id');
+        $handovers = $dv->handovers()->with('recorder:id,name')->get();
+
         return [
             'id' => $dv->id,
             'number' => $dv->number(),
@@ -237,8 +259,32 @@ class DisbursementVoucherService
             'printed_at' => $dv->printed_at ? DisplayTime::format($dv->printed_at) : null,
             'sent_to_finance_at' => $dv->sent_to_finance_at ? DisplayTime::format($dv->sent_to_finance_at) : null,
             'coa_email_pending' => $dv->coa_email_pending_at !== null,
-            'can' => ['edit' => $can && $editReason === null, 'void' => $can && $voidReason === null, 'print' => $can && $printReason === null, 'send' => $can && $sendReason === null],
-            'reasons' => ['edit' => $editReason, 'void' => $voidReason, 'print' => $printReason, 'send' => $sendReason],
+            'can' => ['edit' => $can && $editReason === null, 'void' => $can && $voidReason === null, 'print' => $can && $printReason === null, 'send' => $can && $sendReason === null] + $can7,
+            'reasons' => ['edit' => $editReason, 'void' => $voidReason, 'print' => $printReason, 'send' => $sendReason] + $reasons7,
+            'finance' => [
+                'handovers' => $handovers->map(fn (DvHandover $h) => [
+                    'id' => $h->id,
+                    'handed_at' => DisplayTime::format($h->handed_at),
+                    'received_by_name' => $h->received_by_name,
+                    'remarks' => $h->remarks,
+                    'recorded_by' => $h->recorder?->name,
+                    'proof' => $h->proof_path ? ['kind' => $h->proof_kind, 'name' => $h->proof_name, 'url' => "/dv-finance/handovers/{$h->id}/proof"] : null,
+                ])->values()->all(),
+                'received' => $dv->received_by_finance_at ? ['at' => DisplayTime::format($dv->received_by_finance_at), 'by' => $names[$dv->received_by] ?? null] : null,
+                'payment' => $dv->disbursed_at ? [
+                    'at' => DisplayTime::format($dv->disbursed_at),
+                    'by' => $names[$dv->disbursed_by] ?? null,
+                    'check_ada_no' => $dv->check_ada_no,
+                    'payment_date' => $dv->payment_date?->toDateString(),
+                    'bank_name_account' => $dv->bank_name_account,
+                    'or_no' => $dv->or_no,
+                    'or_date' => $dv->or_date?->toDateString(),
+                    'jev_no' => $dv->jev_no,
+                ] : null,
+                'returned' => $dv->returned_at ? ['at' => DisplayTime::format($dv->returned_at), 'by' => $names[$dv->returned_by] ?? null, 'reason' => $dv->return_reason] : null,
+                'required' => array_values((array) config('mms.dv.finance.required', [])),
+                'photo_enabled' => (bool) config('mms.dv.handover.photo_enabled'),
+            ],
             'options' => $this->options(),
         ];
     }
@@ -409,6 +455,255 @@ class DisbursementVoucherService
         });
     }
 
+    // ---- step 7.3a: handover and the Finance steps (D10, D11) -------------------------------------
+
+    /**
+     * The Messenger records the handover of the DV package: when, who received it at Finance (typed), remarks and an OPTIONAL proof
+     * (a scan of the signed copy, or a photo while config dv.handover.photo_enabled is on). Record only: NO status change.
+     *
+     * @param  array{handed_at: \DateTimeInterface|string, received_by_name: string, remarks?: string|null, proof_kind?: string|null}  $data
+     */
+    public function recordHandover(DisbursementVoucher $voucher, array $data, ?UploadedFile $proof, User $actor): DvHandover
+    {
+        // The time is typed in the office's clock (display timezone); it is stored in the application timezone like every other time.
+        $handedAt = \Illuminate\Support\Carbon::parse((string) $data['handed_at'], (string) config('mms.display_timezone', 'Asia/Manila'))->setTimezone((string) config('app.timezone'));
+
+        if ($handedAt->isAfter(now()->addMinutes(5))) {
+            throw ValidationException::withMessages(['handed_at' => 'The handover cannot be in the future.']);
+        }
+
+        $data['handed_at'] = $handedAt;
+        $kind = $proof ? (string) ($data['proof_kind'] ?? 'scan') : null;
+        $stored = $proof ? $this->checkProof($proof, $kind) : null;
+        $written = null;
+
+        try {
+            return DB::transaction(function () use ($voucher, $data, $proof, $kind, $stored, $actor, &$written): DvHandover {
+                [$po, $dv] = $this->lockVoucher($voucher);
+
+                if ($message = DvRule::handoverBlockReason($dv)) {
+                    throw ValidationException::withMessages(['form' => $message]);
+                }
+
+                $row = new DvHandover;
+                $fill = [
+                    'disbursement_voucher_id' => $dv->id,
+                    'handed_at' => $data['handed_at'],
+                    'received_by_name' => trim((string) $data['received_by_name']),
+                    'remarks' => filled($data['remarks'] ?? null) ? trim((string) $data['remarks']) : null,
+                    'recorded_by' => $actor->getKey(),
+                ];
+
+                if ($proof && $stored) {
+                    $written = 'dv-handovers/'.$dv->id.'/'.Str::uuid().'.'.$stored;
+                    Storage::disk('local')->put($written, (string) file_get_contents($proof->getRealPath()));
+                    $fill += [
+                        'proof_kind' => $kind,
+                        'proof_path' => $written,
+                        'proof_name' => mb_substr(preg_replace('/[^\p{L}\p{N}._ -]+/u', '', $proof->getClientOriginalName()) ?: 'proof.'.$stored, 0, 200),
+                        'proof_mime' => ['pdf' => 'application/pdf', 'jpg' => 'image/jpeg', 'png' => 'image/png'][$stored],
+                        'proof_size' => (int) $proof->getSize(),
+                    ];
+                }
+
+                $row->forceFill($fill)->save();
+
+                Audit::log(
+                    event: 'dv_handover_recorded',
+                    subject: $dv,
+                    description: "Recorded the handover of DV {$dv->number()} to {$row->received_by_name}",
+                    extra: ['purchase_order_id' => $po->id, 'handover_id' => $row->id, 'proof' => $kind ?? 'none'],
+                    causer: $actor,
+                    log: 'dv',
+                );
+
+                return $row;
+            });
+        } catch (\Throwable $e) {
+            if ($written !== null) {
+                Storage::disk('local')->delete($written); // the row was not saved: do not leave an orphan file
+            }
+
+            throw $e;
+        }
+    }
+
+    /** Finance confirms receipt (manual button; the eSignature is not built). for_finance_processing -> received_by_finance. */
+    public function confirmReceipt(DisbursementVoucher $voucher, User $actor): DisbursementVoucher
+    {
+        return DB::transaction(function () use ($voucher, $actor): DisbursementVoucher {
+            [$po, $dv] = $this->lockVoucher($voucher);
+
+            if ($message = DvRule::receiveBlockReason($dv)) {
+                throw ValidationException::withMessages(['form' => $message]);
+            }
+
+            $this->move($dv, DvStatus::ReceivedByFinance, null, ['purchase_order_id' => $po->id, 'dv_id' => $dv->id]);
+            $dv->forceFill(['received_by_finance_at' => now(), 'received_by' => $actor->getKey()])->save();
+
+            Audit::log(event: 'dv_received_by_finance', subject: $dv, description: "Finance received DV {$dv->number()}", extra: ['purchase_order_id' => $po->id], causer: $actor, log: 'dv');
+
+            return $dv;
+        });
+    }
+
+    /**
+     * The Cashier marks the payment disbursed with the data of section E (D11). Required fields: config dv.finance.required.
+     * received_by_finance -> payment_disbursed, then the PO closing rule runs in the same transaction (D13).
+     *
+     * @param  array<string, mixed>  $data  check_ada_no, payment_date, bank_name_account, or_no, or_date, jev_no
+     */
+    public function markDisbursed(DisbursementVoucher $voucher, array $data, User $actor): DisbursementVoucher
+    {
+        $clean = [];
+        foreach (['check_ada_no', 'bank_name_account', 'or_no', 'jev_no'] as $key) {
+            $clean[$key] = filled($data[$key] ?? null) ? trim((string) $data[$key]) : null;
+        }
+        foreach (['payment_date', 'or_date'] as $key) {
+            $clean[$key] = filled($data[$key] ?? null) ? (string) $data[$key] : null;
+        }
+
+        $errors = [];
+        foreach ((array) config('mms.dv.finance.required', []) as $key) {
+            if (($clean[$key] ?? null) === null) {
+                $errors[$key] = 'This field is required to mark the payment as disbursed.';
+            }
+        }
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        return DB::transaction(function () use ($voucher, $clean, $actor): DisbursementVoucher {
+            [$po, $dv] = $this->lockVoucher($voucher);
+
+            if ($message = DvRule::disburseBlockReason($dv)) {
+                throw ValidationException::withMessages(['form' => $message]);
+            }
+
+            $this->move($dv, DvStatus::PaymentDisbursed, null, ['purchase_order_id' => $po->id, 'dv_id' => $dv->id]);
+            $dv->forceFill($clean + ['disbursed_at' => now(), 'disbursed_by' => $actor->getKey()])->save();
+
+            $closed = PoClosingRule::sync($po); // D13: a fully delivered and fully paid PO closes here
+
+            Audit::log(
+                event: 'dv_payment_disbursed',
+                subject: $dv,
+                description: "Payment disbursed for DV {$dv->number()}",
+                extra: ['purchase_order_id' => $po->id, 'check_ada_no' => $clean['check_ada_no'], 'po_closed' => $closed],
+                causer: $actor,
+                log: 'dv',
+            );
+
+            return $dv;
+        });
+    }
+
+    /** Finance returns the DV with remarks (5 to 500 characters). received_by_finance -> returned. Event DvReturned, no email. */
+    public function returnToProcessor(DisbursementVoucher $voucher, string $reason, User $actor): DisbursementVoucher
+    {
+        $reason = trim($reason);
+
+        if (mb_strlen($reason) < 5 || mb_strlen($reason) > 500) {
+            throw ValidationException::withMessages(['reason' => 'Give a reason of 5 to 500 characters.']);
+        }
+
+        return DB::transaction(function () use ($voucher, $reason, $actor): DisbursementVoucher {
+            [$po, $dv] = $this->lockVoucher($voucher);
+
+            if ($message = DvRule::returnBlockReason($dv)) {
+                throw ValidationException::withMessages(['form' => $message]);
+            }
+
+            $this->move($dv, DvStatus::Returned, $reason, ['purchase_order_id' => $po->id, 'dv_id' => $dv->id]);
+            $dv->forceFill(['returned_at' => now(), 'returned_by' => $actor->getKey(), 'return_reason' => $reason])->save();
+
+            PoClosingRule::sync($po); // D13 (a returned DV is not a paid DV)
+
+            Audit::log(event: 'dv_returned', subject: $dv, description: "Finance returned DV {$dv->number()}", reason: $reason, extra: ['purchase_order_id' => $po->id], causer: $actor, log: 'dv');
+
+            DB::afterCommit(fn () => DvReturned::dispatch($dv, $actor, $reason));
+
+            return $dv;
+        });
+    }
+
+    /** The DV Processor takes a returned DV back as a draft. It must be printed again (printed_at cleared); the RETURN remark follows from sent_to_finance_at. */
+    public function reopenAsDraft(DisbursementVoucher $voucher, User $actor): DisbursementVoucher
+    {
+        return DB::transaction(function () use ($voucher, $actor): DisbursementVoucher {
+            [$po, $dv] = $this->lockVoucher($voucher);
+
+            if ($message = DvRule::reopenBlockReason($dv)) {
+                throw ValidationException::withMessages(['form' => $message]);
+            }
+
+            $this->move($dv, DvStatus::Draft, null, ['purchase_order_id' => $po->id, 'dv_id' => $dv->id]);
+            $dv->forceFill(['printed_at' => null, 'updated_by' => $actor->getKey()])->save();
+
+            Audit::log(event: 'dv_reopened', subject: $dv, description: "Reopened DV {$dv->number()} as a draft after Finance returned it", extra: ['purchase_order_id' => $po->id], causer: $actor, log: 'dv');
+
+            return $dv;
+        });
+    }
+
+    /** One status move through StatusTransition, with its message shown as a form error. */
+    private function move(DisbursementVoucher $dv, DvStatus $to, ?string $reason, array $extra): void
+    {
+        try {
+            StatusTransition::apply($dv, 'status', $to, reason: $reason, extra: $extra, log: 'dv');
+        } catch (InvalidStatusTransition $e) {
+            throw ValidationException::withMessages(['form' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Looks at the proof file's CONTENT (not its name) and the switches of config dv.handover. Returns pdf, jpg or png.
+     *
+     * @throws ValidationException
+     */
+    private function checkProof(UploadedFile $file, ?string $kind): string
+    {
+        if (! in_array($kind, ['scan', 'photo'], true)) {
+            throw ValidationException::withMessages(['proof' => 'Choose whether the file is a scan of the signed copy or a photo.']);
+        }
+        if ($kind === 'photo' && ! config('mms.dv.handover.photo_enabled')) {
+            throw ValidationException::withMessages(['proof' => 'Photo proof is switched off until the DPU clears it. Upload a scan of the signed copy instead, or record the handover without a file.']);
+        }
+        if ($kind === 'scan' && ! config('mms.dv.handover.signature_scan')) {
+            throw ValidationException::withMessages(['proof' => 'Uploading a scan of the signed copy is switched off.']);
+        }
+        if ($file->getSize() > ((int) config('mms.uploads.max_size_kb')) * 1024) {
+            throw ValidationException::withMessages(['proof' => 'The file is too large (limit '.((int) config('mms.uploads.max_size_kb') / 1024).' MB).']);
+        }
+
+        $head = (string) @file_get_contents((string) $file->getRealPath(), false, null, 0, 1024);
+
+        $type = match (true) {
+            str_contains($head, '%PDF-') => 'pdf',
+            str_starts_with($head, "\xFF\xD8\xFF") => 'jpg',
+            str_starts_with($head, "\x89PNG\r\n\x1A\x0A") => 'png',
+            default => null,
+        };
+
+        if ($type === null || ($kind === 'photo' && $type === 'pdf')) {
+            throw ValidationException::withMessages(['proof' => $kind === 'photo' ? 'A photo must be a JPG or PNG picture.' : 'The proof must be a PDF, JPG or PNG file.']);
+        }
+
+        return $type;
+    }
+
+    /** The stored proof of a handover, streamed (never a public URL). */
+    public function proofResponse(DvHandover $handover): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        abort_unless($handover->proof_path && Storage::disk('local')->exists($handover->proof_path), 404);
+
+        return Storage::disk('local')->response($handover->proof_path, $handover->proof_name ?: 'proof', [
+            'Content-Type' => (string) $handover->proof_mime,
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
     // ---- send to Finance processing (step 7.2b) ---------------------------------------------------
 
     /**
@@ -432,7 +727,11 @@ class DisbursementVoucherService
             }
 
             $now = now();
-            $dv->forceFill(['sent_to_finance_at' => $now, 'sent_by' => $actor->getKey(), 'coa_email_pending_at' => $now])->save();
+            // Step 7.3a: a DV sent AGAIN after a return starts the Finance steps afresh (the audit trail keeps the history).
+            $dv->forceFill([
+                'sent_to_finance_at' => $now, 'sent_by' => $actor->getKey(), 'coa_email_pending_at' => $now,
+                'received_by_finance_at' => null, 'received_by' => null, 'returned_at' => null, 'returned_by' => null, 'return_reason' => null,
+            ])->save();
 
             Audit::log(
                 event: 'dv_sent_to_finance',
@@ -483,6 +782,8 @@ class DisbursementVoucherService
             DB::table('dv_deliveries')->where('disbursement_voucher_id', $dv->id)->update(['active_delivery_id' => null]);
 
             $this->numbers->void($dv->dvNumber()->firstOrFail(), $reason);
+
+            PoClosingRule::sync($po); // D13
 
             Audit::log(
                 event: 'dv_voided',

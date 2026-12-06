@@ -2,6 +2,8 @@ import { Head, Link, router } from '@inertiajs/react';
 import { ClipboardCheck, Download, FileText, Plus, Printer, RefreshCw, Save, Send, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useFlashToast } from '@/components/admin/use-flash-toast';
+import FinanceCard from '@/components/dv-finance/finance-card';
+import type { FinanceData } from '@/components/dv-finance/finance-card';
 import FlowStrip from '@/components/dv-finance/flow-strip';
 import type { FlowStep } from '@/components/dv-finance/flow-strip';
 import { ActionLink, BackLink, brandButton, RecordHeader, SavedText, StickyBar, UnsavedText } from '@/components/dv-finance/record-header';
@@ -60,8 +62,9 @@ type Voucher = {
     sent_to_finance_at: string | null;
     coa_email_pending: boolean;
     provisional: boolean;
-    can: { edit: boolean; void: boolean; print: boolean; send: boolean };
-    reasons: { edit: string | null; void: string | null; print: string | null; send: string | null };
+    can: { edit: boolean; void: boolean; print: boolean; send: boolean; handover: boolean; receive: boolean; disburse: boolean; return: boolean; reopen: boolean };
+    reasons: Record<string, string | null>;
+    finance: FinanceData;
     options: { tax_types: Option[]; supply_types: Option[]; modes_of_payment: Option[] };
 };
 
@@ -497,6 +500,8 @@ export default function VoucherShow({ voucher: v }: { voucher: Voucher }) {
                                 </div>
                             </SectionCard>
                         )}
+
+                        <FinanceCard id={v.id} status={v.status.value} can={v.can} reasons={v.reasons} finance={v.finance} />
 
                         {v.transmittals.length > 0 && (
                             <SectionCard title="Transmittals" description="The IAR transmittals this DV is listed on.">

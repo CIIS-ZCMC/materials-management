@@ -46,6 +46,19 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $sent_to_finance_at
  * @property int|null $sent_by
  * @property Carbon|null $coa_email_pending_at
+ * @property Carbon|null $received_by_finance_at
+ * @property int|null $received_by
+ * @property string|null $check_ada_no
+ * @property Carbon|null $payment_date
+ * @property string|null $bank_name_account
+ * @property string|null $or_no
+ * @property Carbon|null $or_date
+ * @property string|null $jev_no
+ * @property Carbon|null $disbursed_at
+ * @property int|null $disbursed_by
+ * @property Carbon|null $returned_at
+ * @property int|null $returned_by
+ * @property string|null $return_reason
  * @property int $created_by
  * @property string|null $void_reason
  * @property Carbon|null $voided_at
@@ -71,6 +84,11 @@ class DisbursementVoucher extends Model
             'printed_at' => 'datetime',
             'sent_to_finance_at' => 'datetime',
             'coa_email_pending_at' => 'datetime',
+            'received_by_finance_at' => 'datetime',
+            'payment_date' => 'date',
+            'or_date' => 'date',
+            'disbursed_at' => 'datetime',
+            'returned_at' => 'datetime',
         ];
     }
 
@@ -95,6 +113,11 @@ class DisbursementVoucher extends Model
             ->withPivot('active_delivery_id')
             ->withTimestamps()
             ->orderBy('deliveries.id');
+    }
+
+    public function handovers(): HasMany
+    {
+        return $this->hasMany(DvHandover::class)->orderBy('handed_at')->orderBy('id');
     }
 
     public function deductions(): HasMany

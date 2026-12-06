@@ -89,6 +89,39 @@ final class DvRule
         return DvPrintRule::readinessReason($dv, $evaluation);
     }
 
+    // ---- step 7.3a: handover and the Finance steps (D10, D11) ----------------------------------------------
+
+    /** The handover is only recorded while the package is with the Messenger/Finance. It changes no status. */
+    public static function handoverBlockReason(DisbursementVoucher $dv): ?string
+    {
+        if ($dv->status !== DvStatus::ForFinanceProcessing) {
+            return 'A handover is recorded only while the DV is "For Finance Processing". This DV is "'.$dv->status->label().'".';
+        }
+
+        return null;
+    }
+
+    public static function receiveBlockReason(DisbursementVoucher $dv): ?string
+    {
+        return $dv->status === DvStatus::ForFinanceProcessing ? null : 'Receipt can be confirmed only for a DV that is "For Finance Processing". This DV is "'.$dv->status->label().'".';
+    }
+
+    public static function disburseBlockReason(DisbursementVoucher $dv): ?string
+    {
+        return $dv->status === DvStatus::ReceivedByFinance ? null : 'Payment can be marked as disbursed only after Finance received the DV. This DV is "'.$dv->status->label().'".';
+    }
+
+    public static function returnBlockReason(DisbursementVoucher $dv): ?string
+    {
+        return $dv->status === DvStatus::ReceivedByFinance ? null : 'Finance can return only a DV it has received. This DV is "'.$dv->status->label().'".';
+    }
+
+    /** The DV Processor takes a returned DV back as a draft to fix it. */
+    public static function reopenBlockReason(DisbursementVoucher $dv): ?string
+    {
+        return $dv->status === DvStatus::Returned ? null : 'Only a DV returned by Finance can be reopened as a draft. This DV is "'.$dv->status->label().'".';
+    }
+
     // ---- readers for the other rules --------------------------------------------------------------
 
     /** The number of the ACTIVE (not voided) DV of a review, or null. */

@@ -10,6 +10,7 @@ use App\Models\PoSchedule;
 use App\Models\PurchaseOrder;
 use App\Support\Audit;
 use App\Support\Money;
+use App\Support\PoClosingRule;
 use App\Support\PoEditRule;
 use App\Support\ScheduleSplit;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -21,6 +22,12 @@ use Illuminate\Validation\ValidationException;
 
 class PurchaseOrderService
 {
+    /** Step 7.3a (D13): see PoClosingRule. Call it inside the transaction that changes the answer, with the PO locked. */
+    public function syncClosed(PurchaseOrder $po): bool
+    {
+        return PoClosingRule::sync($po);
+    }
+
     /**
      * The only PO columns a user types (status, due_date, closed_at, source are never typed).
      * pr_no, caf_no, mode_of_procurement and remarks are the print fields of step 4.5.
