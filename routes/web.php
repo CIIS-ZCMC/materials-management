@@ -226,7 +226,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Messenger and Finance open the landing page but get 403 on a review (their screens come in step 7.3).
     // 'create' must stay above {paymentReview}. Create needs ?purchase_order=ID.
     Route::middleware('can:section.dv-finance')->group(function () {
-        Route::get('dv-finance', [PaymentReviewController::class, 'queue'])->name('dv-finance.index');
+        Route::get('dv-finance', [DisbursementVoucherController::class, 'landing'])->name('dv-finance.index');
 
         // 'create' must stay above {paymentReview}.
         Route::get('payment-reviews/create', [PaymentReviewController::class, 'create'])->name('payment-reviews.create');

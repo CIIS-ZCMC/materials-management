@@ -4,19 +4,20 @@ import { cn } from '@/lib/utils';
 
 // The three pages of DV & Finance as real page tabs (step 7.2): Payment reviews, Disbursement vouchers, IAR transmittals.
 // Underlined links, so they read as pages and not as buttons or filters. Show it at the top of each of the three pages.
+// showReviews=false hides the first tab for people who cannot read payment reviews (Messenger, Finance): /dv-finance sends them to the DV list.
 const ITEMS = [
     { href: '/dv-finance', label: 'Payment reviews', icon: ClipboardList, active: (path: string) => path === '/dv-finance' },
     { href: '/dv-finance/vouchers', label: 'Disbursement vouchers', icon: FileText, active: (path: string) => path.startsWith('/dv-finance/vouchers') },
     { href: '/dv-finance/transmittals', label: 'IAR transmittals', icon: Send, active: (path: string) => path.startsWith('/dv-finance/transmittals') },
 ];
 
-export default function DvNav() {
+export default function DvNav({ showReviews = true }: { showReviews?: boolean }) {
     const { url } = usePage();
     const path = url.split('?')[0].replace(/\/+$/, '') || '/';
 
     return (
         <nav aria-label="DV and Finance sections" className="-mx-4 flex gap-1 overflow-x-auto border-b px-4 md:mx-0 md:px-0">
-            {ITEMS.map((item) => {
+            {ITEMS.filter((item) => showReviews || item.href !== '/dv-finance').map((item) => {
                 const active = item.active(path);
 
                 return (

@@ -1,6 +1,6 @@
 # PHASE-7-PLAN: Part 4, DV preparation and finance processing
 
-**Written 2026-12-01 (step 7.0, planning only: nothing built, no project file changed). UPDATED 2026-12-02 after step 7.1 (and 7.1b) was built and checked: see "Update after 7.1" in section 1, the status line of 7.1, the changed attach lists and prompt of 7.2, and the new questions M14 and M15 in section 6.**
+**UPDATED 2026-12-07 after 7.3a (see the status table, carry-over notes 3 and 6, and section 7.3 with the 7.3b prompt).** **Written 2026-12-01 (step 7.0, planning only: nothing built, no project file changed). UPDATED 2026-12-02 after step 7.1 (and 7.1b) was built and checked: see "Update after 7.1" in section 1, the status line of 7.1, the changed attach lists and prompt of 7.2, and the new questions M14 and M15 in section 6.**
 Replaces Phase 7 of DEVELOPMENT-GUIDE.docx (written 2026-11-12, before Phases 4 to 6 existed).
 Sources: the final flowchart `MMS_PO_to_DV_Workflow.pdf` (Part 4, Flow C and the system-wide requirements; it wins over the briefing), the briefing (slide 10), CONTEXT.md (decisions 1 to 61), PROGRESS.md (to 2026-11-29), PHASE-6-PLAN.md, the office workbook `VOUCHER_JANUARY_2026.xlsm` (sheets Main, Voucher, Certification, PRICE DIFFERENTIAL, Transmital, TRANSMITAL TO PROCUREMENT, vat computation) and the scanned IAR (form ZCMC-F-MM-03 Rev. 4).
 Where this file differs from the guide, this file wins. Same use as before: one step per chat, attach CONTEXT.md and PROGRESS.md (updated after the previous step) plus the files listed.
@@ -19,7 +19,8 @@ Where this file differs from the guide, this file wins. Same use as before: one 
 | 7.1 | **Done 2026-12-02** (7.1 and 7.1b) | Payment review (supplier checklist by mode of procurement, readiness checks) and the MMS Head override. `PaymentReviewTest` 42 passed (663 assertions); full run 584 passed, 3 known kit failures, 3 skipped. CONTEXT decision 62. |
 | 7.2 | **Done** (tests passed, reported by the user 2026-12-06) | Generate the DV (record, number, editable amounts, transmittal tables and list). |
 | 7.2b | **Done 2026-12-06** | Print the DV and the IAR Transmittal, send to Finance processing. `DvPrintTest` 21 passed (244 assertions); browser check by the user: working. One migration (4 columns), no new permission. Also filled the dashboard widget "Pending DVs" and added the step `send_dv` to `NextStepRule`. |
-| 7.3 | Not started | Handover, Finance confirms, Cashier disburses or Finance returns, `syncClosed()`. |
+| 7.3a | **Done 2026-12-07** (tests and browser check reported by the user) | Handover, Finance confirms receipt, Cashier disburses or Finance returns, DV Processor reopens, `PoClosingRule::sync()` / `syncClosed()`. One migration (`dv_handovers` + 13 columns), no new permission. Fix the same day: the "DV and Finance" menu item opens the DV list for Messenger and Finance. CONTEXT decision 64, `STEP-7.3a-NOTES.md`. |
+| 7.3b | Not started | Display part of 7.3: PO "Payments" tab, dashboard widgets "DV processing status" and "Pending Finance returns" ("PO and DV summary" to decide), the 7.3 steps in `NextStepRule`, the PO progress bar steps IAR transmittal and Finance. |
 
 Numbers to remember: decisions run to 63 (62 = payment review, 63 = dashboard; **new ones start at 64**); test helper prefixes already used: `delivery*`, `ddoc_`, `po_doc_*`, `po_types_*`, `ditem_`, `ditem2_`, `damt_`, `dfull_`, `prop_`, `pprint_`; new ones proposed here: `dvrev_` (7.1, used), `dv_` (7.2), `dvprint_` (7.2b), `dvfin_` (7.3).
 
@@ -81,10 +82,10 @@ PO number, PR no. (`purchase_orders.pr_no`), supplier name, address and TIN (`su
 
 1. **Section gate lesson (6.2).** A section opens with any ONE of its permissions. The Inventory Team needed its own section because it held no `delivery.*` permission. For Part 4, check that EVERY job that must open a DV page (DV Processor, Messenger, Finance, MMS Head, and the Admin if wanted) holds at least one permission that is in the `dv-finance` section (or its own section). Admin, MMS Head, Finance and Procurement are still outside `section.deliveries`.
 2. **Lock order:** PO row first, then delivery row; a DV lock goes AFTER the PO row and BEFORE the delivery rows it holds (to be fixed in the 7.2 prompt: PO, review, DV, deliveries).
-3. **Rules are classes** (`PoDocumentRule`, `DeliveryRule`, `DeliveryDocumentRule`, `DeliveryItemRule`, `PropertyDocumentRule`, `PropertyPrintRule`): they return a block reason or null; Policy and Service both call them (the Service again under locks). New: `PaymentReadinessRule` (7.1), `DvRule` (7.2), `DvPrintRule` (7.2b), `DvFinanceRule` (7.3).
+3. **Rules are classes** (`PoDocumentRule`, `DeliveryRule`, `DeliveryDocumentRule`, `DeliveryItemRule`, `PropertyDocumentRule`, `PropertyPrintRule`): they return a block reason or null; Policy and Service both call them (the Service again under locks). New: `PaymentReadinessRule` (7.1), `DvRule` (7.2, and the 7.3a receive/disburse block reasons), `DvPrintRule` (7.2b), `PoClosingRule` (7.3a). There is no `DvFinanceRule`.
 4. **Status changes** only through `StatusTransition::apply()`; audit through `Audit::log()`, labels in `config/mms.php`. DV statuses (decision 17): draft, for_finance_processing, received_by_finance, payment_disbursed, returned (reason required); returned goes back to draft.
 5. **Derived values are computed, never stored** (decision 1.4): readiness, amounts due, "ready for DV", paid or unpaid deliveries, PO closed.
-6. **`syncClosed()`** (steps 7.3 and 8.1) is still not built; its TODO is in `DeliveryService::void()`. 7.3 builds it for the payment side; 8.1 extends it for cancellation.
+6. **`syncClosed()`** BUILT in 7.3a as `PoClosingRule::sync()` (also `PurchaseOrderService::syncClosed()`), the only writer of `closed_at`; the TODO in `DeliveryService::void()` is gone. 8.1 only has to call it after a cancel or terminate.
 7. **Print code to reuse (6.3 and 4.6):** `Renderer`, `Html::lines()` with a fixed line height, `Ab`, `Fonts`, `Paper`, `PropertyFormParts` as the pattern for shared parts, `PropertyPrintService / Controller / Rule`, `PropertyPolicy::print`, audit event `property_printed`. No new library. The workbook sheets are set to A4 portrait.
 8. **Emails stay out (decision 9):** "email to COA" is an event plus a pending notice only.
 9. **Open and unchanged from earlier phases:** supporting-documents list for the Part 2 gate (default DR, OR, IAR), Advance Notice Letter placement, grace period, offline scope, Flow A approval, the 50,000 / 1,000 lines (6.2).
@@ -292,6 +293,8 @@ Tell me before adding any permission. After adding or renaming one: `php artisan
 
 ### 7.3 Handover, Finance processing, disbursement or return, and closing the PO
 
+**STATUS (2026-12-07): split in two.** 7.3a (everything below EXCEPT the Payments tab and the dashboard and next-step display) is DONE. 7.3b is the display part: see "7.3b prompt" at the end of this section. The text below is the original 7.3 plan, kept for the record.
+
 **Dependencies:** 7.2b, D10, D11, D13.
 
 **Attach**
@@ -318,6 +321,10 @@ Tell me before adding any permission. After adding or renaming one: `php artisan
 > Tests (prefix `dvfin_`): each transition and its permission (403 for the wrong role); a reason is required for return; disbursed needs the required payment fields; a returned DV goes back to draft and can be sent again; the handover scan is stored and a photo is refused while the switch is off; `syncClosed()`: a fully delivered PO closes after all its DVs are disbursed, stays open while one delivery is unpaid, reopens when a DV is returned or a delivery is voided, a cancelled PO with nothing delivered closes at once; nothing is written to `closed_at` anywhere else.
 >
 > Done when: the Messenger records a handover, Finance confirms and disburses or returns, a returned DV can be fixed and resent, a fully delivered and fully paid PO appears in the Closed list, and the tests pass.
+
+**7.3b prompt (display part of 7.3; attach list in `PROMPT-7.3b.md`)**
+
+> Step 7.3 is mostly done (7.3a). Now do 7.3b: (1) the PO page "Payments" tab: each DV with its status, handovers, payment data and the return reason, and a paid / unpaid mark per delivery (derived); also let the PO progress bar steps "IAR transmittal" and "Finance" (`po-flow.ts`) use the DV facts instead of staying grey. (2) The dashboard widgets "DV processing status" and "Pending Finance returns" (follow "Wiring a placeholder later" in PHASE-9-PLAN.md); ask me about "PO and DV summary". (3) The 7.3 steps in `NextStepRule` (Messenger handover, Finance confirms receipt, Cashier disburses, DV Processor reopens a returned DV), one case and one test each, with the facts passed from the controller that already builds the page. Show me the plan first and wait for my OK.
 
 ---
 

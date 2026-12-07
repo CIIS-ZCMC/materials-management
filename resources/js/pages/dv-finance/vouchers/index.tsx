@@ -29,6 +29,7 @@ type Row = {
 type Props = {
     vouchers: PaginationMeta & { data: Row[] };
     filters: { search: string; status: string };
+    can_reviews: boolean;
 };
 
 const STATUSES = [
@@ -80,7 +81,7 @@ const columns: ListColumn<Row>[] = [
 
 const selectClass = 'border-input h-9 rounded-md border bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
-export default function VouchersIndex({ vouchers, filters }: Props) {
+export default function VouchersIndex({ vouchers, filters, can_reviews }: Props) {
     useFlashToast(); // shows "DV V-26-0001 voided." after a void sends you back here
     const search = useLiveSearch({ url: '/dv-finance/vouchers', initial: filters.search ?? '', only: ['vouchers', 'filters'] });
 
@@ -89,11 +90,13 @@ export default function VouchersIndex({ vouchers, filters }: Props) {
             <Head title="Disbursement vouchers" />
 
             <div className="space-y-4 p-4 md:space-y-6">
-                <Heading title="DV & Finance" description="Part 4: review the supplier documents, then prepare the DV." />
+                <Heading title="DV & Finance" description={can_reviews ? 'Part 4: review the supplier documents, then prepare the DV.' : 'Part 4: hand the DV over, confirm receipt, pay or return it.'} />
 
-                <DvNav />
+                <DvNav showReviews={can_reviews} />
 
-                <p className="text-sm text-muted-foreground">A DV is generated from a payment review that passed its checks.</p>
+                <p className="text-sm text-muted-foreground">
+                    {can_reviews ? 'A DV is generated from a payment review that passed its checks.' : 'Open a DV to record the handover (Messenger) or to confirm receipt, pay or return it (Finance).'}
+                </p>
 
                 <div className="flex flex-wrap items-center gap-2">
                     <div className="min-w-64 flex-1">

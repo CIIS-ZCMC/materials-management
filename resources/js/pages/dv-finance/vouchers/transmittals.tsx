@@ -10,15 +10,15 @@ import type { PaginationMeta } from '@/components/pagination-bar';
 // the day when it is printed; each transmittal can be printed or downloaded here (the server checks dv.prepare).
 type Row = { id: number; date: string; count: number; vouchers: { id: number; number: string; remarks: string | null }[] };
 
-export default function Transmittals({ transmittals, mode, can_print }: { transmittals: PaginationMeta & { data: Row[] }; mode: string; can_print: boolean }) {
+export default function Transmittals({ transmittals, mode, can_print, can_reviews }: { transmittals: PaginationMeta & { data: Row[] }; mode: string; can_print: boolean; can_reviews: boolean }) {
     return (
         <>
             <Head title="IAR transmittals" />
 
             <div className="space-y-4 p-4 md:space-y-6">
-                <Heading title="DV & Finance" description="Part 4: review the supplier documents, then prepare the DV." />
+                <Heading title="DV & Finance" description={can_reviews ? 'Part 4: review the supplier documents, then prepare the DV.' : 'Part 4: hand the DV over, confirm receipt, pay or return it.'} />
 
-                <DvNav />
+                <DvNav showReviews={can_reviews} />
 
                 <p className="text-sm text-muted-foreground">{mode === 'per_dv' ? 'One transmittal for each DV.' : 'One transmittal for each day: a dated list of DVs.'}</p>
 

@@ -416,3 +416,25 @@ it('lets the Messenger and Finance open the DV with only their own buttons', fun
     $this->actingAs(dvfin_user('Finance'))->get("/dv-finance/vouchers/{$dv->id}")->assertOk()
         ->assertInertia(fn ($page) => $page->where('voucher.can.receive', true)->where('voucher.can.handover', false)->where('voucher.can.void', false));
 });
+
+it('sends Messenger and Finance from the DV and Finance menu item to the DV list, and keeps the review queue for the DV Processor', function () {
+    [$dv] = dvfin_sent();
+
+    $this->actingAs(dvfin_user('Finance'))->get('/dv-finance')->assertRedirect(route('dv-finance.vouchers.index'));
+    $this->actingAs(dvfin_user('MMS Staff', 'messenger'))->get('/dv-finance')
+        ->assertRedirect(route('dv-finance.vouchers.index', ['status' => 'for_finance_processing']));
+    $this->actingAs(dvfin_processor())->get('/dv-finance')->assertOk();
+
+    $this->actingAs(dvfin_user('Finance'))->get('/dv-finance/vouchers')->assertOk()
+        ->assertInertia(fn ($page) => $page->where('vouchers.data.0.id', $dv->id));
+});
+
+it('hides the Payment reviews tab from Messenger and Finance and shows it to the DV Processor', function () {
+    dvfin_sent();
+
+    foreach (['/dv-finance/vouchers', '/dv-finance/transmittals'] as $url) {
+        $this->actingAs(dvfin_user('Finance'))->get($url)->assertOk()->assertInertia(fn ($page) => $page->where('can_reviews', false));
+        $this->actingAs(dvfin_user('MMS Staff', 'messenger'))->get($url)->assertOk()->assertInertia(fn ($page) => $page->where('can_reviews', false));
+        $this->actingAs(dvfin_processor())->get($url)->assertOk()->assertInertia(fn ($page) => $page->where('can_reviews', true));
+    }
+});

@@ -28,6 +28,25 @@ class DisbursementVoucherController extends Controller
         private readonly DvNumberService $numbers,
     ) {}
 
+    /**
+     * The "DV and Finance" menu item (/dv-finance). Whoever may read payment reviews (PaymentReviewPolicy::viewAny: DV Processor, MMS Head) keeps the review queue of step 7.1.
+     * Messenger and Finance have no review work, so the old landing page was an empty note for them; they go to the DV list instead
+     * (Messenger: DVs that are for Finance processing, i.e. waiting for a handover; Finance: all DVs, to receive, pay or return).
+     */
+    public function landing(Request $request): mixed
+    {
+        $user = $request->user();
+
+        // The same gate as PaymentReviewController::queue(), so nobody can reach its "nothing to do here" branch.
+        if (Gate::forUser($user)->allows('viewAny', PaymentReview::class)) {
+            return app()->call(PaymentReviewController::class.'@queue');
+        }
+
+        $onlyMessenger = $user->can('dv.forward') && ! $user->hasAnyPermission(['finance.receive', 'finance.return', 'finance.mark-disbursed']);
+
+        return redirect()->route('dv-finance.vouchers.index', $onlyMessenger ? ['status' => 'for_finance_processing'] : []);
+    }
+
     public function index(Request $request): Response
     {
         Gate::authorize('viewAny', DisbursementVoucher::class);
@@ -35,6 +54,8 @@ class DisbursementVoucherController extends Controller
         return Inertia::render('dv-finance/vouchers/index', [
             'vouchers' => $this->service->list($request->only(['search', 'status'])),
             'filters' => ['search' => (string) $request->query('search', ''), 'status' => (string) $request->query('status', '')],
+            // Drawn by DvNav: Messenger and Finance have no payment reviews, so the "Payment reviews" tab is hidden for them.
+            'can_reviews' => Gate::forUser($request->user())->allows('viewAny', PaymentReview::class),
         ]);
     }
 
@@ -46,6 +67,7 @@ class DisbursementVoucherController extends Controller
             'transmittals' => $this->service->transmittals(),
             'mode' => (string) config('mms.dv.transmittal.mode', 'daily_batch'),
             'can_print' => $request->user()->can('dv.prepare'),
+            'can_reviews' => Gate::forUser($request->user())->allows('viewAny', PaymentReview::class),
         ]);
     }
 
