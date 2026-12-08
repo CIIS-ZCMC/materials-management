@@ -1,7 +1,10 @@
 import { Head } from '@inertiajs/react';
 import { AlertTriangle, ClipboardList, Package, Truck } from 'lucide-react';
 import {
+    DvStatusWidget,
+    FinanceReturnsWidget,
     OverdueWidget,
+    PaymentPipelineWidget,
     PendingDvWidget,
     PoStatusWidget,
     PropertyWidget,
@@ -15,10 +18,10 @@ import { dashboard } from '@/routes';
 // Step 9.1. The server sends only the widgets this user may see (the rest are null), so there is no access
 // check here. Widgets for steps that are not built yet arrive in `placeholders` (config/dashboard.php).
 export default function Dashboard({ widgets }: { widgets: DashboardWidgets }) {
-    const { po_status, overdue, transactions, suppliers, property, pending_dvs, placeholders } = widgets;
+    const { po_status, overdue, transactions, suppliers, property, pending_dvs, dv_status, finance_returns, payment_pipeline, placeholders } = widgets;
 
     const hasStats = po_status || overdue || transactions || property;
-    const hasWidgets = overdue || po_status || transactions || suppliers || property || pending_dvs;
+    const hasWidgets = overdue || po_status || transactions || suppliers || property || pending_dvs || dv_status || finance_returns || payment_pipeline;
 
     return (
         <>
@@ -69,6 +72,9 @@ export default function Dashboard({ widgets }: { widgets: DashboardWidgets }) {
                         {suppliers && <SupplierWidget data={suppliers} />}
                         {property && <PropertyWidget data={property} />}
                         {pending_dvs && <PendingDvWidget data={pending_dvs} />}
+                        {finance_returns && <FinanceReturnsWidget data={finance_returns} />}
+                        {dv_status && <DvStatusWidget data={dv_status} />}
+                        {payment_pipeline && <PaymentPipelineWidget data={payment_pipeline} />}
                     </Masonry>
                 )}
 

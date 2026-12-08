@@ -16,11 +16,14 @@ use App\Models\PoItem;
 use App\Models\PropertyDecision;
 use App\Models\PurchaseOrder;
 use App\Models\User;
+use App\Services\DisbursementVoucherService;
 use App\Services\DvNumberService;
+use App\Support\DeliveryPaymentState;
 use App\Support\PaymentReadinessRule;
 use App\Support\PoClosingRule;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
@@ -30,6 +33,7 @@ use Spatie\Permission\PermissionRegistrar;
 
 /*
 | Step 7.3a: handover, Finance receipt, disbursement, return, reopen, and the PO closing rule (PHASE-7-PLAN D10, D11, D13).
+| Step 7.3b (end of this file): the PO "Payments" tab, the progress-bar facts, the next-step banner and the DV dashboard widgets.
 | Helper names start with "dvfin_" (the DV setup of DisbursementVoucherTest is copied so this file runs alone).
 */
 
@@ -231,6 +235,7 @@ it('refuses a photo while the switch is off and accepts it when the DPU switch i
     [$dv] = dvfin_sent();
     $messenger = dvfin_user('MMS Staff', 'messenger');
     $photo = fn () => UploadedFile::fake()->createWithContent('proof.jpg', "\xFF\xD8\xFF\xE0".str_repeat('x', 200));
+    config(['mms.dv.handover.photo_enabled' => false]); // do not depend on MMS_DV_HANDOVER_PHOTO in .env
 
     $this->actingAs($messenger)->post("/dv-finance/vouchers/{$dv->id}/handover", dvfin_handover(['proof_kind' => 'photo']) + ['proof' => $photo()])->assertSessionHasErrors('proof');
     expect(DvHandover::query()->count())->toBe(0);
@@ -437,4 +442,251 @@ it('hides the Payment reviews tab from Messenger and Finance and shows it to the
         $this->actingAs(dvfin_user('MMS Staff', 'messenger'))->get($url)->assertOk()->assertInertia(fn ($page) => $page->where('can_reviews', false));
         $this->actingAs(dvfin_processor())->get($url)->assertOk()->assertInertia(fn ($page) => $page->where('can_reviews', true));
     }
+});
+
+// ---- step 7.3b: the PO "Payments" tab -------------------------------------------------------------------
+
+it('sends the Payments tab data only to people who may read DVs', function () {
+    [$dv, $po, , $processor] = dvfin_sent();
+
+    foreach ([$processor, dvfin_user('MMS Staff', 'messenger'), dvfin_user('Finance')] as $user) {
+        $this->actingAs($user)->get("/purchase-orders/{$po->id}")->assertOk()
+            ->assertInertia(fn ($page) => $page->has('purchaseOrder.dv_payments.vouchers', 1)->where('purchaseOrder.dv_payments.vouchers.0.number', $dv->number()));
+    }
+
+    // an Encoder may open the PO but not the DVs: no data, so the page draws no tab
+    $this->actingAs(dvfin_user('MMS Staff', 'encoder'))->get("/purchase-orders/{$po->id}")->assertOk()
+        ->assertInertia(fn ($page) => $page->where('purchaseOrder.dv_payments', null));
+});
+
+it('follows a DV from "for Finance" to paid on the Payments tab, with a paid mark per delivery', function () {
+    [$dv, $po] = dvfin_sent();
+    $messenger = dvfin_user('MMS Staff', 'messenger');
+    $finance = dvfin_user('Finance');
+
+    $this->actingAs($finance)->get("/purchase-orders/{$po->id}")->assertInertia(fn ($page) => $page
+        ->where('purchaseOrder.dv_payments.vouchers.0.status.value', 'for_finance_processing')
+        ->where('purchaseOrder.dv_payments.vouchers.0.finance.received', null)
+        ->has('purchaseOrder.dv_payments.deliveries', 1)
+        ->where('purchaseOrder.dv_payments.deliveries.0.state', 'on_dv')
+        ->where('purchaseOrder.dv_payments.deliveries.0.dv.number', $dv->number()));
+
+    $this->actingAs($messenger)->post("/dv-finance/vouchers/{$dv->id}/handover", dvfin_handover())->assertSessionHasNoErrors();
+    $this->actingAs($finance)->post("/dv-finance/vouchers/{$dv->id}/receive")->assertSessionHasNoErrors();
+
+    $this->actingAs($finance)->get("/purchase-orders/{$po->id}")->assertInertia(fn ($page) => $page
+        ->where('purchaseOrder.dv_payments.vouchers.0.status.value', 'received_by_finance')
+        ->has('purchaseOrder.dv_payments.vouchers.0.finance.handovers', 1)
+        ->where('purchaseOrder.dv_payments.vouchers.0.finance.handovers.0.received_by_name', 'Rosa Cashier')
+        ->where('purchaseOrder.dv_payments.vouchers.0.finance.received.by', $finance->name)
+        ->where('purchaseOrder.dv_payments.deliveries.0.state', 'on_dv'));
+
+    $this->actingAs($finance)->post("/dv-finance/vouchers/{$dv->id}/disburse", dvfin_pay())->assertSessionHasNoErrors();
+
+    $this->actingAs($finance)->get("/purchase-orders/{$po->id}")->assertInertia(fn ($page) => $page
+        ->where('purchaseOrder.dv_payments.vouchers.0.status.value', 'payment_disbursed')
+        ->where('purchaseOrder.dv_payments.vouchers.0.finance.payment.check_ada_no', 'ADA-2026-0042')
+        ->where('purchaseOrder.dv_payments.deliveries.0.state', 'paid'));
+});
+
+it('shows Finance\'s return reason on the tab, and keeps it as history after the reopen', function () {
+    [$dv, $po, , $processor] = dvfin_received();
+    $finance = dvfin_user('Finance');
+    $this->actingAs($finance)->post("/dv-finance/vouchers/{$dv->id}/return", ['reason' => 'Wrong bank details'])->assertSessionHasNoErrors();
+
+    $this->actingAs($processor)->get("/purchase-orders/{$po->id}")->assertInertia(fn ($page) => $page
+        ->where('purchaseOrder.dv_payments.vouchers.0.status.value', 'returned')
+        ->where('purchaseOrder.dv_payments.vouchers.0.finance.returned.reason', 'Wrong bank details')
+        ->where('purchaseOrder.dv_payments.deliveries.0.state', 'on_dv'));
+
+    $this->actingAs($processor)->post("/dv-finance/vouchers/{$dv->id}/reopen")->assertSessionHasNoErrors();
+
+    $this->actingAs($processor)->get("/purchase-orders/{$po->id}")->assertInertia(fn ($page) => $page
+        ->where('purchaseOrder.dv_payments.vouchers.0.status.value', 'draft')
+        ->where('purchaseOrder.dv_payments.vouchers.0.finance.returned.reason', 'Wrong bank details'));
+});
+
+it('lists a voided DV last and frees its delivery (no DV yet)', function () {
+    [$dv, , $delivery, $processor] = dvfin_made();
+    $po = $delivery->purchaseOrder()->firstOrFail();
+
+    $this->actingAs($processor)->get("/purchase-orders/{$po->id}")->assertInertia(fn ($page) => $page->where('purchaseOrder.dv_payments.deliveries.0.state', 'on_dv'));
+
+    $this->actingAs($processor)->post("/dv-finance/vouchers/{$dv->id}/void", ['reason' => 'Wrong payee entered'])->assertSessionHasNoErrors();
+
+    $this->actingAs($processor)->get("/purchase-orders/{$po->id}")->assertInertia(fn ($page) => $page
+        ->where('purchaseOrder.dv_payments.vouchers.0.status.value', 'voided')
+        ->where('purchaseOrder.dv_payments.vouchers.0.void.reason', 'Wrong payee entered')
+        ->where('purchaseOrder.dv_payments.deliveries.0.state', 'no_dv')
+        ->where('purchaseOrder.dv_payments.deliveries.0.dv', null)
+        ->where('purchaseOrder.journey.dv', null));
+});
+
+it('marks a delivery as no DV yet while no DV exists', function () {
+    [$po, , , $processor] = (function () {
+        [$po, $delivery, $review, $processor] = dvfin_ready();
+
+        return [$po, $delivery, $review, $processor];
+    })();
+
+    $this->actingAs($processor)->get("/purchase-orders/{$po->id}")->assertInertia(fn ($page) => $page
+        ->has('purchaseOrder.dv_payments.vouchers', 0)
+        ->where('purchaseOrder.dv_payments.deliveries.0.state', 'no_dv'));
+});
+
+it('never disagrees with the PO closing rule about what is paid', function () {
+    [$dv, $po] = dvfin_received();
+    $finance = dvfin_user('Finance');
+    $allPaid = fn () => collect(DeliveryPaymentState::forPo($po->id))->every(fn (array $row) => $row['state'] === 'paid');
+
+    expect(PoClosingRule::shouldBeClosed($po->id))->toBe($allPaid())->and($allPaid())->toBeFalse();
+
+    $this->actingAs($finance)->post("/dv-finance/vouchers/{$dv->id}/disburse", dvfin_pay())->assertSessionHasNoErrors();
+
+    expect(PoClosingRule::shouldBeClosed($po->id))->toBe($allPaid())->and($allPaid())->toBeTrue();
+});
+
+it('reads the Payments tab with a small, fixed number of queries', function () {
+    [, $po] = dvfin_received();
+    $finance = dvfin_user('Finance');
+    $this->actingAs($finance);
+    app(DisbursementVoucherService::class)->poPayments($po, $finance); // warm-up (permission cache)
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    app(DisbursementVoucherService::class)->poPayments($po, $finance);
+    $count = count(DB::getQueryLog());
+    DB::disableQueryLog();
+
+    expect($count)->toBeLessThanOrEqual(14);
+});
+
+// ---- step 7.3b: the progress-bar facts and the next-step banner on the PO page ------------------------------
+
+it('gives Messenger and Finance the DV on the PO page, and the banner for their own step', function () {
+    [$dv, $po] = dvfin_sent();
+    $messenger = dvfin_user('MMS Staff', 'messenger');
+    $finance = dvfin_user('Finance');
+
+    $this->actingAs($messenger)->get("/purchase-orders/{$po->id}")->assertInertia(fn ($page) => $page
+        ->where('purchaseOrder.journey.dv.id', $dv->id)
+        ->where('purchaseOrder.journey.dv.number', $dv->number())
+        ->where('purchaseOrder.journey.dv.handovers', 0)
+        ->where('purchaseOrder.next_step.key', 'record_handover')
+        ->where('purchaseOrder.next_step.href', "/dv-finance/vouchers/{$dv->id}"));
+
+    $this->actingAs($finance)->get("/purchase-orders/{$po->id}")->assertInertia(fn ($page) => $page
+        ->where('purchaseOrder.next_step.key', 'confirm_receipt'));
+
+    // handover recorded: nothing left for the Messenger; the bar knows it
+    $this->actingAs($messenger)->post("/dv-finance/vouchers/{$dv->id}/handover", dvfin_handover())->assertSessionHasNoErrors();
+    $this->actingAs($messenger)->get("/purchase-orders/{$po->id}")->assertInertia(fn ($page) => $page
+        ->where('purchaseOrder.journey.dv.handovers', 1)
+        ->where('purchaseOrder.next_step', null));
+
+    $this->actingAs($finance)->post("/dv-finance/vouchers/{$dv->id}/receive")->assertSessionHasNoErrors();
+    $this->actingAs($finance)->get("/purchase-orders/{$po->id}")->assertInertia(fn ($page) => $page
+        ->where('purchaseOrder.journey.dv.received', true)
+        ->where('purchaseOrder.next_step.key', 'mark_disbursed'));
+});
+
+it('asks the DV Processor to reopen a returned DV with Finance\'s remark, then to finish it', function () {
+    [$dv, $po, , $processor] = dvfin_received();
+    $this->actingAs(dvfin_user('Finance'))->post("/dv-finance/vouchers/{$dv->id}/return", ['reason' => 'Wrong bank details'])->assertSessionHasNoErrors();
+
+    $this->actingAs($processor)->get("/purchase-orders/{$po->id}")->assertInertia(fn ($page) => $page
+        ->where('purchaseOrder.journey.dv.status', 'returned')
+        ->where('purchaseOrder.journey.dv.return_reason', 'Wrong bank details')
+        ->where('purchaseOrder.next_step.key', 'reopen_dv')
+        ->where('purchaseOrder.next_step.message', fn ($message) => str_contains($message, 'Wrong bank details')));
+
+    $this->actingAs($processor)->post("/dv-finance/vouchers/{$dv->id}/reopen")->assertSessionHasNoErrors();
+
+    // reopened: the remark and the old receipt are not "now" any more
+    $this->actingAs($processor)->get("/purchase-orders/{$po->id}")->assertInertia(fn ($page) => $page
+        ->where('purchaseOrder.journey.dv.return_reason', null)
+        ->where('purchaseOrder.journey.dv.received', false)
+        ->where('purchaseOrder.next_step.key', 'finish_dv'));
+});
+
+it('counts only the handovers of the current trip to Finance, so a DV sent again asks for a new one', function () {
+    [$dv, $po, , $processor] = dvfin_sent();
+    $messenger = dvfin_user('MMS Staff', 'messenger');
+    $finance = dvfin_user('Finance');
+
+    $this->actingAs($messenger)->post("/dv-finance/vouchers/{$dv->id}/handover", dvfin_handover())->assertSessionHasNoErrors();
+    $this->actingAs($finance)->post("/dv-finance/vouchers/{$dv->id}/receive")->assertSessionHasNoErrors();
+    $this->actingAs($finance)->post("/dv-finance/vouchers/{$dv->id}/return", ['reason' => 'Wrong bank details'])->assertSessionHasNoErrors();
+    $this->actingAs($processor)->post("/dv-finance/vouchers/{$dv->id}/reopen")->assertSessionHasNoErrors();
+
+    $this->travelTo(now()->addDay());
+    $this->actingAs($processor)->get("/dv-finance/vouchers/{$dv->id}/print")->assertOk();
+    $this->actingAs($processor)->post("/dv-finance/vouchers/{$dv->id}/send")->assertSessionHasNoErrors();
+
+    expect(DvHandover::query()->where('disbursement_voucher_id', $dv->id)->count())->toBe(1); // the old row is still on record
+
+    $this->actingAs($messenger)->get("/purchase-orders/{$po->id}")->assertInertia(fn ($page) => $page
+        ->where('purchaseOrder.journey.dv.handovers', 0)
+        ->where('purchaseOrder.next_step.key', 'record_handover'));
+});
+
+it('adds no permission: the new banners use the permissions that already exist', function () {
+    foreach (['dv.forward', 'finance.receive', 'finance.mark-disbursed', 'dv.prepare'] as $permission) {
+        expect(config('mms_access.permissions'))->toContain($permission);
+    }
+});
+
+// ---- step 7.3b: the DV dashboard widgets ----------------------------------------------------------------
+
+it('counts DVs per status on the dashboard and lists a returned DV until it is reopened', function () {
+    [$dv, , , $processor] = dvfin_received();
+    $finance = dvfin_user('Finance');
+
+    // statuses are in the order of the work: draft, for Finance, received, disbursed, returned
+    $this->actingAs($finance)->get('/dashboard')->assertInertia(fn ($page) => $page
+        ->where('widgets.dv_status.active_total', 1)
+        ->where('widgets.dv_status.statuses.2.value', 'received_by_finance')
+        ->where('widgets.dv_status.statuses.2.count', 1)
+        ->where('widgets.finance_returns.total', 0));
+
+    $this->actingAs($finance)->post("/dv-finance/vouchers/{$dv->id}/return", ['reason' => 'Wrong bank details'])->assertSessionHasNoErrors();
+
+    $this->actingAs($processor)->get('/dashboard')->assertInertia(fn ($page) => $page
+        ->where('widgets.dv_status.statuses.2.count', 0)
+        ->where('widgets.dv_status.statuses.4.value', 'returned')
+        ->where('widgets.dv_status.statuses.4.count', 1)
+        ->where('widgets.finance_returns.total', 1)
+        ->where('widgets.finance_returns.can_open', true)
+        ->where('widgets.finance_returns.rows.0.number', $dv->number())
+        ->where('widgets.finance_returns.rows.0.reason', 'Wrong bank details')
+        ->where('widgets.finance_returns.rows.0.days_waiting', 0));
+
+    // reopened as a draft: Finance's return is being fixed, so it leaves the list (returned_at stays on the row until it is sent again)
+    $this->actingAs($processor)->post("/dv-finance/vouchers/{$dv->id}/reopen")->assertSessionHasNoErrors();
+
+    $this->actingAs($processor)->get('/dashboard')->assertInertia(fn ($page) => $page
+        ->where('widgets.finance_returns.total', 0)
+        ->where('widgets.finance_returns.rows', [])
+        ->where('widgets.dv_status.statuses.0.count', 1));
+});
+
+it('counts deliveries that need payment: no DV, on a DV, paid', function () {
+    [$po, , , $processor] = dvfin_ready();
+    $finance = dvfin_user('Finance');
+
+    $this->actingAs($processor)->get('/dashboard')->assertInertia(fn ($page) => $page
+        ->where('widgets.payment_pipeline.no_dv.count', 1)
+        ->where('widgets.payment_pipeline.no_dv.amount', fn ($amount) => preg_match('/1,?000/', (string) $amount) === 1)
+        ->where('widgets.payment_pipeline.on_dv.count', 0)
+        ->where('widgets.payment_pipeline.paid.count', 0));
+
+    [$dv] = dvfin_received();
+    $this->actingAs($finance)->get('/dashboard')->assertInertia(fn ($page) => $page
+        ->where('widgets.payment_pipeline.no_dv.count', 1)   // the first PO's delivery is still without a DV
+        ->where('widgets.payment_pipeline.on_dv.count', 1));
+
+    $this->actingAs($finance)->post("/dv-finance/vouchers/{$dv->id}/disburse", dvfin_pay())->assertSessionHasNoErrors();
+    $this->actingAs($finance)->get('/dashboard')->assertInertia(fn ($page) => $page
+        ->where('widgets.payment_pipeline.on_dv.count', 0)
+        ->where('widgets.payment_pipeline.paid.count', 1));
 });

@@ -21,9 +21,9 @@ Written without PHP in the writing session: run the tests first (see STEP-9.1-NO
 | Top low-performing suppliers | BUILT (provisional measure) | section `suppliers` | overdue POs per supplier | 9.1 (refine with 8.x) |
 | Property documentation pending | BUILT | section `property-documents` | `delivery_items`, `property_decisions`, `property_documents`, `PropertyBand::documents()` | 9.1 |
 | Pending DVs | BUILT (by 7.2b, 2026-12-06) | section `dv-finance` | `disbursement_vouchers`: not printed, printed and ready to send, for Finance processing (`DashboardRepository::pendingDvCounts()`) | 7.2b |
-| DV processing status | PLACEHOLDER (7.3a done; display part is **7.3b**) | section `dv-finance` | `DvStatus` counts | **7.3b** |
-| PO and DV summary | PLACEHOLDER (decide in 7.3b whether to build it or drop it) | section `dv-finance` | POs + DVs | **7.3b** |
-| Pending Finance returns | PLACEHOLDER (7.3a done; display part is **7.3b**) | section `dv-finance` | DVs with status `returned` (`returned_at`, `return_reason`, `returned_by` exist since 7.3a) | **7.3b** |
+| DV processing status | BUILT (7.3b, 2026-12-08) | section `dv-finance` | `DvStatus` counts, voided left out (`DashboardRepository::dvCountsByStatus()`); links to the DV list when `can_open` | 7.3b |
+| PO and DV summary | BUILT as `payment_pipeline` (7.3b): deliveries with no DV yet, on a DV not paid yet, paid all time, each with count and amount | section `dv-finance` | one query, `DashboardRepository::paymentPipeline()` | 7.3b |
+| Pending Finance returns | BUILT (7.3b): status = returned only, oldest first, days waiting, reason limited to 120 | section `dv-finance` | `DashboardRepository::returnedDvs()` | 7.3b |
 | Open replacement requests | PLACEHOLDER | section `replacements` | replacement records | **8.2** |
 | Termination requests | PLACEHOLDER | section `cancellations` | POs `for_termination_approval` / `for_termination` | **8.1** |
 | Waiting for you (card) | PLANNED, pass 3 of 9.1c | every user, shown only when something is waiting | batch version of `NextStepRule`, counted per step | **9.1c pass 3** |
@@ -68,7 +68,7 @@ question 1).
 
 **Added by 7.2b (2026-12-06):** the step `send_dv` (a printed draft DV: "Send the DV to Finance processing"; fact `dv_printed`, one case and one test). Passes 2 and 3 were postponed until 7.2b was done and are still NOT built.
 
-**7.3a (2026-12-07) added no step to `NextStepRule`.** 7.3b adds four: Messenger records the handover (DV For Finance processing, no handover yet), Finance confirms receipt, Cashier marks the payment disbursed, DV Processor reopens a returned DV. Facts come from the controller that already builds the PO page. Note for pass 2 (DV & Finance pages): since the 7.3a menu fix, Messenger and Finance land on the DV list, not on the queue page, so a banner there belongs on the DV list and the DV page.
+**7.3a (2026-12-07) added no step to `NextStepRule`.** 7.3b (BUILT 2026-12-08) adds four: Messenger records the handover (DV For Finance processing, no handover yet), Finance confirms receipt, Cashier marks the payment disbursed, DV Processor reopens a returned DV. Facts come from the controller that already builds the PO page. Note for pass 2 (DV & Finance pages): since the 7.3a menu fix, Messenger and Finance land on the DV list, not on the queue page, so a banner there belongs on the DV list and the DV page.
 
 **PROVISIONAL.** The wording of each step per role is a first proposal. Review it with MMS users.
 

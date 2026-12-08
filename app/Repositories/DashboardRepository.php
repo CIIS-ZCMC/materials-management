@@ -151,6 +151,80 @@ class DashboardRepository
         ];
     }
 
+    /**
+     * Step 7.3b, widget "DV processing status": the number of DVs in each stored status (a voided DV is history and is left out by the caller).
+     *
+     * @return array<string, int> status value => count
+     */
+    public function dvCountsByStatus(): array
+    {
+        return DB::table('disbursement_vouchers')
+            ->selectRaw('status, count(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status')
+            ->map(fn ($total) => (int) $total)
+            ->all();
+    }
+
+    /**
+     * Step 7.3b, widget "Pending Finance returns": DVs whose status is "returned" NOW, oldest return first. A DV the Processor already
+     * reopened as a draft is no longer "returned" (it keeps returned_at until it is sent again, so the column alone is not used).
+     */
+    public function returnedDvCount(): int
+    {
+        return DB::table('disbursement_vouchers')->where('status', DvStatus::Returned->value)->count();
+    }
+
+    /** @return Collection<int, \stdClass> id, number, po_no, purchase_order_id, payee_name, returned_at, return_reason */
+    public function returnedDvs(int $limit): Collection
+    {
+        return DB::table('disbursement_vouchers')
+            ->join('dv_numbers', 'dv_numbers.id', '=', 'disbursement_vouchers.dv_number_id')
+            ->where('disbursement_vouchers.status', DvStatus::Returned->value)
+            ->orderBy('disbursement_vouchers.returned_at')
+            ->orderBy('disbursement_vouchers.id')
+            ->limit($limit)
+            ->get([
+                'disbursement_vouchers.id',
+                'dv_numbers.number',
+                'disbursement_vouchers.po_no',
+                'disbursement_vouchers.purchase_order_id',
+                'disbursement_vouchers.payee_name',
+                'disbursement_vouchers.returned_at',
+                'disbursement_vouchers.return_reason',
+            ]);
+    }
+
+    /**
+     * Step 7.3b, widget "PO and DV summary": deliveries that need payment (not voided, an active delivered quantity above zero: the same
+     * ones PoClosingRule and DeliveryPaymentState look at), split into paid / on a DV not paid yet / on no DV, with their amounts.
+     * One query. A voided DV counts for nothing (it frees its deliveries).
+     *
+     * @return array{no_dv: array{count: int, cents: int}, on_dv: array{count: int, cents: int}, paid: array{count: int, cents: int}}
+     */
+    public function paymentPipeline(): array
+    {
+        $link = 'exists (select 1 from dv_deliveries dd join disbursement_vouchers dv on dv.id = dd.disbursement_voucher_id where dd.delivery_id = deliveries.id and dv.status %s ?)';
+
+        $rows = DB::table('deliveries')
+            ->where('deliveries.status', '!=', DeliveryStatus::Voided->value)
+            ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('delivery_items')
+                ->whereColumn('delivery_items.delivery_id', 'deliveries.id')
+                ->where('delivery_items.status', DeliveryItemStatus::Active->value)
+                ->where('delivery_items.quantity', '>', 0))
+            ->selectRaw(
+                "case when ".sprintf($link, '=')." then 'paid' when ".sprintf($link, '!=')." then 'on_dv' else 'no_dv' end as state, count(*) as total, coalesce(sum(deliveries.amount_cents), 0) as cents",
+                [DvStatus::PaymentDisbursed->value, DvStatus::Voided->value],
+            )
+            ->groupBy('state')
+            ->get()
+            ->keyBy('state');
+
+        $pick = fn (string $state): array => ['count' => (int) ($rows[$state]->total ?? 0), 'cents' => (int) ($rows[$state]->cents ?? 0)];
+
+        return ['no_dv' => $pick('no_dv'), 'on_dv' => $pick('on_dv'), 'paid' => $pick('paid')];
+    }
+
     public function propertyPendingDocumentCount(): int
     {
         $decisions = DB::table('property_decisions')

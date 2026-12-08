@@ -205,7 +205,9 @@ class NextStepRuleTest extends TestCase
 
         $this->assertSame('finish_dv', $dv['key']);
         $this->assertSame('/dv-finance/vouchers/5', $dv['href']);
-        $this->assertSame('Fix the returned DV', $returned['title']);
+        // Step 7.3b: a returned DV cannot be edited until it is reopened, so the step is "reopen", not "fix".
+        $this->assertSame('reopen_dv', $returned['key']);
+        $this->assertSame('Reopen the returned DV', $returned['title']);
         $this->assertSame('generate_dv', $ready['key']);
         $this->assertSame('/payment-reviews/9', $ready['href']);
         $this->assertSame('continue_review', $open['key']);
@@ -224,7 +226,7 @@ class NextStepRuleTest extends TestCase
         $this->assertSame('send_dv', $printed['key']);
         $this->assertSame('/dv-finance/vouchers/5', $printed['href']);
         $this->assertSame('finish_dv', $unprinted['key']);
-        $this->assertSame('finish_dv', $returned['key']);
+        $this->assertSame('reopen_dv', $returned['key']); // step 7.3b: a returned DV is reopened first, whatever its print flag says
         $this->assertNull(NextStepRule::resolve('verified', ['can_prepare_dv' => false, 'dv_id' => 5, 'dv_status' => 'draft', 'dv_printed' => true]));
     }
 
@@ -238,6 +240,75 @@ class NextStepRuleTest extends TestCase
     public function test_a_dv_that_is_past_draft_is_not_a_next_step(): void
     {
         $this->assertNull(NextStepRule::resolve('verified', ['can_prepare_dv' => true, 'dv_id' => 5, 'dv_status' => 'for_finance']));
+    }
+
+    // ---- step 7.3b: the Finance steps of the DV ----------------------------------------------------------------
+
+    public function test_the_messenger_is_asked_to_record_the_handover_until_one_exists(): void
+    {
+        $facts = ['can_handover' => true, 'dv_id' => 5, 'dv_status' => 'for_finance_processing', 'dv_handovers' => 0];
+        $step = NextStepRule::resolve('verified', $facts);
+
+        $this->assertSame('record_handover', $step['key']);
+        $this->assertSame('action', $step['tone']);
+        $this->assertSame('/dv-finance/vouchers/5', $step['href']);
+        $this->assertNull($step['tab']);
+
+        // recorded: nothing left for the Messenger; wrong status or no permission: nothing either
+        $this->assertNull(NextStepRule::resolve('verified', [...$facts, 'dv_handovers' => 1]));
+        $this->assertNull(NextStepRule::resolve('verified', [...$facts, 'dv_status' => 'draft']));
+        $this->assertNull(NextStepRule::resolve('verified', [...$facts, 'can_handover' => false]));
+    }
+
+    public function test_finance_is_asked_to_confirm_receipt_of_a_dv_that_is_for_finance_processing(): void
+    {
+        $facts = ['can_receive_dv' => true, 'dv_id' => 5, 'dv_status' => 'for_finance_processing'];
+        $step = NextStepRule::resolve('verified', $facts);
+
+        $this->assertSame('confirm_receipt', $step['key']);
+        $this->assertSame('/dv-finance/vouchers/5', $step['href']);
+
+        // receipt does not wait for the handover record
+        $this->assertSame('confirm_receipt', NextStepRule::resolve('verified', [...$facts, 'dv_handovers' => 2])['key']);
+        $this->assertNull(NextStepRule::resolve('verified', [...$facts, 'dv_status' => 'received_by_finance']));
+        $this->assertNull(NextStepRule::resolve('verified', [...$facts, 'can_receive_dv' => false]));
+    }
+
+    public function test_the_cashier_is_asked_to_mark_the_payment_of_a_dv_finance_received(): void
+    {
+        $facts = ['can_disburse_dv' => true, 'dv_id' => 5, 'dv_status' => 'received_by_finance'];
+        $step = NextStepRule::resolve('verified', $facts);
+
+        $this->assertSame('mark_disbursed', $step['key']);
+        $this->assertSame('/dv-finance/vouchers/5', $step['href']);
+        $this->assertNull(NextStepRule::resolve('verified', [...$facts, 'dv_status' => 'payment_disbursed']));
+        $this->assertNull(NextStepRule::resolve('verified', [...$facts, 'dv_status' => 'for_finance_processing']));
+        $this->assertNull(NextStepRule::resolve('verified', [...$facts, 'can_disburse_dv' => false]));
+    }
+
+    public function test_the_dv_processor_is_asked_to_reopen_a_returned_dv_and_sees_the_finance_remark(): void
+    {
+        $facts = ['can_prepare_dv' => true, 'dv_id' => 5, 'dv_status' => 'returned', 'dv_return_reason' => 'Wrong bank details'];
+        $step = NextStepRule::resolve('verified', $facts);
+
+        $this->assertSame('reopen_dv', $step['key']);
+        $this->assertSame('/dv-finance/vouchers/5', $step['href']);
+        $this->assertStringContainsString('Wrong bank details', $step['message']);
+        $this->assertStringContainsString('Reopen as draft', $step['message']);
+
+        // without a remark the message still reads well; after the reopen the old "finish" step is back
+        $this->assertStringContainsString('with remarks', NextStepRule::resolve('verified', ['can_prepare_dv' => true, 'dv_id' => 5, 'dv_status' => 'returned'])['message']);
+        $this->assertSame('finish_dv', NextStepRule::resolve('verified', [...$facts, 'dv_status' => 'draft'])['key']);
+        $this->assertNull(NextStepRule::resolve('verified', [...$facts, 'can_prepare_dv' => false]));
+    }
+
+    public function test_the_furthest_finance_step_wins_when_one_person_holds_several_jobs(): void
+    {
+        $all = ['can_handover' => true, 'can_receive_dv' => true, 'can_disburse_dv' => true, 'can_prepare_dv' => true, 'dv_id' => 5];
+
+        $this->assertSame('confirm_receipt', NextStepRule::resolve('verified', [...$all, 'dv_status' => 'for_finance_processing'])['key']);
+        $this->assertSame('mark_disbursed', NextStepRule::resolve('verified', [...$all, 'dv_status' => 'received_by_finance'])['key']);
+        $this->assertSame('reopen_dv', NextStepRule::resolve('verified', [...$all, 'dv_status' => 'returned'])['key']);
     }
 
     public function test_other_statuses_have_no_next_step(): void

@@ -20,6 +20,19 @@ export type SupplierRow = {
     share: number;
 };
 
+export type FinanceReturnRow = {
+    id: number;
+    number: string;
+    po_number: string | null;
+    purchase_order_id: number;
+    payee: string | null;
+    returned_on: string | null;
+    days_waiting: number;
+    reason: string;
+};
+
+export type PipelineCell = { count: number; amount: string };
+
 export type PlaceholderCard = {
     key: string;
     title: string;
@@ -60,6 +73,22 @@ export type DashboardWidgets = {
         draft: number;
         ready_to_send: number;
         for_finance: number;
+    } | null;
+    // Step 7.3b (section dv-finance). `can_open` = the person may read DVs, so the links are drawn only then.
+    dv_status: {
+        statuses: CountItem[];
+        active_total: number;
+        can_open: boolean;
+    } | null;
+    finance_returns: {
+        total: number;
+        can_open: boolean;
+        rows: FinanceReturnRow[];
+    } | null;
+    payment_pipeline: {
+        no_dv: PipelineCell;
+        on_dv: PipelineCell;
+        paid: PipelineCell;
     } | null;
     placeholders: PlaceholderCard[];
 };

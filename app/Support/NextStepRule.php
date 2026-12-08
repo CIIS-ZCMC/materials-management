@@ -12,7 +12,7 @@ namespace App\Support;
  *   tone "wait"   = nothing to do, but it says who has the PO now (grey banner, no dot).
  * Hiding or showing is for convenience only: the Policies and Rules still protect every action.
  *
- * Order matters when a person holds several jobs: for a verified PO the most advanced step (DV, then payment review, then property,
+ * Order matters when a person holds several jobs: for a verified PO the most advanced step (DV: payment, receipt, handover, reopen, send, finish; then payment review, then property,
  * then delivery documents, then the delivery itself) wins.
  *
  * Facts for a PO (all optional, missing = false/null/0):
@@ -23,10 +23,12 @@ namespace App\Support;
  *   deliveries_to_complete / first_to_complete_id (For uploading, every required file there: only "Mark complete" is left),
  *   deliveries_awaiting_items / first_awaiting_items_id (Documents complete, no delivered quantity entered yet),
  *   property_pending, can_property,
- *   can_review_payment, payment_can_start, eligible_deliveries, review_id, review_ready, can_prepare_dv, dv_id, dv_status, dv_printed
+ *   can_review_payment, payment_can_start, eligible_deliveries, review_id, review_ready, can_prepare_dv, dv_id, dv_status, dv_printed,
+ *   (step 7.3b, the Finance steps of the DV) can_handover (dv.forward), can_receive_dv (finance.receive), can_disburse_dv (finance.mark-disbursed),
+ *   dv_handovers (how many handovers are recorded), dv_return_reason (Finance's remark on a returned DV)
  *
  * THE ORDER OF THE WORK (the flow strip of the PO page): delivery -> delivery documents complete -> delivered quantities updated
- * (PO Reviewer) -> property documents (Inventory Team) -> payment review -> DV. So "Start a payment review" is only suggested when no
+ * (PO Reviewer) -> property documents (Inventory Team) -> payment review -> DV (draft, send) -> handover (Messenger) -> receipt and payment (Finance). So "Start a payment review" is only suggested when no
  * property line is pending; until then the payment person is told to wait.
  *
  * NOTE payment_can_start only says the person MAY press "Payment review" (the PO is verified); it does not say a delivery is ready.
@@ -118,30 +120,76 @@ final class NextStepRule
     /** @param  array<string, mixed>  $f */
     private static function verified(array $f): ?array
     {
-        // Furthest along first: the DV, then the payment review.
-        if (self::on($f, 'can_prepare_dv') && self::filled($f, 'dv_id') && in_array($f['dv_status'] ?? null, ['draft', 'returned'], true)) {
-            $returned = $f['dv_status'] === 'returned';
+        // Furthest along first: the DV (from Finance's payment back to the draft), then the payment review.
+        if (self::filled($f, 'dv_id')) {
+            $href = '/dv-finance/vouchers/'.$f['dv_id'];
+            $dvStatus = $f['dv_status'] ?? null;
 
-            // Step 7.2b: a printed draft is ready to go; any edit clears the print, so this step only shows for an unedited, printed DV.
-            if (! $returned && self::on($f, 'dv_printed')) {
+            // Step 7.3b: the Finance steps of the DV, in the order of the work: Cashier, Finance receipt, Messenger handover. No new
+            // permission: each is the permission of the button on the DV page (the Policy and DvRule still decide the action).
+            if (self::on($f, 'can_disburse_dv') && $dvStatus === 'received_by_finance') {
                 return self::action(
-                    'send_dv',
-                    'Send the DV to Finance processing',
-                    'The DV is printed. Check the printed copy and press "Send to Finance processing" on the DV page.',
-                    href: '/dv-finance/vouchers/'.$f['dv_id'],
+                    'mark_disbursed',
+                    'Mark the payment as disbursed',
+                    'Finance has received this DV. Once the payment is made, open the DV and enter the payment details (check or ADA no., date, bank and account), or return the DV with remarks if something is wrong.',
+                    href: $href,
                     cta: 'Open the DV',
                 );
             }
 
-            return self::action(
-                'finish_dv',
-                $returned ? 'Fix the returned DV' : 'Finish the DV',
-                $returned
-                    ? 'Finance returned this DV. Open it, correct what the remarks ask for and save.'
-                    : 'The DV is still a draft. Open it, check the amounts and details, save, then print it.',
-                href: '/dv-finance/vouchers/'.$f['dv_id'],
-                cta: 'Open the DV',
-            );
+            if (self::on($f, 'can_receive_dv') && $dvStatus === 'for_finance_processing') {
+                return self::action(
+                    'confirm_receipt',
+                    'Confirm that Finance received the DV',
+                    'The DV package is with Finance. Open the DV and confirm receipt. After that you can mark the payment as disbursed or return the DV with remarks.',
+                    href: $href,
+                    cta: 'Open the DV',
+                );
+            }
+
+            if (self::on($f, 'can_handover') && $dvStatus === 'for_finance_processing' && (int) ($f['dv_handovers'] ?? 0) === 0) {
+                return self::action(
+                    'record_handover',
+                    'Record the handover to Finance',
+                    'This DV is for Finance processing. After you hand the package to Finance, open the DV and record the handover (date and time, who received it, and a scan of the signed copy if you have one).',
+                    href: $href,
+                    cta: 'Open the DV',
+                );
+            }
+
+            // A returned DV cannot be edited until it is reopened as a draft (step 7.3a).
+            if (self::on($f, 'can_prepare_dv') && $dvStatus === 'returned') {
+                $reason = trim((string) ($f['dv_return_reason'] ?? ''));
+
+                return self::action(
+                    'reopen_dv',
+                    'Reopen the returned DV',
+                    'Finance returned this DV'.($reason !== '' ? ': "'.$reason.'"' : ' with remarks').'. Open it and press "Reopen as draft", then correct what the remarks ask for.',
+                    href: $href,
+                    cta: 'Open the DV',
+                );
+            }
+
+            if (self::on($f, 'can_prepare_dv') && $dvStatus === 'draft') {
+                // Step 7.2b: a printed draft is ready to go; any edit clears the print, so this step only shows for an unedited, printed DV.
+                if (self::on($f, 'dv_printed')) {
+                    return self::action(
+                        'send_dv',
+                        'Send the DV to Finance processing',
+                        'The DV is printed. Check the printed copy and press "Send to Finance processing" on the DV page.',
+                        href: $href,
+                        cta: 'Open the DV',
+                    );
+                }
+
+                return self::action(
+                    'finish_dv',
+                    'Finish the DV',
+                    'The DV is still a draft. Open it, check the amounts and details, save, then print it.',
+                    href: $href,
+                    cta: 'Open the DV',
+                );
+            }
         }
 
         if (self::on($f, 'can_review_payment') && self::filled($f, 'review_id')) {

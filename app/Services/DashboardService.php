@@ -4,10 +4,13 @@ namespace App\Services;
 
 use App\Enums\DeliveryProgress;
 use App\Enums\DeliveryTiming;
+use App\Enums\DvStatus;
 use App\Enums\PurchaseOrderStatus;
+use App\Models\DisbursementVoucher;
 use App\Models\User;
 use App\Repositories\DashboardRepository;
 use App\Support\DeliveryTotals;
+use App\Support\Money;
 use App\Support\PropertyDocumentRule;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -25,6 +28,8 @@ use Illuminate\Support\Collection;
  *   suppliers     section.suppliers      (suppliers.view or suppliers.manage)
  *   property      section.property-documents
  *   pending_dvs   section.dv-finance (step 7.2b)
+ *   dv_status, finance_returns, payment_pipeline   section.dv-finance (step 7.3b). The links to the DV list are drawn only when
+ *                 the person may read DVs (can_open), like the overdue list.
  *   placeholders  the section of each placeholder in config/dashboard.php
  *
  * PROVISIONAL definitions (listed as open questions in docs/PHASE-9-PLAN.md):
@@ -74,6 +79,9 @@ class DashboardService
             'suppliers' => $showSuppliers ? $this->suppliers($overdueRows) : null,
             'property' => $showProperty ? $this->property() : null,
             'pending_dvs' => $showDvs ? $this->repository->pendingDvCounts() : null,
+            'dv_status' => $showDvs ? $this->dvStatus($user) : null,
+            'finance_returns' => $showDvs ? $this->financeReturns($user, $today) : null,
+            'payment_pipeline' => $showDvs ? $this->paymentPipeline() : null,
             'placeholders' => $this->placeholders($user),
         ];
     }
@@ -234,6 +242,72 @@ class DashboardService
                 'share' => $row['share'],
             ])->all(),
         ];
+    }
+
+    /**
+     * Step 7.3b, "DV processing status": how many DVs are in each status, in the order of the work. A voided DV is history: not counted.
+     *
+     * @return array{statuses: list<array{value: string, label: string, count: int}>, active_total: int, can_open: bool}
+     */
+    private function dvStatus(User $user): array
+    {
+        $counts = $this->repository->dvCountsByStatus();
+
+        $statuses = array_map(fn (DvStatus $status) => [
+            'value' => $status->value,
+            'label' => $status->label(),
+            'count' => $counts[$status->value] ?? 0,
+        ], [DvStatus::Draft, DvStatus::ForFinanceProcessing, DvStatus::ReceivedByFinance, DvStatus::PaymentDisbursed, DvStatus::Returned]);
+
+        return [
+            'statuses' => $statuses,
+            'active_total' => array_sum(array_column($statuses, 'count')),
+            'can_open' => $user->can('viewAny', DisbursementVoucher::class),
+        ];
+    }
+
+    /**
+     * Step 7.3b, "Pending Finance returns": DVs that Finance returned and the DV Processor has not reopened yet, oldest first.
+     * Days are whole days in the display timezone, like the overdue list. The remark is cut short here; the DV page has all of it.
+     *
+     * @return array{total: int, can_open: bool, rows: list<array<string, mixed>>}
+     */
+    private function financeReturns(User $user, Carbon $today): array
+    {
+        $timezone = $today->getTimezone()->getName();
+        $rows = $this->repository->returnedDvs(max(1, (int) config('dashboard.top_rows', 8)));
+
+        return [
+            'total' => $this->repository->returnedDvCount(),
+            'can_open' => $user->can('viewAny', DisbursementVoucher::class),
+            'rows' => $rows->map(function ($row) use ($today, $timezone) {
+                $returned = $row->returned_at ? Carbon::parse($row->returned_at)->setTimezone($timezone) : null;
+
+                return [
+                    'id' => (int) $row->id,
+                    'number' => (string) $row->number,
+                    'po_number' => $row->po_no,
+                    'purchase_order_id' => (int) $row->purchase_order_id,
+                    'payee' => $row->payee_name,
+                    'returned_on' => $returned?->format('M j, Y'),
+                    'days_waiting' => $returned ? max(0, intdiv($today->getTimestamp() - $returned->copy()->startOfDay()->getTimestamp(), 86400)) : 0,
+                    'reason' => \Illuminate\Support\Str::limit((string) $row->return_reason, 120),
+                ];
+            })->values()->all(),
+        ];
+    }
+
+    /**
+     * Step 7.3b, "PO and DV summary": the deliveries that need payment, split into no DV yet / on a DV not paid yet / paid (all time),
+     * with their amounts. PROVISIONAL like the DV rules it reads (M1 of PHASE-7-PLAN: one DV per delivery set is how payment is tracked).
+     *
+     * @return array<string, array{count: int, amount: string}>
+     */
+    private function paymentPipeline(): array
+    {
+        $pipeline = $this->repository->paymentPipeline();
+
+        return array_map(fn (array $cell) => ['count' => $cell['count'], 'amount' => Money::format($cell['cents'])], $pipeline);
     }
 
     /**

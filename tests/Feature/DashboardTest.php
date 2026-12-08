@@ -118,14 +118,36 @@ class DashboardTest extends TestCase
         $this->actingAs($this->dash_user(['dv.prepare']))
             ->get('/dashboard')
             ->assertInertia(fn (Assert $page) => $page
-                ->has('widgets.placeholders', 3)
-                ->where('widgets.placeholders.0.key', 'dv_status'));
+                ->where('widgets.placeholders', []));
 
         $this->actingAs($this->dash_user(['replacement.initiate']))
             ->get('/dashboard')
             ->assertInertia(fn (Assert $page) => $page
                 ->has('widgets.placeholders', 1)
                 ->where('widgets.placeholders.0.key', 'open_replacements'));
+    }
+
+    public function test_the_dv_widgets_are_for_the_dv_finance_section_only(): void
+    {
+        $this->actingAs($this->dash_user(['dv.prepare']))
+            ->get('/dashboard')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('widgets.dv_status.active_total', 0)
+                ->where('widgets.dv_status.can_open', true)
+                ->where('widgets.finance_returns', ['total' => 0, 'can_open' => true, 'rows' => []])
+                ->where('widgets.payment_pipeline.no_dv.count', 0));
+
+        $this->actingAs($this->dash_user(['po.view']))
+            ->get('/dashboard')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('widgets.dv_status', null)
+                ->where('widgets.finance_returns', null)
+                ->where('widgets.payment_pipeline', null));
+
+        $this->actingAs($this->dash_user(['dv.review-checklist']))
+            ->get('/dashboard')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('widgets.dv_status.can_open', false));
     }
 
     public function test_the_pending_dvs_widget_is_for_the_dv_finance_section_only(): void

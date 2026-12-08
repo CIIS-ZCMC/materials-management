@@ -8,13 +8,24 @@ export type PoJourney = {
     // Delivered lines and how many still wait for an equipment decision or a PAR / Sub-PAR / ICS (can_open: the person may open those pages).
     property: { total: number; pending: number; can_open: boolean };
     review: { id: number | null } | null;
-    dv: { id: number | null; number: string | null; status: string; transmitted: boolean } | null;
+    // Step 7.3b: the DV the PO is waiting on (the latest one that is not paid yet, else the latest). id and number are null when the person may not
+    // read DVs; handovers = recorded handovers to Finance, received = Finance confirmed receipt.
+    dv: {
+        id: number | null;
+        number: string | null;
+        status: string;
+        transmitted: boolean;
+        printed: boolean;
+        handovers: number;
+        received: boolean;
+        return_reason: string | null;
+    } | null;
 };
 
 type Input = {
     status: { value: string; label: string };
     journey: PoJourney;
-    // true when the person may open payment reviews and DVs; without it no step is a link
+    // true when the person may open payment reviews; without it the review step is not a link (the DV step links when the server sent a DV id)
     canOpenPayment: boolean;
     onOpenDeliveries: () => void;
 };
@@ -28,6 +39,18 @@ export function buildPoSteps({ status, journey, canOpenPayment, onOpenDeliveries
 
     const deliveryLabel =
         progress === 'full' ? 'Fully delivered' : progress === 'partial' ? 'Partially delivered' : progress === 'not_delivered' ? 'Awaiting delivery' : 'Delivery';
+
+    // Step 7.3b: Finance's part of the DV, from the DV facts. A handover or Finance's receipt both prove the package went to Finance.
+    const paid = dv?.status === 'payment_disbursed';
+    const withFinance = !!dv && (dv.handovers > 0 || dv.received || paid);
+    const toHandOver = dv?.status === 'for_finance_processing' && !withFinance;
+    const financeLabel = paid
+        ? 'Finance: paid'
+        : dv?.status === 'received_by_finance'
+          ? 'Finance: payment pending'
+          : dv?.status === 'for_finance_processing' && withFinance
+            ? 'Finance: waiting for receipt'
+            : 'Finance';
 
     const steps: FlowStep[] = [
         { label: 'Submitted', state: s !== 'draft' ? 'done' : 'todo' },
@@ -48,10 +71,10 @@ export function buildPoSteps({ status, journey, canOpenPayment, onOpenDeliveries
         {
             label: dv?.number ? `DV ${dv.number}` : 'DV',
             state: dv && DV_SENT.includes(dv.status) ? 'done' : 'todo',
-            href: canOpenPayment && dv?.id ? `/dv-finance/vouchers/${dv.id}` : undefined,
+            href: dv?.id ? `/dv-finance/vouchers/${dv.id}` : undefined,
         },
-        { label: 'IAR transmittal', state: dv?.transmitted ? 'done' : 'todo' },
-        { label: 'Finance', state: dv?.status === 'payment_disbursed' ? 'done' : 'todo' },
+        { label: toHandOver ? 'IAR transmittal (to hand over)' : 'IAR transmittal', state: withFinance ? 'done' : 'todo' },
+        { label: financeLabel, state: paid ? 'done' : 'todo' },
     ];
 
     // Problems: show the step that is stuck, and do not claim anything later.

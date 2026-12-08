@@ -6,6 +6,8 @@ import PoDeliveriesPanel from '@/components/deliveries/po-deliveries-panel';
 import FlowStrip from '@/components/dv-finance/flow-strip';
 import Heading from '@/components/heading';
 import PageTabs from '@/components/page-tabs';
+import PoPaymentsPanel from '@/components/purchase-orders/po-payments-panel';
+import type { PoPaymentsData } from '@/components/purchase-orders/po-payments-panel';
 import PoPaymentActions from '@/components/payment-reviews/po-payment-actions';
 import type { PoPaymentData } from '@/components/payment-reviews/payment-shared';
 import NextStepBanner from '@/components/purchase-orders/next-step-banner';
@@ -90,6 +92,8 @@ type PurchaseOrder = {
     documents: PoDocumentsData;
     deliveries: PoDeliveriesData;
     payment: PoPaymentData;
+    // Step 7.3b: the Payments tab (DVs, Finance steps, paid / unpaid per delivery). null = the person may not read DVs: no tab.
+    dv_payments: PoPaymentsData | null;
     journey: PoJourney;
     // "Your next step" for the person looking at the page (App\Support\NextStepRule), or null when there is nothing for them to do.
     next_step: NextStep | null;
@@ -103,6 +107,7 @@ const TABS = [
     { key: 'schedule', label: 'Schedule' },
     { key: 'deliveries', label: 'Deliveries' },
     { key: 'documents', label: 'Documents' },
+    { key: 'payments', label: 'Payments' },
     { key: 'history', label: 'History' },
 ] as const;
 
@@ -236,7 +241,9 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
     const requestedTab = new URLSearchParams(url.split('?')[1] ?? '').get('tab');
 
     // React state: which tab is open. Changing it re-draws the page without reloading it.
-    const [tab, setTab] = useState<TabKey>(() => (TABS.some((t) => t.key === requestedTab) ? (requestedTab as TabKey) : 'details'));
+    // The Payments tab exists only when the server sent its data (the person may read DVs).
+    const tabs = TABS.filter((t) => t.key !== 'payments' || po.dv_payments !== null);
+    const [tab, setTab] = useState<TabKey>(() => (tabs.some((t) => t.key === requestedTab) ? (requestedTab as TabKey) : 'details'));
     const tabLabels = Object.fromEntries(TABS.map((t) => [t.key, t.label]));
 
     return (
@@ -305,7 +312,7 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                 {po.review.send_back_reason && <p className="text-sm text-muted-foreground">{po.review.send_back_reason}</p>}
 
                 {/* Tabs: same underline style as the rest of the app; they wrap on a phone instead of scrolling sideways */}
-                <PageTabs wrap label="Purchase order sections" items={TABS.map((t) => ({
+                <PageTabs wrap label="Purchase order sections" items={tabs.map((t) => ({
                         key: t.key,
                         label: t.label,
                         active: tab === t.key,
@@ -403,6 +410,8 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
 
                 {/* Step 4.2: the document list, and the PO Bundle upload for people with po.upload-files. */}
                 {tab === 'documents' && <PoDocumentsPanel poId={po.id} isDraft={po.status.value === 'draft'} documents={po.documents} />}
+
+                {tab === 'payments' && po.dv_payments && <PoPaymentsPanel data={po.dv_payments} />}
 
                 {tab === 'history' && <PoHistoryList entries={po.history} />}
             </div>

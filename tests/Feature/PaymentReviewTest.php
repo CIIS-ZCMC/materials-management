@@ -656,10 +656,10 @@ it('opens the DV & Finance page for the four DV jobs, and the reviews only for t
     $this->actingAs(dvrev_head())->get('/dv-finance')->assertOk()->assertInertia(fn (Assert $page) => $page->where('can_read', true));
     $this->actingAs(dvrev_head())->get("/payment-reviews/{$review->id}")->assertOk()->assertInertia(fn (Assert $page) => $page->component('payment-reviews/show'));
 
-    foreach ([dvrev_user('MMS Staff', 'messenger'), dvrev_user('Finance')] as $user) {
-        $this->actingAs($user)->get('/dv-finance')->assertOk()->assertInertia(fn (Assert $page) => $page->where('can_read', false)->where('rows', []));
-        $this->actingAs($user)->get("/payment-reviews/{$review->id}")->assertForbidden();
-    }
+foreach ([dvrev_user('MMS Staff', 'messenger'), dvrev_user('Finance')] as $user) {
+    $this->actingAs($user)->get('/dv-finance')->assertRedirect();
+    $this->actingAs($user)->get("/payment-reviews/{$review->id}")->assertForbidden();
+}
 
     foreach ([dvrev_user('Admin'), dvrev_user('Procurement'), dvrev_user('MMS Staff', 'inventory-team')] as $user) {
         $this->actingAs($user)->get('/dv-finance')->assertForbidden();

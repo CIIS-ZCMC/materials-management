@@ -13,6 +13,7 @@
 | supplier_top        how many suppliers the ranking shows
 | placeholders        cards for widgets whose step is NOT built yet. When a step builds its widget, DELETE its entry
 |                     here and add the real widget in DashboardService + dashboard-widgets.tsx.
+|                     (7.3b removed dv_status, finance_returns and po_dv_summary: they are real widgets now.)
 |                     "section" is the menu section whose users will see the card (Gate "section.<name>").
 */
 
@@ -27,27 +28,6 @@ return [
     'supplier_top' => 5,
 
     'placeholders' => [
-        [
-            'key' => 'dv_status',
-            'title' => 'DV processing status',
-            'description' => 'How many DVs are in each status: draft, for Finance, received, disbursed, returned.',
-            'step' => '7.3',
-            'section' => 'dv-finance',
-        ],
-        [
-            'key' => 'po_dv_summary',
-            'title' => 'PO and DV summary',
-            'description' => 'One overall view of POs and their DVs, from delivery to payment.',
-            'step' => '7.3',
-            'section' => 'dv-finance',
-        ],
-        [
-            'key' => 'finance_returns',
-            'title' => 'Pending Finance returns',
-            'description' => 'Transactions Finance sent back with remarks and not yet fixed.',
-            'step' => '7.3',
-            'section' => 'dv-finance',
-        ],
         [
             'key' => 'open_replacements',
             'title' => 'Open replacement requests',

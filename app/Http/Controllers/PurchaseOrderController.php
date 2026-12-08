@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\DeliveryItemStatus;
 use App\Enums\DeliveryProgress;
 use App\Enums\DeliveryStatus;
+use App\Enums\DvStatus;
 use App\Enums\PropertyDecisionStatus;
 use App\Enums\PropertyDocumentStatus;
 use App\Enums\PurchaseOrderSource;
@@ -24,6 +25,7 @@ use App\Models\PropertyDecision;
 use App\Models\PropertyDocument;
 use App\Models\PurchaseOrder;
 use App\Services\DeliveryService;
+use App\Services\DisbursementVoucherService;
 use App\Services\PaymentReviewService;
 use App\Services\PoConsolidatedPdfService;
 use App\Services\PoDocumentService;
@@ -46,6 +48,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -60,6 +63,7 @@ class PurchaseOrderController extends Controller
         private readonly PoConsolidatedPdfService $consolidated,
         private readonly DeliveryService $deliveries,
         private readonly PaymentReviewService $payments,
+        private readonly DisbursementVoucherService $vouchers,
     ) {}
 
     public function index(Request $request): Response
@@ -365,8 +369,15 @@ class PurchaseOrderController extends Controller
             // Step 5.2: the Deliveries tab (rows and the Record delivery button).
             'deliveries' => $this->deliveries->panel($po),
             'payment' => $payment,
+            // Step 7.3b: the "Payments" tab (every DV of this PO, Finance data, paid / unpaid per delivery). null = the person may not read DVs.
+            'dv_payments' => $this->vouchers->poPayments($po, request()->user()),
             // The progress bar at the top of the PO page: how far this PO has got. Facts only; the page works out the steps.
-            'journey' => $this->journey($po, (bool) ($payment['can_view'] ?? false)),
+            // The review id follows the payment-review gate; the DV id and number also go to everyone who may read DVs (Messenger, Finance).
+            'journey' => $this->journey(
+                $po,
+                (bool) ($payment['can_view'] ?? false),
+                (bool) ($payment['can_view'] ?? false) || (bool) request()->user()?->can('viewAny', DisbursementVoucher::class),
+            ),
         ];
 
         // "Your next step" for the person looking at the page, worked out from the arrays above (see App\Support\NextStepRule).
@@ -478,6 +489,12 @@ class PurchaseOrderController extends Controller
             'dv_id' => $dv['id'] ?? null,
             'dv_status' => $dv['status'] ?? null,
             'dv_printed' => (bool) ($dv['printed'] ?? false),
+            // Step 7.3b: the Finance steps. The same permissions as the buttons on the DV page; the status and DvRule decide the rest.
+            'can_handover' => $user->can('dv.forward'),
+            'can_receive_dv' => $user->can('finance.receive'),
+            'can_disburse_dv' => $user->can('finance.mark-disbursed'),
+            'dv_handovers' => (int) ($dv['handovers'] ?? 0),
+            'dv_return_reason' => $dv['return_reason'] ?? null,
         ]);
     }
 
@@ -490,9 +507,13 @@ class PurchaseOrderController extends Controller
      * an equipment decision or a PAR / Sub-PAR / ICS; it uses PropertyDocumentRule::state(), like the payment review check, so the screens
      * never disagree. `can_open` says whether the person may open the Property documents pages (the sidebar's own gate).
      *
-     * @return array{progress: string|null, property: array{total: int, pending: int, can_open: bool}, review: array{id: int|null}|null, dv: array{id: int|null, number: string|null, status: string, transmitted: bool}|null}
+     * Step 7.3b: with several DVs the bar and the banner follow the latest DV that is NOT paid yet (the one that still needs work);
+     * when every DV is paid, the latest. `dv` also says whether a handover is recorded, whether Finance received it, and Finance's
+     * remark on a returned DV. The DV id and number need `$canSeeDvIds` (payment-review gate OR reading DVs: Messenger and Finance).
+     *
+     * @return array{progress: string|null, property: array{total: int, pending: int, can_open: bool}, review: array{id: int|null}|null, dv: array{id: int|null, number: string|null, status: string, transmitted: bool, printed: bool, handovers: int, received: bool, return_reason: string|null}|null}
      */
-    private function journey(PurchaseOrder $po, bool $canSeeIds): array
+    private function journey(PurchaseOrder $po, bool $canSeeIds, bool $canSeeDvIds): array
     {
         $progress = $po->status === PurchaseOrderStatus::Verified
             ? (DeliveryTotals::progressFor([$po->id])[$po->id] ?? null)
@@ -504,11 +525,13 @@ class PurchaseOrderController extends Controller
             ->latest('id')
             ->first();
 
-        $dv = DisbursementVoucher::query()
+        $live = DisbursementVoucher::query()
             ->where('purchase_order_id', $po->id)
-            ->where('status', '!=', 'voided')
-            ->latest('id')
-            ->first();
+            ->where('status', '!=', DvStatus::Voided->value)
+            ->orderByDesc('id')
+            ->get();
+        $dv = $live->first(fn (DisbursementVoucher $v) => $v->status !== DvStatus::PaymentDisbursed) ?? $live->first();
+        $withFinance = $dv !== null && in_array($dv->status, [DvStatus::ForFinanceProcessing, DvStatus::ReceivedByFinance, DvStatus::PaymentDisbursed], true);
 
         $liveDeliveryIds = Delivery::query()
             ->where('purchase_order_id', $po->id)
@@ -545,11 +568,18 @@ class PurchaseOrderController extends Controller
             ],
             'review' => $review ? ['id' => $canSeeIds ? $review->id : null] : null,
             'dv' => $dv ? [
-                'id' => $canSeeIds ? $dv->id : null,
-                'number' => $canSeeIds ? $dv->number() : null,
+                'id' => $canSeeDvIds ? $dv->id : null,
+                'number' => $canSeeDvIds ? $dv->number() : null,
                 'status' => $dv->status->value,
                 'transmitted' => $dv->transmittals()->exists(),
                 'printed' => $dv->printed_at !== null,
+                // Only what belongs to the CURRENT trip to Finance: a DV that came back and was sent again keeps its old handover rows
+                // (and a returned or reopened DV keeps received_by_finance_at), so count handovers recorded since the last send, and only
+                // while the DV is with Finance.
+                'handovers' => $withFinance && $dv->sent_to_finance_at !== null ? $dv->handovers()->where('created_at', '>=', $dv->sent_to_finance_at)->count() : 0,
+                'received' => in_array($dv->status, [DvStatus::ReceivedByFinance, DvStatus::PaymentDisbursed], true) && $dv->received_by_finance_at !== null,
+                // Only a DV that is returned NOW shows the remark (a reopened draft keeps the column until it is sent again).
+                'return_reason' => $dv->status === DvStatus::Returned && $dv->return_reason !== null && $canSeeDvIds ? Str::limit($dv->return_reason, 200) : null,
             ] : null,
         ];
     }

@@ -261,3 +261,116 @@ export function PendingDvWidget({ data }: { data: NonNullable<DashboardWidgets['
         </WidgetCard>
     );
 }
+
+// ---- step 7.3b (section dv-finance) --------------------------------------------------------------------------------------------
+
+const DV_STATUS_COLOR: Record<string, string> = {
+    draft: 'bg-slate-400',
+    for_finance_processing: 'bg-sky-500',
+    received_by_finance: 'bg-amber-500',
+    payment_disbursed: 'bg-[#0f8a3e]',
+    returned: 'bg-red-500',
+};
+
+export function DvStatusWidget({ data }: { data: NonNullable<DashboardWidgets['dv_status']> }) {
+    return (
+        <WidgetCard title="DV processing status" description={`${data.active_total} DVs on record (voided ones are not counted)`}>
+            <StackedBar
+                label="DVs by status"
+                segments={data.statuses.map((item) => ({ value: item.count, className: DV_STATUS_COLOR[item.value] ?? FALLBACK_COLOR }))}
+            />
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                {data.statuses.map((item) => {
+                    const body = (
+                        <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/50 px-3 py-2">
+                            <span className="flex items-center gap-2 text-sm">
+                                <span className={cn('size-2.5 shrink-0 rounded-full', DV_STATUS_COLOR[item.value] ?? FALLBACK_COLOR)} />
+                                {item.label}
+                            </span>
+                            <span className="text-lg font-semibold tabular-nums">{item.count}</span>
+                        </div>
+                    );
+
+                    return data.can_open ? (
+                        <Link key={item.value} href={`/dv-finance/vouchers?status=${item.value}`} className="block rounded-lg transition-colors hover:bg-muted">
+                            {body}
+                        </Link>
+                    ) : (
+                        <div key={item.value}>{body}</div>
+                    );
+                })}
+            </div>
+        </WidgetCard>
+    );
+}
+
+export function FinanceReturnsWidget({ data }: { data: NonNullable<DashboardWidgets['finance_returns']> }) {
+    return (
+        <WidgetCard title="Pending Finance returns" description="DVs Finance sent back with remarks that the DV Processor has not reopened yet · oldest first">
+            {data.rows.length === 0 ? (
+                <EmptyNote positive>Finance has nothing waiting to be fixed.</EmptyNote>
+            ) : (
+                <ul className="-my-1 divide-y">
+                    {data.rows.map((row) => {
+                        const body = (
+                            <div className="flex items-start justify-between gap-3 px-1 py-2.5">
+                                <div className="min-w-0">
+                                    <div className="truncate text-sm font-medium">
+                                        DV {row.number}
+                                        {row.po_number ? ` · PO ${row.po_number}` : ''}
+                                    </div>
+                                    <div className="truncate text-xs text-muted-foreground">
+                                        {orDash(row.payee)} · returned {orDash(row.returned_on)}
+                                    </div>
+                                    {row.reason && <p className="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground">“{row.reason}”</p>}
+                                </div>
+                                <Badge variant={row.days_waiting > 0 ? 'destructive' : 'secondary'} className="shrink-0">
+                                    {row.days_waiting === 0 ? 'today' : `${row.days_waiting}d waiting`}
+                                </Badge>
+                            </div>
+                        );
+
+                        return (
+                            <li key={row.id}>
+                                {data.can_open ? (
+                                    <Link href={`/dv-finance/vouchers/${row.id}`} className="block rounded-md transition-colors hover:bg-muted/50">
+                                        {body}
+                                    </Link>
+                                ) : (
+                                    body
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+            {data.total > data.rows.length && (
+                <p className="mt-3 text-xs text-muted-foreground">
+                    Showing the {data.rows.length} oldest of {data.total} returned DVs.
+                </p>
+            )}
+        </WidgetCard>
+    );
+}
+
+export function PaymentPipelineWidget({ data }: { data: NonNullable<DashboardWidgets['payment_pipeline']> }) {
+    const cells = [
+        { key: 'no_dv', label: 'Delivered, no DV yet', cell: data.no_dv, tone: 'bg-amber-500/10' },
+        { key: 'on_dv', label: 'On a DV, not paid yet', cell: data.on_dv, tone: 'bg-sky-500/10' },
+        { key: 'paid', label: 'Paid (all time)', cell: data.paid, tone: 'bg-[#0f8a3e]/10' },
+    ];
+
+    return (
+        <WidgetCard title="PO and DV summary" description="Deliveries that need payment, from delivery to payment (counted per delivery, one IAR each)">
+            <div className="grid grid-cols-3 gap-3">
+                {cells.map(({ key, label, cell, tone }) => (
+                    <div key={key} className={cn('rounded-lg p-3', tone)}>
+                        <div className="text-2xl font-semibold tabular-nums">{cell.count}</div>
+                        <p className="text-xs text-muted-foreground">{label}</p>
+                        <p className="mt-1 text-xs font-medium tabular-nums">{cell.amount}</p>
+                    </div>
+                ))}
+            </div>
+        </WidgetCard>
+    );
+}

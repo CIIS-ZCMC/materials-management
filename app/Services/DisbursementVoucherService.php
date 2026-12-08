@@ -21,6 +21,7 @@ use App\Models\PurchaseOrder;
 use App\Models\User;
 use App\Support\Audit;
 use App\Support\DisplayTime;
+use App\Support\DeliveryPaymentState;
 use App\Support\DvAmountRule;
 use App\Support\DvNumberFormat;
 use App\Support\DvPrintRule;
@@ -210,8 +211,8 @@ class DisbursementVoucherService
         foreach ($perm7 as $key => $permission) {
             $can7[$key] = $user->can($permission) && $reasons7[$key] === null;
         }
+        $dv->loadMissing('handovers.recorder:id,name');
         $names = User::query()->whereIn('id', array_filter([$dv->received_by, $dv->disbursed_by, $dv->returned_by]))->pluck('name', 'id');
-        $handovers = $dv->handovers()->with('recorder:id,name')->get();
 
         return [
             'id' => $dv->id,
@@ -261,30 +262,7 @@ class DisbursementVoucherService
             'coa_email_pending' => $dv->coa_email_pending_at !== null,
             'can' => ['edit' => $can && $editReason === null, 'void' => $can && $voidReason === null, 'print' => $can && $printReason === null, 'send' => $can && $sendReason === null] + $can7,
             'reasons' => ['edit' => $editReason, 'void' => $voidReason, 'print' => $printReason, 'send' => $sendReason] + $reasons7,
-            'finance' => [
-                'handovers' => $handovers->map(fn (DvHandover $h) => [
-                    'id' => $h->id,
-                    'handed_at' => DisplayTime::format($h->handed_at),
-                    'received_by_name' => $h->received_by_name,
-                    'remarks' => $h->remarks,
-                    'recorded_by' => $h->recorder?->name,
-                    'proof' => $h->proof_path ? ['kind' => $h->proof_kind, 'name' => $h->proof_name, 'url' => "/dv-finance/handovers/{$h->id}/proof"] : null,
-                ])->values()->all(),
-                'received' => $dv->received_by_finance_at ? ['at' => DisplayTime::format($dv->received_by_finance_at), 'by' => $names[$dv->received_by] ?? null] : null,
-                'payment' => $dv->disbursed_at ? [
-                    'at' => DisplayTime::format($dv->disbursed_at),
-                    'by' => $names[$dv->disbursed_by] ?? null,
-                    'check_ada_no' => $dv->check_ada_no,
-                    'payment_date' => $dv->payment_date?->toDateString(),
-                    'bank_name_account' => $dv->bank_name_account,
-                    'or_no' => $dv->or_no,
-                    'or_date' => $dv->or_date?->toDateString(),
-                    'jev_no' => $dv->jev_no,
-                ] : null,
-                'returned' => $dv->returned_at ? ['at' => DisplayTime::format($dv->returned_at), 'by' => $names[$dv->returned_by] ?? null, 'reason' => $dv->return_reason] : null,
-                'required' => array_values((array) config('mms.dv.finance.required', [])),
-                'photo_enabled' => (bool) config('mms.dv.handover.photo_enabled'),
-            ],
+            'finance' => $this->financeBlock($dv, $names),
             'options' => $this->options(),
         ];
     }
@@ -303,6 +281,89 @@ class DisbursementVoucherService
         return DisbursementVoucher::query()->with('dvNumber')->where('purchase_order_id', $po->id)->orderByDesc('id')->get()
             ->map(fn (DisbursementVoucher $dv) => ['id' => $dv->id, 'number' => $dv->number(), 'status' => ['value' => $dv->status->value, 'label' => $dv->status->label()], 'printed' => $dv->printed_at !== null])
             ->all();
+    }
+
+    /**
+     * The Finance part of a DV (step 7.3a): handovers, receipt, payment, return. ONE builder for the DV page and the PO "Payments" tab
+     * (7.3b), so they cannot disagree. Needs `handovers.recorder` loaded; the names come from the caller (one query for many DVs).
+     *
+     * @param  \Illuminate\Support\Collection<int, string>  $names  user id => name for received_by, disbursed_by and returned_by
+     * @return array<string, mixed>
+     */
+    private function financeBlock(DisbursementVoucher $dv, \Illuminate\Support\Collection $names): array
+    {
+        return [
+            'handovers' => $dv->handovers->map(fn (DvHandover $h) => [
+                'id' => $h->id,
+                'handed_at' => DisplayTime::format($h->handed_at),
+                'received_by_name' => $h->received_by_name,
+                'remarks' => $h->remarks,
+                'recorded_by' => $h->recorder?->name,
+                'proof' => $h->proof_path ? ['kind' => $h->proof_kind, 'name' => $h->proof_name, 'url' => "/dv-finance/handovers/{$h->id}/proof"] : null,
+            ])->values()->all(),
+            'received' => $dv->received_by_finance_at ? ['at' => DisplayTime::format($dv->received_by_finance_at), 'by' => $names[$dv->received_by] ?? null] : null,
+            'payment' => $dv->disbursed_at ? [
+                'at' => DisplayTime::format($dv->disbursed_at),
+                'by' => $names[$dv->disbursed_by] ?? null,
+                'check_ada_no' => $dv->check_ada_no,
+                'payment_date' => $dv->payment_date?->toDateString(),
+                'bank_name_account' => $dv->bank_name_account,
+                'or_no' => $dv->or_no,
+                'or_date' => $dv->or_date?->toDateString(),
+                'jev_no' => $dv->jev_no,
+            ] : null,
+            'returned' => $dv->returned_at ? ['at' => DisplayTime::format($dv->returned_at), 'by' => $names[$dv->returned_by] ?? null, 'reason' => $dv->return_reason] : null,
+            'required' => array_values((array) config('mms.dv.finance.required', [])),
+            'photo_enabled' => (bool) config('mms.dv.handover.photo_enabled'),
+        ];
+    }
+
+    /**
+     * Step 7.3b: the PO page "Payments" tab. Every DV of the PO (voided ones last), and a paid / unpaid mark per delivery. All DERIVED
+     * on each request, nothing stored. Returns null when the person may not read DVs (the tab is then not drawn); the server decides,
+     * React only draws. A constant number of queries however many DVs the PO has.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function poPayments(PurchaseOrder $po, User $user): ?array
+    {
+        if (! $user->can('viewAny', DisbursementVoucher::class)) {
+            return null;
+        }
+
+        $vouchers = DisbursementVoucher::query()
+            ->with(['dvNumber', 'deliveries', 'deductions', 'handovers.recorder:id,name', 'voider:id,name'])
+            ->where('purchase_order_id', $po->id)
+            ->get()
+            // newest first, but a voided DV (history) after the live ones
+            ->sortBy([[fn (DisbursementVoucher $dv) => $dv->status === DvStatus::Voided ? 1 : 0, 'asc'], ['id', 'desc']])
+            ->values();
+
+        $names = User::query()
+            ->whereIn('id', $vouchers->flatMap(fn (DisbursementVoucher $dv) => [$dv->received_by, $dv->disbursed_by, $dv->returned_by])->filter()->unique()->values()->all())
+            ->pluck('name', 'id');
+
+        return [
+            'vouchers' => $vouchers->map(function (DisbursementVoucher $dv) use ($names): array {
+                $due = DvAmountRule::dueCents($dv->gross_cents, DvAmountRule::deductionsCents($dv->deductions));
+
+                return [
+                    'id' => $dv->id,
+                    'number' => $dv->number(),
+                    'status' => ['value' => $dv->status->value, 'label' => $dv->status->label()],
+                    'dv_date' => $dv->dv_date->toDateString(),
+                    'gross' => Money::format($dv->gross_cents),
+                    'amount_due' => Money::format($due),
+                    'iar_numbers' => $dv->deliveries->pluck('iar_number')->filter()->values()->all(),
+                    'sent_to_finance_at' => $dv->sent_to_finance_at ? DisplayTime::format($dv->sent_to_finance_at) : null,
+                    'void' => $dv->status === DvStatus::Voided ? [
+                        'reason' => $dv->void_reason, 'by' => $dv->voider?->name, 'at' => $dv->voided_at ? DisplayTime::format($dv->voided_at) : null,
+                    ] : null,
+                    'finance' => $this->financeBlock($dv, $names),
+                ];
+            })->all(),
+            'deliveries' => DeliveryPaymentState::forPo($po->id),
+        ];
     }
 
     /**
