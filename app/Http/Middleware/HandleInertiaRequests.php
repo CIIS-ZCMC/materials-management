@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\User;
+use App\Services\NavBadgeService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -55,6 +56,9 @@ class HandleInertiaRequests extends Middleware
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
             ],
+            // Step 9.1d: small "new" counts for the sidebar, section => number (only sections with something new). A closure, so
+            // Inertia reads it only when it builds a page; NavBadgeService caches it per user for 60 seconds.
+            'nav_badges' => fn () => $user ? app(NavBadgeService::class)->for($user) : [],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

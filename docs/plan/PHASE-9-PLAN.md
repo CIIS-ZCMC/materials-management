@@ -27,6 +27,7 @@ Written without PHP in the writing session: run the tests first (see STEP-9.1-NO
 | Open replacement requests | PLACEHOLDER | section `replacements` | replacement records | **8.2** |
 | Termination requests | PLACEHOLDER | section `cancellations` | POs `for_termination_approval` / `for_termination` | **8.1** |
 | Waiting for you (card) | PLANNED, pass 3 of 9.1c | every user, shown only when something is waiting | batch version of `NextStepRule`, counted per step | **9.1c pass 3** |
+| What's new (card + "+N new" pills + sidebar badges) | BUILT (9.1d, 2026-12-09) | `po.view` (POs, deliveries), section `dv-finance` (returned DVs), section `property-documents` (lines to decide); null for everyone else | `purchase_orders`, `deliveries`, `delivery_items`, `property_decisions`, `disbursement_vouchers`; window `dashboard.recent_hours` (48) | 9.1d |
 
 ## Wiring a placeholder later (add this line to the prompt of 7.2, 7.3, 8.1, 8.2)
 > Also fill the dashboard widget "<title>": delete its entry from `config/dashboard.php` "placeholders", add a
@@ -71,6 +72,16 @@ question 1).
 **7.3a (2026-12-07) added no step to `NextStepRule`.** 7.3b (BUILT 2026-12-08) adds four: Messenger records the handover (DV For Finance processing, no handover yet), Finance confirms receipt, Cashier marks the payment disbursed, DV Processor reopens a returned DV. Facts come from the controller that already builds the PO page. Note for pass 2 (DV & Finance pages): since the 7.3a menu fix, Messenger and Finance land on the DV list, not on the queue page, so a banner there belongs on the DV list and the DV page.
 
 **PROVISIONAL.** The wording of each step per role is a first proposal. Review it with MMS users.
+
+## 9.1d What's new (built 2026-12-09)
+
+**What it is.** The dashboard card "What's new", "+N new" pills on the stat cards and small number badges on the sidebar items, all from ONE definition of "new": created in the last `dashboard.recent_hours` hours (48). Nothing is stored; no migration, no permission, no route. The server is the gate (as in 9.1): a kind the person may not see is never read. See CONTEXT.md decision 66.
+
+**How it fits with 9.1c.** "Waiting for you" (pass 3, NOT built) answers "what needs MY action"; "What's new" answers "what just appeared". They do not repeat each other. When pass 3 is built, mark a feed entry that is also a step for this person with the green "needs your action" dot; until then the feed has no dot.
+
+**PROVISIONAL.** 48 hours, 10 entries and which events count are defaults to review with MMS users. Open: should a badge clear after the section is opened ("since my last visit" needs one stored timestamp per user and section, so a migration).
+
+**Rule for later steps (7.x, 8.x):** a new kind of entry adds one count method and one row method to `DashboardRepository`, one case in `DashboardService::whatsNew()` behind the gate of its section, a key in `NavBadgeService` if its section has a sidebar item, and a test in `DashboardWhatsNewTest`.
 
 ## Not built
 Charts library (none needed), date-range filter, export (Phase 9.2), per-user layout, auto-refresh.

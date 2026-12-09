@@ -33,6 +33,18 @@ export type FinanceReturnRow = {
 
 export type PipelineCell = { count: number; amount: string };
 
+// Step 9.1d. One entry of the "What's new" card; `href` is null when the person may not open the record.
+export type WhatsNewKind = 'po_added' | 'delivery_recorded' | 'dv_returned' | 'property_line';
+
+export type WhatsNewItem = {
+    key: string;
+    kind: WhatsNewKind;
+    title: string;
+    detail: string | null;
+    ago: string;
+    href: string | null;
+};
+
 export type PlaceholderCard = {
     key: string;
     title: string;
@@ -89,6 +101,18 @@ export type DashboardWidgets = {
         no_dv: PipelineCell;
         on_dv: PipelineCell;
         paid: PipelineCell;
+    } | null;
+    // Step 9.1d (null when the person sees none of its kinds). `counts` also feed the "+N new" pills on the stat cards.
+    whats_new: {
+        hours: number;
+        items: WhatsNewItem[];
+        counts: {
+            pos: number;
+            deliveries: number;
+            property: number;
+            dvs: number;
+            deliveries_can_open: boolean;
+        };
     } | null;
     placeholders: PlaceholderCard[];
 };

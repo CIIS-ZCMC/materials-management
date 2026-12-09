@@ -1,3 +1,4 @@
+import { Link } from '@inertiajs/react';
 import { CheckCircle2, Clock } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -13,11 +14,14 @@ type StatCardProps = {
     icon: LucideIcon;
     // "alert" turns the icon and the number red; used only when the number means trouble.
     alert?: boolean;
+    // Step 9.1d: with an href the whole card is a link; newCount > 0 adds a "+N new" pill (see config dashboard.recent_hours).
+    href?: string;
+    newCount?: number;
 };
 
-export function StatCard({ title, value, hint, icon: Icon, alert = false }: StatCardProps) {
-    return (
-        <div className="flex items-center gap-3 rounded-xl border bg-card p-4 shadow-sm">
+export function StatCard({ title, value, hint, icon: Icon, alert = false, href, newCount = 0 }: StatCardProps) {
+    const card = (
+        <div className={cn('flex items-center gap-3 rounded-xl border bg-card p-4 shadow-sm', href && 'transition-shadow hover:shadow-md')}>
             <div
                 className={cn(
                     'flex size-11 shrink-0 items-center justify-center rounded-lg',
@@ -28,12 +32,30 @@ export function StatCard({ title, value, hint, icon: Icon, alert = false }: Stat
             >
                 <Icon className="size-5" />
             </div>
-            <div className="min-w-0">
-                <p className="truncate text-xs text-muted-foreground">{title}</p>
+            <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                    <p className="truncate text-xs text-muted-foreground">{title}</p>
+                    {newCount > 0 && (
+                        <span
+                            className="ml-auto shrink-0 rounded-full bg-[#0f8a3e] px-2 py-0.5 text-[11px] leading-none font-semibold text-white tabular-nums dark:bg-[#f5e400] dark:text-black"
+                            aria-label={`${newCount} new`}
+                        >
+                            +{newCount} new
+                        </span>
+                    )}
+                </div>
                 <p className={cn('text-2xl leading-tight font-semibold tabular-nums', alert && 'text-destructive')}>{value}</p>
                 {hint && <p className="truncate text-xs text-muted-foreground">{hint}</p>}
             </div>
         </div>
+    );
+
+    return href ? (
+        <Link href={href} className="block rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+            {card}
+        </Link>
+    ) : (
+        card
     );
 }
 

@@ -11,6 +11,8 @@
 | transaction_days    days shown in the "Deliveries per day" chart (today included)
 | supplier_min_pos    a supplier needs at least this many verified POs before it can be ranked as low-performing
 | supplier_top        how many suppliers the ranking shows
+| recent_hours        step 9.1d: an entry counts as "new" for this many hours after it appears (no stored "last seen")
+| feed_rows           step 9.1d: how many entries the "What's new" card lists
 | placeholders        cards for widgets whose step is NOT built yet. When a step builds its widget, DELETE its entry
 |                     here and add the real widget in DashboardService + dashboard-widgets.tsx.
 |                     (7.3b removed dv_status, finance_returns and po_dv_summary: they are real widgets now.)
@@ -26,6 +28,10 @@ return [
     'supplier_min_pos' => 3,
 
     'supplier_top' => 5,
+
+    'recent_hours' => 48,
+
+    'feed_rows' => 10,
 
     'placeholders' => [
         [

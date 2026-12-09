@@ -12,6 +12,7 @@ use App\Repositories\DashboardRepository;
 use App\Support\DeliveryTotals;
 use App\Support\Money;
 use App\Support\PropertyDocumentRule;
+use App\Support\RecentWindow;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -30,6 +31,8 @@ use Illuminate\Support\Collection;
  *   pending_dvs   section.dv-finance (step 7.2b)
  *   dv_status, finance_returns, payment_pipeline   section.dv-finance (step 7.3b). The links to the DV list are drawn only when
  *                 the person may read DVs (can_open), like the overdue list.
+ *   whats_new     (step 9.1d) po.view for new POs and deliveries, section.dv-finance for returned DVs, section.property-documents
+ *                 for new lines to decide; null when the person has none of them. A kind the person may not see is never read.
  *   placeholders  the section of each placeholder in config/dashboard.php
  *
  * PROVISIONAL definitions (listed as open questions in docs/PHASE-9-PLAN.md):
@@ -82,6 +85,7 @@ class DashboardService
             'dv_status' => $showDvs ? $this->dvStatus($user) : null,
             'finance_returns' => $showDvs ? $this->financeReturns($user, $today) : null,
             'payment_pipeline' => $showDvs ? $this->paymentPipeline() : null,
+            'whats_new' => $this->whatsNew($user),
             'placeholders' => $this->placeholders($user),
         ];
     }
@@ -319,6 +323,101 @@ class DashboardService
             'pending_decision' => $this->repository->propertyPendingDecisionCount(),
             'pending_documents' => $this->repository->propertyPendingDocumentCount(),
             'provisional' => PropertyDocumentRule::isProvisional(),
+        ];
+    }
+
+    /**
+     * Step 9.1d, "What's new": what appeared in the last `dashboard.recent_hours` hours, newest first, each with a link to the
+     * record, plus the counts behind the "+N new" pills. Nothing is stored (no "last seen"). One count query and one row query per
+     * kind the person may see; the rows are merged here, so the number of queries does not grow with the number of rows.
+     *
+     * @return array{hours: int, items: list<array<string, mixed>>, counts: array<string, int|bool>}|null
+     */
+    private function whatsNew(User $user): ?array
+    {
+        $showPo = $user->can('po.view');
+        $showProperty = $user->can('section.property-documents');
+        $showDv = $user->can('section.dv-finance');
+
+        if (! $showPo && ! $showProperty && ! $showDv) {
+            return null;
+        }
+
+        $since = RecentWindow::since();
+        $limit = max(1, (int) config('dashboard.feed_rows', 10));
+        $entries = collect();
+        $counts = ['pos' => 0, 'deliveries' => 0, 'property' => 0, 'dvs' => 0];
+
+        if ($showPo) {
+            $counts['pos'] = $this->repository->recentPoCount($since);
+            $counts['deliveries'] = $this->repository->recentDeliveryCount($since);
+
+            if ($counts['pos'] > 0) {
+                foreach ($this->repository->recentPos($since, $limit) as $row) {
+                    $entries->push($this->entry('po-'.$row->id, 'po_added', 'PO '.$row->po_number.' added', PurchaseOrderStatus::from($row->status)->label(), $row->created_at, '/purchase-orders/'.$row->id));
+                }
+            }
+
+            if ($counts['deliveries'] > 0) {
+                foreach ($this->repository->recentDeliveries($since, $limit) as $row) {
+                    // The PO page is open to everyone with po.view; the Deliveries section is not.
+                    $entries->push($this->entry('delivery-'.$row->id, 'delivery_recorded', 'Delivery recorded for PO '.$row->po_number, 'IAR '.$row->iar_number, $row->created_at, '/purchase-orders/'.$row->purchase_order_id.'?tab=deliveries'));
+                }
+            }
+        }
+
+        if ($showProperty) {
+            $counts['property'] = $this->repository->recentPropertyLineCount($since);
+
+            if ($counts['property'] > 0) {
+                foreach ($this->repository->recentPropertyLineRows($since, $limit) as $row) {
+                    $entries->push($this->entry('line-'.$row->id, 'property_line', 'A delivered line needs an equipment decision', 'PO '.$row->po_number.' · IAR '.$row->iar_number, $row->created_at, '/property-documents/items/'.$row->id));
+                }
+            }
+        }
+
+        if ($showDv) {
+            $counts['dvs'] = $this->repository->recentReturnedDvCount($since);
+
+            if ($counts['dvs'] > 0) {
+                $canOpen = $user->can('viewAny', DisbursementVoucher::class);
+
+                foreach ($this->repository->recentReturnedDvs($since, $limit) as $row) {
+                    $entries->push($this->entry('dv-'.$row->id, 'dv_returned', 'DV '.$row->number.' returned by Finance', $row->po_no ? 'PO '.$row->po_no : null, $row->returned_at, $canOpen ? '/dv-finance/vouchers/'.$row->id : null));
+                }
+            }
+        }
+
+        $items = $entries
+            ->sortBy([['ts', 'desc'], ['key', 'asc']])
+            ->take($limit)
+            ->map(fn (array $entry) => collect($entry)->except('ts')->all())
+            ->values()
+            ->all();
+
+        return [
+            'hours' => RecentWindow::hours(),
+            'items' => $items,
+            // The Deliveries page needs the Deliveries section; the pill on "Deliveries today" links there only when allowed.
+            'counts' => [...$counts, 'deliveries_can_open' => $user->can('section.deliveries')],
+        ];
+    }
+
+    /**
+     * @return array{key: string, kind: string, title: string, detail: string|null, ago: string, href: string|null, ts: int}
+     */
+    private function entry(string $key, string $kind, string $title, ?string $detail, mixed $at, ?string $href): array
+    {
+        $time = Carbon::parse($at);
+
+        return [
+            'key' => $key,
+            'kind' => $kind,
+            'title' => $title,
+            'detail' => $detail,
+            'ago' => $time->diffForHumans(),
+            'href' => $href,
+            'ts' => $time->getTimestamp(),
         ];
     }
 

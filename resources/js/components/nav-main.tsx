@@ -9,11 +9,12 @@ import {
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import type { NavItem } from '@/types';
 
+// `badge` (step 9.1d) = how many new entries the section has; 0 or missing shows nothing.
 export function NavMain({
     items,
     label = 'Platform',
 }: {
-    items: NavItem[];
+    items: (NavItem & { badge?: number })[];
     label?: string;
 }) {
     const { isCurrentUrl } = useCurrentUrl();
@@ -36,6 +37,21 @@ export function NavMain({
                             <Link href={item.href}>
                                 {item.icon && <item.icon />}
                                 <span>{item.title}</span>
+                                {item.badge ? (
+                                    <>
+                                        <span
+                                            className="ml-auto rounded-full bg-sidebar-primary px-1.5 text-[11px] leading-5 font-semibold text-sidebar-primary-foreground tabular-nums group-data-[collapsible=icon]:hidden"
+                                            aria-label={`${item.badge} new`}
+                                        >
+                                            {item.badge > 99 ? '99+' : item.badge}
+                                        </span>
+                                        {/* The sidebar collapsed to icons: a dot on the icon instead of the number. */}
+                                        <span
+                                            aria-hidden
+                                            className="absolute top-1 right-1 hidden size-2 rounded-full bg-sidebar-primary group-data-[collapsible=icon]:block"
+                                        />
+                                    </>
+                                ) : null}
                             </Link>
                         </SidebarMenuButton>
                     </SidebarMenuItem>

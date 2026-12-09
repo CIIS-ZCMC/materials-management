@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import {
     Ban,
     Boxes,
@@ -54,7 +54,7 @@ import type { NavItem } from '@/types';
 
 // A menu item plus the section that unlocks it (see "sections" in
 // config/mms_access.php). No section means everyone may see it.
-type MmsNavItem = NavItem & { section?: string };
+type MmsNavItem = NavItem & { section?: string; badge?: number };
 
 const mainNavItems: MmsNavItem[] = [
     { title: 'Dashboard', href: dashboard(), icon: LayoutGrid },
@@ -98,10 +98,14 @@ const footerNavItems: NavItem[] = [
 
 export function AppSidebar() {
     const { canAccess } = useAccess();
+    // Step 9.1d: section => number of new entries (shared by HandleInertiaRequests, only sections the user may open).
+    const badges = usePage<{ nav_badges?: Record<string, number> }>().props.nav_badges ?? {};
 
-    // Keep only the items this user may open.
+    // Keep only the items this user may open, with their "new" count when they have one.
     const visible = (items: MmsNavItem[]) =>
-        items.filter((item) => !item.section || canAccess(item.section));
+        items
+            .filter((item) => !item.section || canAccess(item.section))
+            .map((item) => (item.section && badges[item.section] ? { ...item, badge: badges[item.section] } : item));
 
     const main = visible(mainNavItems);
     const catalog = visible(catalogNavItems);

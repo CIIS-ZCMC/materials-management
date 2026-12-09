@@ -11,6 +11,7 @@ import {
     SupplierWidget,
     TransactionsWidget,
 } from '@/components/dashboard/dashboard-widgets';
+import { WhatsNewWidget } from '@/components/dashboard/whats-new-widget';
 import type { DashboardWidgets } from '@/components/dashboard/dashboard-types';
 import { EmptyNote, Masonry, PlaceholderWidget, StatCard } from '@/components/dashboard/widget-card';
 import { dashboard } from '@/routes';
@@ -18,10 +19,10 @@ import { dashboard } from '@/routes';
 // Step 9.1. The server sends only the widgets this user may see (the rest are null), so there is no access
 // check here. Widgets for steps that are not built yet arrive in `placeholders` (config/dashboard.php).
 export default function Dashboard({ widgets }: { widgets: DashboardWidgets }) {
-    const { po_status, overdue, transactions, suppliers, property, pending_dvs, dv_status, finance_returns, payment_pipeline, placeholders } = widgets;
+    const { po_status, overdue, transactions, suppliers, property, pending_dvs, dv_status, finance_returns, payment_pipeline, whats_new, placeholders } = widgets;
 
     const hasStats = po_status || overdue || transactions || property;
-    const hasWidgets = overdue || po_status || transactions || suppliers || property || pending_dvs || dv_status || finance_returns || payment_pipeline;
+    const hasWidgets = overdue || po_status || transactions || suppliers || property || pending_dvs || dv_status || finance_returns || payment_pipeline || whats_new;
 
     return (
         <>
@@ -39,7 +40,14 @@ export default function Dashboard({ widgets }: { widgets: DashboardWidgets }) {
                 {hasStats && (
                     <div className="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-3">
                         {po_status && (
-                            <StatCard title="Open POs" value={po_status.open_total} icon={ClipboardList} hint={`${po_status.closed_total} closed`} />
+                            <StatCard
+                                title="Open POs"
+                                value={po_status.open_total}
+                                icon={ClipboardList}
+                                hint={`${po_status.closed_total} closed`}
+                                href="/purchase-orders"
+                                newCount={whats_new?.counts.pos}
+                            />
                         )}
                         {overdue && (
                             <StatCard
@@ -51,7 +59,14 @@ export default function Dashboard({ widgets }: { widgets: DashboardWidgets }) {
                             />
                         )}
                         {transactions && (
-                            <StatCard title="Deliveries today" value={transactions.today} icon={Truck} hint={`${transactions.total} in total`} />
+                            <StatCard
+                                title="Deliveries today"
+                                value={transactions.today}
+                                icon={Truck}
+                                hint={`${transactions.total} in total`}
+                                href={whats_new?.counts.deliveries_can_open ? '/deliveries' : undefined}
+                                newCount={whats_new?.counts.deliveries}
+                            />
                         )}
                         {property && (
                             <StatCard
@@ -59,6 +74,8 @@ export default function Dashboard({ widgets }: { widgets: DashboardWidgets }) {
                                 value={property.pending_decision + property.pending_documents}
                                 icon={Package}
                                 hint={`${property.pending_decision} to decide · ${property.pending_documents} need documents`}
+                                href="/property-documents?tab=pending"
+                                newCount={whats_new?.counts.property}
                             />
                         )}
                     </div>
@@ -66,6 +83,7 @@ export default function Dashboard({ widgets }: { widgets: DashboardWidgets }) {
 
                 {hasWidgets && (
                     <Masonry>
+                        {whats_new && <WhatsNewWidget data={whats_new} />}
                         {overdue && <OverdueWidget data={overdue} />}
                         {po_status && <PoStatusWidget data={po_status} />}
                         {transactions && <TransactionsWidget data={transactions} />}

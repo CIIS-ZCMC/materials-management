@@ -9,6 +9,7 @@ use App\Enums\PropertyBand;
 use App\Enums\PropertyDecisionStatus;
 use App\Enums\PropertyDocumentStatus;
 use App\Enums\PurchaseOrderStatus;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -223,6 +224,122 @@ class DashboardRepository
         $pick = fn (string $state): array => ['count' => (int) ($rows[$state]->total ?? 0), 'cents' => (int) ($rows[$state]->cents ?? 0)];
 
         return ['no_dv' => $pick('no_dv'), 'on_dv' => $pick('on_dv'), 'paid' => $pick('paid')];
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Step 9.1d, "What's new". "New" = appeared after $since (RecentWindow::since(), already in the app timezone, so it
+    // compares with the stored timestamps). One count query and one row query per kind: never a query per row.
+    // ---------------------------------------------------------------------------------------------------------------
+
+    public function recentPoCount(Carbon $since): int
+    {
+        return DB::table('purchase_orders')->where('created_at', '>=', $since)->count();
+    }
+
+    /** @return Collection<int, \stdClass> id, po_number, status, created_at */
+    public function recentPos(Carbon $since, int $limit): Collection
+    {
+        return DB::table('purchase_orders')
+            ->where('created_at', '>=', $since)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get(['id', 'po_number', 'status', 'created_at']);
+    }
+
+    /** Deliveries that count (not voided) recorded after $since. */
+    public function recentDeliveryCount(Carbon $since): int
+    {
+        return DB::table('deliveries')
+            ->where('status', '!=', DeliveryStatus::Voided->value)
+            ->where('created_at', '>=', $since)
+            ->count();
+    }
+
+    /** @return Collection<int, \stdClass> id, iar_number, purchase_order_id, po_number, created_at */
+    public function recentDeliveries(Carbon $since, int $limit): Collection
+    {
+        return DB::table('deliveries')
+            ->join('purchase_orders', 'purchase_orders.id', '=', 'deliveries.purchase_order_id')
+            ->where('deliveries.status', '!=', DeliveryStatus::Voided->value)
+            ->where('deliveries.created_at', '>=', $since)
+            ->orderByDesc('deliveries.created_at')
+            ->orderByDesc('deliveries.id')
+            ->limit($limit)
+            ->get([
+                'deliveries.id',
+                'deliveries.iar_number',
+                'deliveries.purchase_order_id',
+                'purchase_orders.po_number',
+                'deliveries.created_at',
+            ]);
+    }
+
+    /** DVs that Finance returned after $since and that are still "returned" now. */
+    public function recentReturnedDvCount(Carbon $since): int
+    {
+        return DB::table('disbursement_vouchers')
+            ->where('status', DvStatus::Returned->value)
+            ->where('returned_at', '>=', $since)
+            ->count();
+    }
+
+    /** @return Collection<int, \stdClass> id, number, po_no, returned_at */
+    public function recentReturnedDvs(Carbon $since, int $limit): Collection
+    {
+        return DB::table('disbursement_vouchers')
+            ->join('dv_numbers', 'dv_numbers.id', '=', 'disbursement_vouchers.dv_number_id')
+            ->where('disbursement_vouchers.status', DvStatus::Returned->value)
+            ->where('disbursement_vouchers.returned_at', '>=', $since)
+            ->orderByDesc('disbursement_vouchers.returned_at')
+            ->orderByDesc('disbursement_vouchers.id')
+            ->limit($limit)
+            ->get([
+                'disbursement_vouchers.id',
+                'dv_numbers.number',
+                'disbursement_vouchers.po_no',
+                'disbursement_vouchers.returned_at',
+            ]);
+    }
+
+    /**
+     * Delivered lines that were entered after $since and still wait for the equipment decision (the same "pending_decision"
+     * state as propertyPendingDecisionCount(): an active row, a delivery that is not voided, no ACTIVE decision).
+     */
+    private function recentPropertyLines(Carbon $since)
+    {
+        return DB::table('delivery_items')
+            ->join('deliveries', 'deliveries.id', '=', 'delivery_items.delivery_id')
+            ->where('delivery_items.status', DeliveryItemStatus::Active->value)
+            ->where('deliveries.status', '!=', DeliveryStatus::Voided->value)
+            ->where('delivery_items.created_at', '>=', $since)
+            ->whereNotExists(function ($query) {
+                $query->select(DB::raw(1))
+                    ->from('property_decisions')
+                    ->whereColumn('property_decisions.delivery_item_id', 'delivery_items.id')
+                    ->where('property_decisions.status', PropertyDecisionStatus::Active->value);
+            });
+    }
+
+    public function recentPropertyLineCount(Carbon $since): int
+    {
+        return $this->recentPropertyLines($since)->count();
+    }
+
+    /** @return Collection<int, \stdClass> id, iar_number, po_number, created_at */
+    public function recentPropertyLineRows(Carbon $since, int $limit): Collection
+    {
+        return $this->recentPropertyLines($since)
+            ->join('purchase_orders', 'purchase_orders.id', '=', 'deliveries.purchase_order_id')
+            ->orderByDesc('delivery_items.created_at')
+            ->orderByDesc('delivery_items.id')
+            ->limit($limit)
+            ->get([
+                'delivery_items.id',
+                'deliveries.iar_number',
+                'purchase_orders.po_number',
+                'delivery_items.created_at',
+            ]);
     }
 
     public function propertyPendingDocumentCount(): int
