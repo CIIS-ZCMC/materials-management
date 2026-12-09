@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Enums\DvStatus;
+use App\Contracts\PropertyRepositoryInterface;
 use App\Enums\DeliveryStatus;
 use App\Enums\PaymentReviewStatus;
 use App\Enums\PurchaseOrderStatus;
@@ -40,6 +42,23 @@ class PaymentReviewService
     public const TAB_OPEN = 'open';
 
     // ---- reading ---------------------------------------------------------------------------------
+
+    /** Step 9.1c: what waits for the DV Processor. Open = no active DV yet. Ready = eligible AND no pending property line. */
+    public function waitingCounts(): array
+    {
+        $eligibleIds = array_keys($this->eligiblePoCounts());
+        $readyIds = PurchaseOrder::query()->open()->where('status', PurchaseOrderStatus::Verified->value)->whereIn('id', $eligibleIds)->pluck('id')->all();
+        $blocked = $readyIds === [] ? 0 : count(app(PropertyRepositoryInterface::class)->purchaseOrdersWithPending($readyIds));
+
+        $open = PaymentReview::query()
+            ->where('status', PaymentReviewStatus::Open->value)
+            ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('disbursement_vouchers')
+                ->whereColumn('disbursement_vouchers.payment_review_id', 'payment_reviews.id')
+                ->where('disbursement_vouchers.status', '!=', DvStatus::Voided->value))
+            ->count();
+
+        return ['open' => $open, 'ready' => count($readyIds) - $blocked, 'blocked' => $blocked];
+    }
 
     /**
      * The queue page: "Ready for DV review" (verified, open POs that have at least one eligible delivery) and

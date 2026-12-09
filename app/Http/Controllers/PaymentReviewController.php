@@ -12,6 +12,7 @@ use App\Models\PurchaseOrder;
 use App\Services\DisbursementVoucherService;
 use App\Services\PaymentReviewService;
 use App\Support\DvRule;
+use App\Support\NextStepRule;
 use App\Support\PaymentReadinessRule;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -48,12 +49,17 @@ class PaymentReviewController extends Controller
         }
 
         $tab = $request->query('tab');
+        $queue = $this->service->queue(is_string($tab) ? $tab : null);
 
         return Inertia::render('dv-finance/index', [
             'can_read' => true,
+            // Step 9.1c: "Your next step" for the DV Processor.
+            'next_step' => $request->user()->can('dv.review-checklist')
+                ? NextStepRule::forReviewQueue(['can_review_payment' => true, 'tab' => $queue['tab'], ...$this->service->waitingCounts()])
+                : null,
             // Step 7.2: links to the DV list and the transmittals.
             'can_vouchers' => Gate::forUser($request->user())->allows('viewAny', DisbursementVoucher::class),
-            ...$this->service->queue(is_string($tab) ? $tab : null),
+            ...$queue,
         ]);
     }
 

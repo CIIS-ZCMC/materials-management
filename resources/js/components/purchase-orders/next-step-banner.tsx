@@ -3,7 +3,7 @@ import { ArrowRight, Clock, ListChecks } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-// "Your next step" on the PO page. The server (App\Support\NextStepRule) decides what it says; this only draws it.
+// "Your next step" on the pages of the process. The server (App\Support\NextStepRule) decides what it says; this only draws it.
 // tone "action": the person can do something now (green box, and the target tab gets a dot). tone "wait": nothing to do yet (grey box).
 export type NextStep = {
     key: string;
@@ -17,12 +17,13 @@ export type NextStep = {
 
 type Props = {
     step: NextStep | null;
-    currentTab: string;
-    tabLabels: Record<string, string>;
-    onOpenTab: (tab: string) => void;
+    // The three below matter only on a page with tabs (the PO page).
+    currentTab?: string;
+    tabLabels?: Record<string, string>;
+    onOpenTab?: (tab: string) => void;
 };
 
-export default function NextStepBanner({ step, currentTab, tabLabels, onOpenTab }: Props) {
+export default function NextStepBanner({ step, currentTab = '', tabLabels = {}, onOpenTab }: Props) {
     if (!step) {
         return null;
     }
@@ -30,7 +31,7 @@ export default function NextStepBanner({ step, currentTab, tabLabels, onOpenTab 
     const action = step.tone === 'action';
     const Icon = action ? ListChecks : Clock;
     // A link button (a page to open) wins over the tab button; the target tab still gets its dot on the PO page.
-    const showTabButton = action && step.tab !== null && step.tab !== currentTab && !step.href;
+    const showTabButton = onOpenTab !== undefined && action && step.tab !== null && step.tab !== currentTab && !step.href;
 
     return (
         <div
@@ -53,13 +54,23 @@ export default function NextStepBanner({ step, currentTab, tabLabels, onOpenTab 
                 <Button
                     type="button"
                     className="bg-[#0f8a3e] text-white hover:bg-[#0b5a2b] dark:bg-[#f5e400] dark:text-black dark:hover:bg-[#f5e400]/90"
-                    onClick={() => onOpenTab(step.tab as string)}
+                    onClick={() => onOpenTab?.(step.tab as string)}
                 >
                     Open the {tabLabels[step.tab] ?? step.tab} tab <ArrowRight className="size-4" />
                 </Button>
             )}
 
-            {action && step.href && (
+            {action && step.href && step.href.startsWith('#') && (
+                <Button
+                    type="button"
+                    className="bg-[#0f8a3e] text-white hover:bg-[#0b5a2b] dark:bg-[#f5e400] dark:text-black dark:hover:bg-[#f5e400]/90"
+                    onClick={() => document.getElementById((step.href as string).slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                >
+                    {step.cta ?? 'Go there'} <ArrowRight className="size-4" />
+                </Button>
+            )}
+
+            {action && step.href && !step.href.startsWith('#') && (
                 <Button asChild className="bg-[#0f8a3e] text-white hover:bg-[#0b5a2b] dark:bg-[#f5e400] dark:text-black dark:hover:bg-[#f5e400]/90">
                     <Link href={step.href}>
                         {step.cta ?? 'Open'} <ArrowRight className="size-4" />

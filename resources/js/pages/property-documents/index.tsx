@@ -7,6 +7,8 @@ import PaginationBar from '@/components/pagination-bar';
 import type { PaginationMeta } from '@/components/pagination-bar';
 import ProvisionalNotice from '@/components/property/provisional-notice';
 import ResponsiveList from '@/components/responsive-list';
+import NextStepBanner from '@/components/purchase-orders/next-step-banner';
+import type { NextStep } from '@/components/purchase-orders/next-step-banner';
 import type { ListColumn } from '@/components/responsive-list';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -46,6 +48,7 @@ type Props = {
     counts: Record<Tab, number>;
     filters: { search: string; tab: Tab };
     rule: { provisional: boolean; par_threshold: string; ics_min: string };
+    next_step: NextStep | null;
 };
 
 const TABS: { value: Tab; label: string }[] = [
@@ -74,7 +77,7 @@ function stateVariant(state: string): 'default' | 'secondary' | 'outline' | 'des
     return 'secondary';
 }
 
-export default function PropertyDocumentsIndex({ tab, rows, counts, filters, rule }: Props) {
+export default function PropertyDocumentsIndex({ tab, rows, counts, filters, rule, next_step }: Props) {
     useFlashToast();
 
     const [search, setSearch] = useState(filters.search ?? '');
@@ -130,6 +133,8 @@ export default function PropertyDocumentsIndex({ tab, rows, counts, filters, rul
                     title="Property documents"
                     description="Equipment decision, then PAR with Sub-PAR or ICS, for each delivered line"
                 />
+
+                <NextStepBanner step={next_step} />
 
                 {rule.provisional && <ProvisionalNotice />}
 

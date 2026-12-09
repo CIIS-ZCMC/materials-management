@@ -9,6 +9,9 @@ import type { FlowStep } from '@/components/dv-finance/flow-strip';
 import { ActionLink, BackLink, brandButton, RecordHeader, SavedText, StickyBar, UnsavedText } from '@/components/dv-finance/record-header';
 import { PROVISIONAL_NOTE } from '@/components/payment-reviews/payment-shared';
 import { formatPhp } from '@/components/purchase-orders/po-format';
+import { useScrollToStep } from '@/components/purchase-orders/use-scroll-to-step';
+import NextStepBanner from '@/components/purchase-orders/next-step-banner';
+import type { NextStep } from '@/components/purchase-orders/next-step-banner';
 import { Notice, SectionCard } from '@/components/section-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -118,8 +121,10 @@ type FormState = ReturnType<typeof formFrom>;
 const hasRetention = (rows: Deduction[]) => rows.some((d) => d.kind === 'retention');
 const snapshot = (f: FormState, rows: Deduction[], retention: boolean) => JSON.stringify([f, rows.map((r) => [r.kind, r.label, r.amount]), retention]);
 
-export default function VoucherShow({ voucher: v }: { voucher: Voucher }) {
+export default function VoucherShow({ voucher: v, next_step }: { voucher: Voucher; next_step: NextStep | null }) {
     useFlashToast(); // "DV V-26-0001 generated." and "DV saved." arrive as flash messages
+
+    useScrollToStep(next_step);
 
     const base = `/dv-finance/vouchers/${v.id}`;
     const editable = v.can.edit;
@@ -224,6 +229,8 @@ export default function VoucherShow({ voucher: v }: { voucher: Voucher }) {
                 />
 
                 <FlowStrip steps={steps} />
+
+                <NextStepBanner step={next_step} />
 
                 {v.provisional && <Notice tone="warning">{PROVISIONAL_NOTE} Tax rows and the accountant are suggestions until Accounting confirms them.</Notice>}
                 {v.void && (
@@ -454,6 +461,10 @@ export default function VoucherShow({ voucher: v }: { voucher: Voucher }) {
                         </SectionCard>
 
                         {!voided && (
+                            <div
+                                id="print-send"
+                                className={`scroll-mt-4 rounded-xl ${next_step && ['finish_dv', 'send_dv'].includes(next_step.key) ? 'ring-2 ring-[#0f8a3e]/50 dark:ring-[#f5e400]/50' : ''}`}
+                            >
                             <SectionCard title="Print and send" description="Print the DV, then send it to Finance processing.">
                                 <div className="space-y-3 text-sm">
                                     <p className="text-muted-foreground">
@@ -499,21 +510,34 @@ export default function VoucherShow({ voucher: v }: { voucher: Voucher }) {
                                     {v.coa_email_pending && <p className="text-xs text-muted-foreground">Pending: email the DV files and the transmittal to COA (no email is sent yet).</p>}
                                 </div>
                             </SectionCard>
+                            </div>
                         )}
 
-                        <FinanceCard id={v.id} status={v.status.value} can={v.can} reasons={v.reasons} finance={v.finance} />
+                        <div id="finance-card" className="scroll-mt-4">
+                            <FinanceCard id={v.id} status={v.status.value} can={v.can} reasons={v.reasons} finance={v.finance} />
+                        </div>
 
                         {v.transmittals.length > 0 && (
                             <SectionCard title="Transmittals" description="The IAR transmittals this DV is listed on.">
-                                <ul className="space-y-1 text-sm">
+                                <ul className="space-y-3 text-sm">
                                     {v.transmittals.map((t) => (
-                                        <li key={t.id}>
-                                            {t.date}
-                                            {t.remarks ? ` · ${t.remarks}` : ''}
-                                            {' · '}
-                                            <a href={`/dv-finance/transmittals/${t.id}/print`} target="_blank" rel="noreferrer" className="text-[#0f8a3e] underline-offset-4 hover:underline dark:text-[#f5e400]">
-                                                Print
-                                            </a>
+                                        <li key={t.id} className="space-y-2 rounded-lg border p-3">
+                                            <div className="min-w-0">
+                                                <p className="font-medium">Transmittal of {t.date}</p>
+                                                {t.remarks && <p className="break-words text-xs text-muted-foreground">{t.remarks}</p>}
+                                            </div>
+                                            <div className="flex flex-wrap gap-2">
+                                                <Button asChild type="button" variant="outline" size="sm">
+                                                    <a href={`/dv-finance/transmittals/${t.id}/print`} target="_blank" rel="noreferrer">
+                                                        <Printer className="size-4" /> Print transmittal
+                                                    </a>
+                                                </Button>
+                                                <Button asChild type="button" variant="outline" size="sm">
+                                                    <a href={`/dv-finance/transmittals/${t.id}/print?download=1`}>
+                                                        <Download className="size-4" /> Download PDF
+                                                    </a>
+                                                </Button>
+                                            </div>
                                         </li>
                                     ))}
                                 </ul>

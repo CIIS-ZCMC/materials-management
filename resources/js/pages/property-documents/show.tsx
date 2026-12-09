@@ -2,6 +2,8 @@ import { Head, Link, useForm } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import { useFlashToast } from '@/components/admin/use-flash-toast';
 import Heading from '@/components/heading';
+import NextStepBanner from '@/components/purchase-orders/next-step-banner';
+import type { NextStep } from '@/components/purchase-orders/next-step-banner';
 import ProvisionalNotice from '@/components/property/provisional-notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -50,6 +52,7 @@ type Doc = {
 };
 
 type Props = {
+    next_step: NextStep | null;
     item: {
         id: number;
         description: string;
@@ -80,7 +83,7 @@ type VoidTarget = { kind: 'decision' | 'document'; id: number; label: string };
 const yesNo = (value: boolean) => (value ? 'Equipment' : 'Not equipment');
 
 export default function PropertyDocumentShow(props: Props) {
-    const { item, rule, decision, history, documents, missing, can, preview } = props;
+    const { item, rule, decision, history, documents, missing, can, preview, next_step } = props;
 
     useFlashToast();
 
@@ -97,6 +100,8 @@ export default function PropertyDocumentShow(props: Props) {
                         <Link href="/property-documents">Back to the list</Link>
                     </Button>
                 </div>
+
+                <NextStepBanner step={next_step} />
 
                 {rule.provisional && <ProvisionalNotice />}
 
@@ -116,7 +121,7 @@ export default function PropertyDocumentShow(props: Props) {
                     <Fact label="Purchase order" value={<span className="font-mono">{item.po_number}</span>} />
                 </section>
 
-                <section className="space-y-3">
+                <section id="decision" className="scroll-mt-4 space-y-3">
                     <h2 className="text-base font-semibold">1. Equipment decision</h2>
 
                     {decision ? (
@@ -129,7 +134,7 @@ export default function PropertyDocumentShow(props: Props) {
                 </section>
 
                 {decision && (
-                    <section className="space-y-3">
+                    <section id="documents" className="scroll-mt-4 space-y-3">
                         <h2 className="text-base font-semibold">2. Property documents</h2>
 
                         {decision.band.documents.length === 0 && (

@@ -35,6 +35,7 @@ class PropertyDocumentController
         return Inertia::render('property-documents/index', $overview->listing(
             (string) $request->query('tab', PropertyRepositoryInterface::TAB_PENDING),
             trim((string) $request->query('search', '')),
+            $request->user(),
         ));
     }
 

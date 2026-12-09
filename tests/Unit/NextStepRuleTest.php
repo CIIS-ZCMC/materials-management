@@ -135,6 +135,15 @@ class NextStepRuleTest extends TestCase
         $this->assertSame('action', $complete['tone']);
     }
 
+    public function test_the_delivery_page_buttons_scroll_to_the_section_of_the_step(): void
+    {
+        $this->assertSame('#documents', NextStepRule::forDelivery(['status' => 'for_uploading', 'can_upload' => true, 'missing' => ['IAR']])['href']);
+        $complete = NextStepRule::forDelivery(['status' => 'for_uploading', 'can_complete' => true, 'missing' => []]);
+        $this->assertSame('#documents', $complete['href']);
+        $this->assertSame('Go to Mark complete', $complete['cta']);
+        $this->assertSame('#delivered-items', NextStepRule::forDelivery(['status' => 'complete', 'can_update_items' => true, 'has_items' => false])['href']);
+    }
+
     public function test_the_delivery_page_hands_over_to_the_reviewer_after_mark_complete(): void
     {
         $reviewer = NextStepRule::forDelivery(['status' => 'complete', 'can_update_items' => true, 'has_items' => false]);
@@ -215,6 +224,8 @@ class NextStepRuleTest extends TestCase
         $this->assertStringContainsString('2 deliveries', $start['message']);
         $this->assertNull($start['tab']);
         $this->assertNull($start['href']);
+        $linked = NextStepRule::resolve('verified', ['po_id' => 4, 'can_review_payment' => true, 'payment_can_start' => true, 'eligible_deliveries' => 1]);
+        $this->assertSame('/payment-reviews/create?purchase_order=4', $linked['href']);
     }
 
     public function test_a_printed_draft_dv_is_ready_to_send_but_an_unprinted_one_is_not(): void
@@ -240,6 +251,17 @@ class NextStepRuleTest extends TestCase
     public function test_a_dv_that_is_past_draft_is_not_a_next_step(): void
     {
         $this->assertNull(NextStepRule::resolve('verified', ['can_prepare_dv' => true, 'dv_id' => 5, 'dv_status' => 'for_finance']));
+    }
+
+    public function test_a_review_with_a_dv_never_asks_to_generate_the_dv_again(): void
+    {
+        $base = ['can_review_payment' => true, 'can_prepare_dv' => true, 'review_id' => 3, 'review_ready' => true, 'dv_id' => 5];
+
+        $this->assertSame('with_finance', NextStepRule::resolve('verified', $base + ['dv_status' => 'for_finance_processing', 'dv_handovers' => 1])['key']);
+        $this->assertSame('with_cashier', NextStepRule::resolve('verified', $base + ['dv_status' => 'received_by_finance'])['key']);
+        $this->assertSame('wait', NextStepRule::resolve('verified', $base + ['dv_status' => 'for_finance_processing'])['tone']);
+        $this->assertSame('finish_dv', NextStepRule::resolve('verified', $base + ['dv_status' => 'draft'])['key']);
+        $this->assertSame('generate_dv', NextStepRule::resolve('verified', ['can_review_payment' => true, 'review_id' => 3, 'review_ready' => true])['key']);
     }
 
     // ---- step 7.3b: the Finance steps of the DV ----------------------------------------------------------------
@@ -316,5 +338,82 @@ class NextStepRuleTest extends TestCase
         foreach (['for_termination_approval', 'for_termination', 'cancelled', 'terminated', 'unknown'] as $status) {
             $this->assertNull(NextStepRule::resolve($status, ['can_encode' => true, 'can_verify' => true, 'can_upload' => true]));
         }
+    }
+
+    public function test_delivery_with_quantities_says_property_documents_are_next(): void
+    {
+        $this->assertSame('property_next', NextStepRule::forDelivery(['status' => 'complete', 'has_items' => true, 'property_pending' => 2, 'can_update_items' => true])['key']);
+    }
+
+    public function test_delivery_page_links_the_inventory_team_to_property_documents(): void
+    {
+        $this->assertSame('property', NextStepRule::forDelivery(['status' => 'complete', 'has_items' => true, 'property_pending' => 2, 'can_property' => true])['key']);
+        $this->assertNull(NextStepRule::forDelivery(['status' => 'complete', 'has_items' => true, 'property_pending' => 2]));
+    }
+
+    public function test_line_without_a_decision_asks_for_it_or_says_wait(): void
+    {
+        $this->assertSame('decide_equipment', NextStepRule::forPropertyLine(['can_decide' => true])['key']);
+        $this->assertSame('waiting_decision', NextStepRule::forPropertyLine(['can_par' => true])['key']);
+        $this->assertNull(NextStepRule::forPropertyLine(['can_decide' => true, 'source_problem' => true]));
+    }
+
+    public function test_low_price_line_mentions_the_remarks(): void
+    {
+        $this->assertStringContainsString('remarks are required', NextStepRule::forPropertyLine(['can_decide' => true, 'remarks_if_equipment' => true])['message']);
+    }
+
+    public function test_line_asks_for_par_then_sub_par_or_ics(): void
+    {
+        $this->assertSame('issue_par', NextStepRule::forPropertyLine(['has_decision' => true, 'missing' => ['par', 'sub_par'], 'can_par' => true])['key']);
+        $this->assertSame('issue_sub_par', NextStepRule::forPropertyLine(['has_decision' => true, 'missing' => ['sub_par'], 'can_par' => true])['key']);
+        $this->assertSame('issue_ics', NextStepRule::forPropertyLine(['has_decision' => true, 'missing' => ['ics'], 'can_ics' => true])['key']);
+        $this->assertSame('waiting_documents', NextStepRule::forPropertyLine(['has_decision' => true, 'missing' => ['ics'], 'can_par' => true])['key']);
+    }
+
+    public function test_finished_line_asks_to_print_then_links_the_next_line(): void
+    {
+        $step = NextStepRule::forPropertyLine(['has_decision' => true, 'issued' => ['ics'], 'can_ics' => true, 'next_item_id' => 7]);
+        $this->assertSame('print_forms', $step['key']);
+        $this->assertSame('/property-documents/items/7', $step['href']);
+        $this->assertSame('#documents', NextStepRule::forPropertyLine(['has_decision' => true, 'issued' => ['ics'], 'can_ics' => true])['href']);
+        $this->assertSame('#decision', NextStepRule::forPropertyLine(['can_decide' => true])['href']);
+        $this->assertSame('#documents', NextStepRule::forPropertyLine(['has_decision' => true, 'missing' => ['par', 'sub_par'], 'can_par' => true])['href']);
+        $this->assertSame('next_line', NextStepRule::forPropertyLine(['has_decision' => true, 'band' => 'below', 'can_decide' => true, 'next_item_id' => 7])['key']);
+        $this->assertNull(NextStepRule::forPropertyLine(['has_decision' => true, 'can_decide' => true]));
+    }
+
+    public function test_property_list_counts_the_lines(): void
+    {
+        $this->assertSame('property_lines', NextStepRule::forPropertyList(['waiting' => 3, 'tab' => 'done'])['key']);
+        $this->assertNull(NextStepRule::forPropertyList(['waiting' => 0]));
+    }
+
+    public function test_review_queue_puts_open_reviews_first_and_waits_for_property(): void
+    {
+        $this->assertSame('continue_review', NextStepRule::forReviewQueue(['can_review_payment' => true, 'open' => 1, 'ready' => 2])['key']);
+        $this->assertSame('start_review', NextStepRule::forReviewQueue(['can_review_payment' => true, 'ready' => 2])['key']);
+        $this->assertSame('waiting_property', NextStepRule::forReviewQueue(['can_review_payment' => true, 'blocked' => 1])['key']);
+        $this->assertNull(NextStepRule::forReviewQueue(['open' => 1]));
+    }
+
+    public function test_dv_list_gives_one_step_per_person(): void
+    {
+        $this->assertSame('mark_disbursed', NextStepRule::forDvList(['can_disburse_dv' => true, 'to_pay' => 1, 'can_receive_dv' => true, 'to_receive' => 2])['key']);
+        $this->assertSame('confirm_receipt', NextStepRule::forDvList(['can_receive_dv' => true, 'to_receive' => 2])['key']);
+        $this->assertSame('record_handover', NextStepRule::forDvList(['can_handover' => true, 'to_handover' => 1])['key']);
+        $this->assertSame('reopen_dv', NextStepRule::forDvList(['can_prepare_dv' => true, 'to_reopen' => 1])['key']);
+        $this->assertNull(NextStepRule::forDvList(['to_pay' => 5]));
+    }
+
+    public function test_dv_page_reuses_the_dv_steps_without_a_link(): void
+    {
+        $step = NextStepRule::forDvPage(['dv_id' => 5, 'dv_status' => 'draft', 'dv_printed' => true, 'can_prepare_dv' => true]);
+        $this->assertSame('send_dv', $step['key']);
+        $this->assertSame('#print-send', $step['href']);
+        $this->assertSame('#print-send', NextStepRule::forDvPage(['dv_id' => 5, 'dv_status' => 'draft', 'can_prepare_dv' => true])['href']);
+        $this->assertSame('#finance-card', NextStepRule::forDvPage(['dv_id' => 5, 'dv_status' => 'returned', 'can_prepare_dv' => true])['href']);
+        $this->assertStringContainsString('only after the DV is printed', NextStepRule::forDvPage(['dv_id' => 5, 'dv_status' => 'draft', 'can_prepare_dv' => true])['message']);
+        $this->assertNull(NextStepRule::forDvPage(['dv_id' => 5, 'dv_status' => 'voided', 'can_prepare_dv' => true]));
     }
 }

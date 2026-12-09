@@ -8,6 +8,8 @@ import type { PaymentState } from '@/components/payment-reviews/payment-shared';
 import ResponsiveList from '@/components/responsive-list';
 import type { ListColumn } from '@/components/responsive-list';
 import { Notice } from '@/components/section-card';
+import NextStepBanner from '@/components/purchase-orders/next-step-banner';
+import type { NextStep } from '@/components/purchase-orders/next-step-banner';
 import { Button } from '@/components/ui/button';
 
 // Step 7.1: the DV & Finance landing page. Tab 1 "Ready for DV review": verified, open POs with at least one eligible delivery.
@@ -16,6 +18,7 @@ type ReadyRow = { po_id: number; po_number: string; supplier: string | null; eli
 type OpenRow = { id: number; po_id: number; po_number: string; supplier: string | null; deliveries: number; state: PaymentState; created_by: string | null; created_at: string };
 
 type Props = {
+    next_step?: NextStep | null;
     can_read: boolean;
     can_vouchers?: boolean;
     tab: 'ready' | 'open';
@@ -86,7 +89,7 @@ const openColumns: ListColumn<OpenRow>[] = [
     },
 ];
 
-export default function DvFinanceIndex({ can_read, can_vouchers, tab, counts, rows, page, provisional }: Props) {
+export default function DvFinanceIndex({ can_read, can_vouchers, tab, counts, rows, page, provisional, next_step }: Props) {
     useFlashToast(); // e.g. "Payment review #1 voided." arrives here after a void
     const [loading, setLoading] = useState(false);
 
@@ -102,6 +105,8 @@ export default function DvFinanceIndex({ can_read, can_vouchers, tab, counts, ro
                 <Heading title="DV & Finance" description="Part 4: review the supplier documents, then prepare the DV." />
 
                 {can_vouchers && <DvNav />}
+
+                <NextStepBanner step={next_step ?? null} />
 
                 {provisional && can_read && <Notice tone="warning">{PROVISIONAL_NOTE}</Notice>}
 

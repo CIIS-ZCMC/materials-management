@@ -2,18 +2,22 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\DvStatus;
 use App\Http\Requests\GenerateDvRequest;
 use App\Http\Requests\UpdateDvRequest;
 use App\Http\Requests\VoidDvRequest;
 use App\Models\DisbursementVoucher;
 use App\Models\PaymentReview;
+use App\Models\User;
 use App\Services\DisbursementVoucherService;
 use App\Services\DvNumberService;
 use App\Support\Money;
+use App\Support\NextStepRule;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -54,6 +58,8 @@ class DisbursementVoucherController extends Controller
         return Inertia::render('dv-finance/vouchers/index', [
             'vouchers' => $this->service->list($request->only(['search', 'status'])),
             'filters' => ['search' => (string) $request->query('search', ''), 'status' => (string) $request->query('status', '')],
+            // Step 9.1c: "N DVs wait for you".
+            'next_step' => $this->listStep($request->user()),
             // Drawn by DvNav: Messenger and Finance have no payment reviews, so the "Payment reviews" tab is hidden for them.
             'can_reviews' => Gate::forUser($request->user())->allows('viewAny', PaymentReview::class),
         ]);
@@ -90,7 +96,52 @@ class DisbursementVoucherController extends Controller
     {
         Gate::authorize('view', $voucher);
 
-        return Inertia::render('dv-finance/vouchers/show', ['voucher' => $this->service->detail($voucher, $request->user())]);
+        return Inertia::render('dv-finance/vouchers/show', [
+            'voucher' => $this->service->detail($voucher, $request->user()),
+            // Step 9.1c: the same DV steps as the PO page, pointing at the cards of this page.
+            'next_step' => $this->pageStep($voucher, $request->user()),
+        ]);
+    }
+
+    private function pageStep(DisbursementVoucher $dv, User $user): ?array
+    {
+        // Only handovers of the current trip count (a returned and re-sent DV needs a new one), as on the PO page.
+        $handovers = $dv->status === DvStatus::ForFinanceProcessing && $dv->sent_to_finance_at !== null
+            ? $dv->handovers()->where('created_at', '>=', $dv->sent_to_finance_at)->count()
+            : 0;
+
+        return NextStepRule::forDvPage([
+            'dv_id' => $dv->id,
+            'dv_status' => $dv->status->value,
+            'dv_printed' => $dv->printed_at !== null,
+            'dv_handovers' => $handovers,
+            'dv_return_reason' => $dv->status === DvStatus::Returned ? Str::limit((string) $dv->return_reason, 200) : null,
+            ...$this->permissions($user),
+        ]);
+    }
+
+    private function listStep(User $user): ?array
+    {
+        $counts = $this->service->countsByStatus();
+
+        return NextStepRule::forDvList([
+            'to_pay' => $counts[DvStatus::ReceivedByFinance->value] ?? 0,
+            'to_receive' => $counts[DvStatus::ForFinanceProcessing->value] ?? 0,
+            'to_handover' => $user->can('dv.forward') ? $this->service->countAwaitingHandover() : 0,
+            'to_reopen' => $counts[DvStatus::Returned->value] ?? 0,
+            ...$this->permissions($user),
+        ]);
+    }
+
+    /** @return array<string, bool> */
+    private function permissions(User $user): array
+    {
+        return [
+            'can_prepare_dv' => $user->can('dv.prepare'),
+            'can_handover' => $user->can('dv.forward'),
+            'can_receive_dv' => $user->can('finance.receive'),
+            'can_disburse_dv' => $user->can('finance.mark-disbursed'),
+        ];
     }
 
     public function update(UpdateDvRequest $request, DisbursementVoucher $voucher): RedirectResponse

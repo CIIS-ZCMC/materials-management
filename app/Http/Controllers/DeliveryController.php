@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Contracts\PropertyRepositoryInterface;
 use App\Enums\DeliveryItemStatus;
 use App\Enums\DeliveryProgress;
 use App\Http\Requests\SaveDeliveryRequest;
 use App\Http\Requests\VoidDeliveryRequest;
 use App\Models\Delivery;
 use App\Models\DeliveryItem;
+use App\Models\PropertyDecision;
 use App\Models\PurchaseOrder;
 use App\Policies\DeliveryPolicy;
 use App\Services\DeliveryDocumentService;
@@ -190,7 +192,13 @@ class DeliveryController extends Controller
             return null;
         }
 
+        $canProperty = Gate::forUser($user)->allows('viewAny', PropertyDecision::class)
+            && $user->canAny(['equipment.decide', 'par.generate', 'ics.generate']);
+
         return NextStepRule::forDelivery([
+            'property_pending' => app(PropertyRepositoryInterface::class)->countPendingForDelivery($delivery->id),
+            'can_property' => $canProperty,
+            'iar_number' => $delivery->iar_number,
             'status' => $delivery->status->value,
             'can_upload' => (bool) $documents['can_upload'],
             'can_complete' => (bool) $documents['can_complete'],

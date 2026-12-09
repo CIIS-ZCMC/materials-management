@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 import { Check, ChevronRight, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 
 // Where this record sits in Part 4: Deliveries, Payment review, DV, IAR transmittal, Finance (step 7.2 redesign).
@@ -29,8 +30,20 @@ export default function FlowStrip({
     compact?: boolean;
     wrap?: boolean;
 }) {
+    const list = useRef<HTMLOListElement>(null);
+
+    // On a narrow screen the strip scrolls sideways: bring the step you are on (or the next one to do) into view, inside the strip only.
+    useEffect(() => {
+        const box = list.current;
+        const target = box?.querySelector<HTMLElement>('[data-focus="true"]');
+
+        if (box && target && box.scrollWidth > box.clientWidth) {
+            box.scrollTo({ left: Math.max(0, target.offsetLeft - box.clientWidth / 2 + target.clientWidth / 2), behavior: 'auto' });
+        }
+    }, [steps]);
+
     return (
-        <ol className={cn('flex items-center rounded-xl border bg-card text-sm shadow-sm', wrap ? 'flex-wrap gap-y-1' : 'overflow-x-auto', compact ? 'gap-0.5 px-3 py-2.5' : 'gap-1 px-4 py-3')} aria-label={label}>
+        <ol ref={list} className={cn('relative flex items-center rounded-xl border bg-card text-sm shadow-sm', wrap ? 'flex-wrap gap-y-1' : 'overflow-x-auto', compact ? 'gap-0.5 px-3 py-2.5' : 'gap-1 px-4 py-3')} aria-label={label}>
             {steps.map((step, index) => {
                 const inner = (
                     <>
@@ -64,7 +77,7 @@ export default function FlowStrip({
                 const base = cn('flex items-center rounded-md border-b-2 py-1', compact ? 'gap-1.5 px-1.5' : 'gap-2 px-2');
 
                 return (
-                    <li key={step.label} className="flex shrink-0 items-center gap-1">
+                    <li key={step.label} data-focus={step.viewing || (step.state === 'current' && !steps.some((s) => s.viewing)) ? 'true' : undefined} className="flex shrink-0 items-center gap-1">
                         {step.viewing ? (
                             // The page you are on: highlighted, underlined, not clickable.
                             <span

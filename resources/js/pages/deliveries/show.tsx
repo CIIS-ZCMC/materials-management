@@ -9,6 +9,9 @@ import VoidDeliveryDialog from '@/components/deliveries/void-delivery-dialog';
 import Heading from '@/components/heading';
 import { formatPhp, orDash } from '@/components/purchase-orders/po-format';
 import { Notice, SectionCard } from '@/components/section-card';
+import { stepRing, useScrollToStep } from '@/components/purchase-orders/use-scroll-to-step';
+import NextStepBanner from '@/components/purchase-orders/next-step-banner';
+import type { NextStep } from '@/components/purchase-orders/next-step-banner';
 import { Button } from '@/components/ui/button';
 
 type Props = {
@@ -16,6 +19,7 @@ type Props = {
     can: { edit: boolean; void: boolean; edit_reason: string | null; void_reason: string | null };
     documents: DeliveryDocumentsData;
     items: DeliveryItemsPanelData; // step 6.1
+    next_step: NextStep | null; // step 9.1c, decided by the server
 };
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -48,8 +52,9 @@ function AmountCheckNote({ check }: { check: AmountCheck }) {
     );
 }
 
-export default function DeliveryShow({ delivery, can, documents, items }: Props) {
+export default function DeliveryShow({ delivery, can, documents, items, next_step }: Props) {
     const voided = delivery.status.value === 'voided';
+    useScrollToStep(next_step);
     const inspectors = delivery.signatories.filter((s) => s.role === 'inspector');
     const endUser = delivery.signatories.find((s) => s.role === 'end_user');
 
@@ -78,6 +83,8 @@ export default function DeliveryShow({ delivery, can, documents, items }: Props)
                         <DeliveryStatusBadge status={delivery.status} />
                     </div>
                 </div>
+
+                <NextStepBanner step={next_step} />
 
                 {can.edit_reason && <p className="text-sm text-muted-foreground">{can.edit_reason}</p>}
                 {can.void_reason && !voided && <p className="text-sm text-muted-foreground">{can.void_reason}</p>}
@@ -150,10 +157,14 @@ export default function DeliveryShow({ delivery, can, documents, items }: Props)
 
                 {/* 3. Step 6.1: delivered quantity per PO line (the PO Reviewer's update), with running totals and history.
                     Shown before the documents so the totals are the first thing a Reviewer sees. */}
-                <DeliveryItemsPanel deliveryId={delivery.id} poId={delivery.purchase_order.id} iarNumber={delivery.iar_number} items={items} />
+                <div id="delivered-items" className={`scroll-mt-4 ${stepRing(next_step, 'delivered-items')}`}>
+                    <DeliveryItemsPanel deliveryId={delivery.id} poId={delivery.purchase_order.id} iarNumber={delivery.iar_number} items={items} />
+                </div>
 
                 {/* 4. Documents */}
-                <DeliveryDocumentsPanel deliveryId={delivery.id} poId={delivery.purchase_order.id} status={delivery.status.value} documents={documents} />
+                <div id="documents" className={`scroll-mt-4 ${stepRing(next_step, 'documents')}`}>
+                    <DeliveryDocumentsPanel deliveryId={delivery.id} poId={delivery.purchase_order.id} status={delivery.status.value} documents={documents} />
+                </div>
             </div>
         </>
     );

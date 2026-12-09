@@ -7,6 +7,8 @@ import PaginationBar from '@/components/pagination-bar';
 import type { PaginationMeta } from '@/components/pagination-bar';
 import { formatPhp } from '@/components/purchase-orders/po-format';
 import ResponsiveList from '@/components/responsive-list';
+import NextStepBanner from '@/components/purchase-orders/next-step-banner';
+import type { NextStep } from '@/components/purchase-orders/next-step-banner';
 import type { ListColumn } from '@/components/responsive-list';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -27,6 +29,7 @@ type Row = {
 };
 
 type Props = {
+    next_step: NextStep | null;
     vouchers: PaginationMeta & { data: Row[] };
     filters: { search: string; status: string };
     can_reviews: boolean;
@@ -81,7 +84,7 @@ const columns: ListColumn<Row>[] = [
 
 const selectClass = 'border-input h-9 rounded-md border bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
-export default function VouchersIndex({ vouchers, filters, can_reviews }: Props) {
+export default function VouchersIndex({ vouchers, filters, can_reviews, next_step }: Props) {
     useFlashToast(); // shows "DV V-26-0001 voided." after a void sends you back here
     const search = useLiveSearch({ url: '/dv-finance/vouchers', initial: filters.search ?? '', only: ['vouchers', 'filters'] });
 
@@ -93,6 +96,8 @@ export default function VouchersIndex({ vouchers, filters, can_reviews }: Props)
                 <Heading title="DV & Finance" description={can_reviews ? 'Part 4: review the supplier documents, then prepare the DV.' : 'Part 4: hand the DV over, confirm receipt, pay or return it.'} />
 
                 <DvNav showReviews={can_reviews} />
+
+                <NextStepBanner step={next_step} />
 
                 <p className="text-sm text-muted-foreground">
                     {can_reviews ? 'A DV is generated from a payment review that passed its checks.' : 'Open a DV to record the handover (Messenger) or to confirm receipt, pay or return it (Finance).'}

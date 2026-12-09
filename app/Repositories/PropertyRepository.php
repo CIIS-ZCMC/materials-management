@@ -73,6 +73,64 @@ class PropertyRepository implements PropertyRepositoryInterface
             ->get();
     }
 
+    /** Step 9.1c: how many lines of one delivery are still pending. */
+    public function countPendingForDelivery(int $deliveryId): int
+    {
+        return $this->query(self::TAB_PENDING, '')->where('delivery_items.delivery_id', $deliveryId)->count();
+    }
+
+    /** Step 9.1c: the pending lines of one PO with their decisions, newest delivery first (one query plus eager loads). */
+    public function pendingForPo(int $purchaseOrderId): Collection
+    {
+        return $this->query(self::TAB_PENDING, '')
+            ->whereHas('delivery', fn ($d) => $d->where('purchase_order_id', $purchaseOrderId))
+            ->with('propertyDecisions.documents')
+            ->orderByDesc('delivery_items.delivered_on')
+            ->orderByDesc('delivery_items.id')
+            ->get();
+    }
+
+    /** Step 9.1c: which of these POs still have a pending line (one query). */
+    public function purchaseOrdersWithPending(array $purchaseOrderIds): array
+    {
+        return $this->query(self::TAB_PENDING, '')
+            ->join('deliveries as d', 'd.id', '=', 'delivery_items.delivery_id')
+            ->whereIn('d.purchase_order_id', $purchaseOrderIds)
+            ->distinct()
+            ->pluck('d.purchase_order_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+    }
+
+    /** Step 9.1c: pending lines this person can act on, by what they may do (one query). */
+    public function countActionable(bool $decide, bool $par, bool $ics): int
+    {
+        if (! $decide && ! $par && ! $ics) {
+            return 0;
+        }
+
+        $missingOf = fn (PropertyBand $band) => function ($decision) use ($band) {
+            $this->active(missingDocuments: true)($decision);
+            $decision->where('band', $band->value);
+        };
+
+        return $this->query(self::TAB_PENDING, '')
+            ->where(function (Builder $w) use ($decide, $par, $ics, $missingOf) {
+                if ($decide) {
+                    $w->orWhereDoesntHave('propertyDecisions', $this->active());
+                }
+
+                if ($par) {
+                    $w->orWhereHas('propertyDecisions', $missingOf(PropertyBand::Par));
+                }
+
+                if ($ics) {
+                    $w->orWhereHas('propertyDecisions', $missingOf(PropertyBand::Ics));
+                }
+            })
+            ->count();
+    }
+
     // ---- internals -------------------------------------------------------------------------------
 
     /** @return Builder<DeliveryItem> */

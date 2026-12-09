@@ -13,6 +13,7 @@ use App\Models\PropertyDocument;
 use App\Models\User;
 use App\Support\DisplayTime;
 use App\Support\Money;
+use App\Support\NextStepRule;
 use App\Support\PropertyDocumentRule;
 use App\Support\Quantity;
 use Illuminate\Support\Facades\Gate;
@@ -29,7 +30,7 @@ class PropertyOverviewService
     public function __construct(private readonly PropertyRepositoryInterface $repository) {}
 
     /** @return array<string, mixed> */
-    public function listing(string $tab, string $search): array
+    public function listing(string $tab, string $search, ?User $user = null): array
     {
         $tab = in_array($tab, PropertyRepositoryInterface::TABS, true) ? $tab : PropertyRepositoryInterface::TAB_PENDING;
 
@@ -49,6 +50,14 @@ class PropertyOverviewService
             'counts' => $counts,
             'filters' => ['search' => $search, 'tab' => $tab],
             'rule' => $this->ruleSummary(),
+            'next_step' => $user === null ? null : NextStepRule::forPropertyList([
+                'tab' => $tab,
+                'waiting' => $this->repository->countActionable(
+                    $user->can('equipment.decide'),
+                    $user->can('par.generate'),
+                    $user->can('ics.generate'),
+                ),
+            ]),
         ];
     }
 
@@ -82,7 +91,25 @@ class PropertyOverviewService
             }
         }
 
+        $issued = $active ? array_map(fn (PropertyDocumentType $t) => $t->value, $this->issuedTypes($active)) : [];
+        $missing = $active
+            ? array_map(fn (PropertyDocumentType $t) => $t->value, PropertyDocumentRule::missingTypes($active, $this->issuedTypes($active)))
+            : [];
+        $sourceProblem = PropertyDocumentRule::sourceBlockReason($item);
+
         return [
+            'next_step' => NextStepRule::forPropertyLine([
+                'source_problem' => $sourceProblem !== null,
+                'has_decision' => $active !== null,
+                'band' => $active?->band->value,
+                'missing' => $missing,
+                'issued' => $issued,
+                'can_decide' => $user->can('equipment.decide'),
+                'can_par' => $user->can('par.generate'),
+                'can_ics' => $user->can('ics.generate'),
+                'remarks_if_equipment' => PropertyDocumentRule::band(true, $cents)->requiresRemarks(),
+                'next_item_id' => $missing === [] && $active !== null ? $this->nextPendingItemId($item, $user) : null,
+            ]),
             'item' => [
                 'id' => $item->id,
                 'description' => $item->poItem->description,
@@ -96,7 +123,7 @@ class PropertyOverviewService
                 'po_number' => $item->delivery->purchaseOrder->po_number,
                 'purchase_order_id' => $item->delivery->purchase_order_id,
                 'delivered_on' => $item->delivered_on?->toDateString(),
-                'source_problem' => PropertyDocumentRule::sourceBlockReason($item),
+                'source_problem' => $sourceProblem,
             ],
             'preview' => [
                 'equipment' => $this->bandInfo(PropertyDocumentRule::band(true, $cents)),
@@ -108,15 +135,31 @@ class PropertyOverviewService
                 ->filter(fn (PropertyDecision $d) => $d->status === PropertyDecisionStatus::Voided)
                 ->map(fn (PropertyDecision $d) => $this->decisionRow($d))->values()->all(),
             'documents' => $documents,
-            'missing' => $active
-                ? array_map(
-                    fn (PropertyDocumentType $t) => $t->value,
-                    PropertyDocumentRule::missingTypes($active, $this->issuedTypes($active)),
-                )
-                : [],
+            'missing' => $missing,
             'can' => $can,
             'year' => app(PropertyNumberService::class)->currentYear(),
         ];
+    }
+
+    /** The next pending line of the same PO that this person can act on, or null. */
+    private function nextPendingItemId(DeliveryItem $current, User $user): ?int
+    {
+        foreach ($this->repository->pendingForPo((int) $current->delivery->purchase_order_id) as $line) {
+            if ($line->id === $current->id) {
+                continue;
+            }
+
+            $active = $line->propertyDecisions->first(fn (PropertyDecision $d) => $d->status === PropertyDecisionStatus::Active);
+            $permission = $active === null
+                ? 'equipment.decide'
+                : (PropertyDocumentRule::missingTypes($active, $this->issuedTypes($active))[0] ?? null)?->permission();
+
+            if ($permission !== null && $user->can($permission)) {
+                return $line->id;
+            }
+        }
+
+        return null;
     }
 
     // ---- rows ------------------------------------------------------------------------------------

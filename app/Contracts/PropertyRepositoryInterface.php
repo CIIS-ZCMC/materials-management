@@ -37,4 +37,21 @@ interface PropertyRepositoryInterface
 
     /** Every decision of one line, newest first, with its documents and the people who acted. */
     public function decisionsFor(int $deliveryItemId): Collection;
+
+    /** Step 9.1c: how many lines of one delivery are still pending. */
+    public function countPendingForDelivery(int $deliveryId): int;
+
+    /** Step 9.1c: the pending lines of one PO, with their decisions and documents loaded. */
+    public function pendingForPo(int $purchaseOrderId): Collection;
+
+    /**
+     * Step 9.1c: which of these POs still have a pending line (one query).
+     *
+     * @param  list<int>  $purchaseOrderIds
+     * @return list<int>
+     */
+    public function purchaseOrdersWithPending(array $purchaseOrderIds): array;
+
+    /** Step 9.1c: pending lines this person can act on, by what they may do (one query). */
+    public function countActionable(bool $decide, bool $par, bool $ics): int;
 }

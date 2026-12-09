@@ -35,7 +35,8 @@ namespace App\Support;
  * eligible_deliveries (documents complete, quantities entered, not on an open review) must be above zero.
  *
  * Facts for ONE delivery (forDelivery): status (for_uploading|complete|voided), can_upload, can_complete, missing (list of file names),
- *   can_update_items, has_items (an active delivered-quantity row exists), handles_documents (delivery.upload-docs or delivery.encode).
+ *   can_update_items, has_items (an active delivered-quantity row exists), handles_documents (delivery.upload-docs or delivery.encode),
+ *   property_pending (lines of this delivery still pending), can_property, iar_number.
  */
 final class NextStepRule
 {
@@ -121,78 +122,25 @@ final class NextStepRule
     private static function verified(array $f): ?array
     {
         // Furthest along first: the DV (from Finance's payment back to the draft), then the payment review.
-        if (self::filled($f, 'dv_id')) {
-            $href = '/dv-finance/vouchers/'.$f['dv_id'];
+        if (self::filled($f, 'dv_id') && ($step = self::forDv($f)) !== null) {
+            return $step;
+        }
+
+        // A DV already exists for the review: the review is finished business (never "Generate the DV" again). Past the draft, the
+        // DV is with Finance, so the DV Processor only gets a notice of who has it.
+        if (self::filled($f, 'dv_id') && (self::on($f, 'can_prepare_dv') || self::on($f, 'can_review_payment'))) {
             $dvStatus = $f['dv_status'] ?? null;
 
-            // Step 7.3b: the Finance steps of the DV, in the order of the work: Cashier, Finance receipt, Messenger handover. No new
-            // permission: each is the permission of the button on the DV page (the Policy and DvRule still decide the action).
-            if (self::on($f, 'can_disburse_dv') && $dvStatus === 'received_by_finance') {
-                return self::action(
-                    'mark_disbursed',
-                    'Mark the payment as disbursed',
-                    'Finance has received this DV. Once the payment is made, open the DV and enter the payment details (check or ADA no., date, bank and account), or return the DV with remarks if something is wrong.',
-                    href: $href,
-                    cta: 'Open the DV',
-                );
+            if ($dvStatus === 'for_finance_processing') {
+                return self::wait('with_finance', 'With Finance', 'The DV was sent to Finance processing. Nothing to do until Finance confirms receipt. If Finance returns it, you will be asked to reopen it.');
             }
 
-            if (self::on($f, 'can_receive_dv') && $dvStatus === 'for_finance_processing') {
-                return self::action(
-                    'confirm_receipt',
-                    'Confirm that Finance received the DV',
-                    'The DV package is with Finance. Open the DV and confirm receipt. After that you can mark the payment as disbursed or return the DV with remarks.',
-                    href: $href,
-                    cta: 'Open the DV',
-                );
-            }
-
-            if (self::on($f, 'can_handover') && $dvStatus === 'for_finance_processing' && (int) ($f['dv_handovers'] ?? 0) === 0) {
-                return self::action(
-                    'record_handover',
-                    'Record the handover to Finance',
-                    'This DV is for Finance processing. After you hand the package to Finance, open the DV and record the handover (date and time, who received it, and a scan of the signed copy if you have one).',
-                    href: $href,
-                    cta: 'Open the DV',
-                );
-            }
-
-            // A returned DV cannot be edited until it is reopened as a draft (step 7.3a).
-            if (self::on($f, 'can_prepare_dv') && $dvStatus === 'returned') {
-                $reason = trim((string) ($f['dv_return_reason'] ?? ''));
-
-                return self::action(
-                    'reopen_dv',
-                    'Reopen the returned DV',
-                    'Finance returned this DV'.($reason !== '' ? ': "'.$reason.'"' : ' with remarks').'. Open it and press "Reopen as draft", then correct what the remarks ask for.',
-                    href: $href,
-                    cta: 'Open the DV',
-                );
-            }
-
-            if (self::on($f, 'can_prepare_dv') && $dvStatus === 'draft') {
-                // Step 7.2b: a printed draft is ready to go; any edit clears the print, so this step only shows for an unedited, printed DV.
-                if (self::on($f, 'dv_printed')) {
-                    return self::action(
-                        'send_dv',
-                        'Send the DV to Finance processing',
-                        'The DV is printed. Check the printed copy and press "Send to Finance processing" on the DV page.',
-                        href: $href,
-                        cta: 'Open the DV',
-                    );
-                }
-
-                return self::action(
-                    'finish_dv',
-                    'Finish the DV',
-                    'The DV is still a draft. Open it, check the amounts and details, save, then print it.',
-                    href: $href,
-                    cta: 'Open the DV',
-                );
+            if ($dvStatus === 'received_by_finance') {
+                return self::wait('with_cashier', 'With the Cashier', 'Finance received the DV. Nothing to do until the payment is made or the DV is returned.');
             }
         }
 
-        if (self::on($f, 'can_review_payment') && self::filled($f, 'review_id')) {
+        if (self::on($f, 'can_review_payment') && self::filled($f, 'review_id') && ! self::filled($f, 'dv_id')) {
             $ready = self::on($f, 'review_ready');
 
             return self::action(
@@ -229,7 +177,9 @@ final class NextStepRule
                 'start_review',
                 'Start a payment review',
                 ($eligible === 1 ? '1 delivery of this PO has complete documents and is' : "{$eligible} deliveries of this PO have complete documents and are")
-                    .' ready for a payment review. Press Payment review at the top of the page to start one.',
+                    .' ready for a payment review. Press Payment review at the top of the page, or the button here.',
+                href: self::filled($f, 'po_id') ? '/payment-reviews/create?purchase_order='.$f['po_id'] : null,
+                cta: 'Start the payment review',
             );
         }
 
@@ -291,8 +241,8 @@ final class NextStepRule
                 'update_items',
                 'Update the delivered quantities',
                 $awaitingItems === 1
-                    ? 'A delivery has complete documents but no delivered quantity yet. Open it and enter what arrived, per PO line and date.'
-                    : "{$awaitingItems} deliveries have complete documents but no delivered quantity yet. Open each one and enter what arrived, per PO line and date.",
+                    ? 'A delivery has complete documents but no delivered quantity yet. Open it and enter what arrived, per PO line.'
+                    : "{$awaitingItems} deliveries have complete documents but no delivered quantity yet. Open each one and enter what arrived, per PO line.",
                 tab: 'deliveries',
                 href: $awaitingItems === 1 && self::filled($f, 'first_awaiting_items_id') ? '/deliveries/'.$f['first_awaiting_items_id'] : null,
                 cta: 'Open the delivery',
@@ -345,6 +295,307 @@ final class NextStepRule
     }
 
     /**
+     * The steps of ONE DV. Used by the PO page (inside verified()) and, through forDvPage(), by the DV page.
+     * Facts: dv_id, dv_status, dv_printed, dv_handovers (current trip), dv_return_reason, can_prepare_dv, can_handover,
+     * can_receive_dv, can_disburse_dv.
+     *
+     * @param  array<string, mixed>  $f
+     */
+    public static function forDv(array $f): ?array
+    {
+        $href = '/dv-finance/vouchers/'.$f['dv_id'];
+        $dvStatus = $f['dv_status'] ?? null;
+
+        // Step 7.3b: the Finance steps of the DV, in the order of the work: Cashier, Finance receipt, Messenger handover. No new
+        // permission: each is the permission of the button on the DV page (the Policy and DvRule still decide the action).
+        if (self::on($f, 'can_disburse_dv') && $dvStatus === 'received_by_finance') {
+            return self::action(
+                'mark_disbursed',
+                'Mark the payment as disbursed',
+                'Finance has received this DV. Once the payment is made, open the DV and enter the payment details (check or ADA no., date, bank and account), or return the DV with remarks if something is wrong.',
+                href: $href,
+                cta: 'Open the DV',
+            );
+        }
+
+        if (self::on($f, 'can_receive_dv') && $dvStatus === 'for_finance_processing') {
+            return self::action(
+                'confirm_receipt',
+                'Confirm that Finance received the DV',
+                'The DV package is with Finance. Open the DV and confirm receipt. After that you can mark the payment as disbursed or return the DV with remarks.',
+                href: $href,
+                cta: 'Open the DV',
+            );
+        }
+
+        if (self::on($f, 'can_handover') && $dvStatus === 'for_finance_processing' && (int) ($f['dv_handovers'] ?? 0) === 0) {
+            return self::action(
+                'record_handover',
+                'Record the handover to Finance',
+                'This DV is for Finance processing. After you hand the package to Finance, open the DV and record the handover (date and time, who received it, and a scan of the signed copy if you have one).',
+                href: $href,
+                cta: 'Open the DV',
+            );
+        }
+
+        // A returned DV cannot be edited until it is reopened as a draft (step 7.3a).
+        if (self::on($f, 'can_prepare_dv') && $dvStatus === 'returned') {
+            $reason = trim((string) ($f['dv_return_reason'] ?? ''));
+
+            return self::action(
+                'reopen_dv',
+                'Reopen the returned DV',
+                'Finance returned this DV'.($reason !== '' ? ': "'.$reason.'"' : ' with remarks').'. Open it and press "Reopen as draft", then correct what the remarks ask for.',
+                href: $href,
+                cta: 'Open the DV',
+            );
+        }
+
+        if (self::on($f, 'can_prepare_dv') && $dvStatus === 'draft') {
+            // Step 7.2b: a printed draft is ready to go; any edit clears the print, so this step only shows for an unedited, printed DV.
+            if (self::on($f, 'dv_printed')) {
+                return self::action(
+                    'send_dv',
+                    'Send the DV to Finance processing',
+                    'The DV is printed. Check the printed copy and press "Send to Finance processing" on the DV page.',
+                    href: $href,
+                    cta: 'Open the DV',
+                );
+            }
+
+            return self::action(
+                'finish_dv',
+                'Finish the DV',
+                'The DV is still a draft. Open it, check the amounts and details, save, then print it.',
+                href: $href,
+                cta: 'Open the DV',
+            );
+        }
+
+        return null;
+    }
+
+    /**
+     * The same step on the DV page itself: no link (it would point at this page) and the wording points at the card below.
+     *
+     * @param  array<string, mixed>  $f
+     */
+    public static function forDvPage(array $f): ?array
+    {
+        $step = self::forDv($f);
+
+        if ($step === null) {
+            return null;
+        }
+
+        $reason = trim((string) ($f['dv_return_reason'] ?? ''));
+
+        $step['message'] = match ($step['key']) {
+            'mark_disbursed' => 'Finance has received this DV. Once the payment is made, enter the payment details in the Finance card, or return the DV there with remarks.',
+            'confirm_receipt' => 'The DV package is with Finance. Press the receipt button in the Finance card.',
+            'record_handover' => 'After you hand the package to Finance, record the handover in the Finance card.',
+            'reopen_dv' => 'Finance returned this DV'.($reason !== '' ? ': "'.$reason.'"' : ' with remarks').'. Press "Reopen as draft" in the Finance card, then correct what the remarks ask for.',
+            'send_dv' => 'The DV is printed. Check the printed copy, then press "Send to Finance processing" in the "Print and send" card.',
+            'finish_dv' => 'The DV is still a draft. Check the amounts and details, save, then press "Print DV" in the "Print and send" card. The "Send to Finance processing" button appears only after the DV is printed.',
+            default => $step['message'],
+        };
+        // Point at the card on this page (the page scrolls to it); no link to another page.
+        $card = match ($step['key']) {
+            'send_dv', 'finish_dv' => ['#print-send', 'Go to Print and send'],
+            default => ['#finance-card', 'Go to the Finance card'],
+        };
+        [$step['href'], $step['cta']] = $card;
+
+        return $step;
+    }
+
+    /**
+     * The DV list: one step, furthest along first, from counts. Facts: can_disburse_dv/to_pay, can_receive_dv/to_receive,
+     * can_handover/to_handover (for Finance processing, no handover since the last send), can_prepare_dv/to_reopen.
+     *
+     * @param  array<string, mixed>  $f
+     */
+    public static function forDvList(array $f): ?array
+    {
+        $jobs = [
+            ['can_disburse_dv', 'to_pay', 'mark_disbursed', 'received_by_finance', 'for payment', 'Open each DV and enter the payment details (or return it with remarks).'],
+            ['can_receive_dv', 'to_receive', 'confirm_receipt', 'for_finance_processing', 'for receipt', 'Open each DV and confirm that Finance received it.'],
+            ['can_handover', 'to_handover', 'record_handover', 'for_finance_processing', 'for a handover', 'Open each DV that has no handover yet and record it after you hand the package to Finance.'],
+            ['can_prepare_dv', 'to_reopen', 'reopen_dv', 'returned', 'to be reopened', 'Finance returned them. Open each DV, read the remarks and press "Reopen as draft".'],
+        ];
+
+        foreach ($jobs as [$permission, $count, $key, $status, $what, $message]) {
+            $n = (int) ($f[$count] ?? 0);
+
+            if (self::on($f, $permission) && $n > 0) {
+                return self::action(
+                    $key,
+                    ($n === 1 ? '1 DV waits' : "{$n} DVs wait")." for you {$what}",
+                    $message,
+                    href: '/dv-finance/vouchers?status='.$status,
+                    cta: 'Show them',
+                );
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The payment review queue (DV Processor). Facts: can_review_payment, open (open reviews without an active DV),
+     * ready (POs ready for a review, property documents finished), blocked (ready except for property documents), tab.
+     *
+     * @param  array<string, mixed>  $f
+     */
+    public static function forReviewQueue(array $f): ?array
+    {
+        if (! self::on($f, 'can_review_payment')) {
+            return null;
+        }
+
+        $open = (int) ($f['open'] ?? 0);
+        $ready = (int) ($f['ready'] ?? 0);
+        $blocked = (int) ($f['blocked'] ?? 0);
+        $tab = $f['tab'] ?? null;
+        $readyText = $ready === 1 ? '1 PO is ready for a payment review' : "{$ready} POs are ready for a payment review";
+
+        if ($open > 0) {
+            return self::action(
+                'continue_review',
+                $open === 1 ? '1 open review waits for you' : "{$open} open reviews wait for you",
+                'Open each review, clear its checks and generate the DV.'.($ready > 0 ? " After that, {$readyText}." : ''),
+                href: $tab === 'open' ? null : '/dv-finance?tab=open',
+                cta: 'Show open reviews',
+            );
+        }
+
+        if ($ready > 0) {
+            return self::action(
+                'start_review',
+                $readyText,
+                'Open the PO from the "Ready for DV review" list and start its payment review.'
+                    .($blocked > 0 ? " POs still waiting for property documents are not counted ({$blocked})." : ''),
+                href: $tab === 'ready' ? null : '/dv-finance?tab=ready',
+                cta: 'Show ready POs',
+            );
+        }
+
+        if ($blocked > 0) {
+            return self::wait(
+                'waiting_property',
+                'Waiting for the property documents',
+                ($blocked === 1 ? '1 PO has' : "{$blocked} POs have").' delivered lines that the Inventory Team still has to finish. The payment review comes after that.',
+            );
+        }
+
+        return null;
+    }
+
+    /**
+     * The page of ONE property line. Facts: source_problem, has_decision, band (par|ics|below|not_equipment),
+     * missing (par|sub_par|ics), issued (same values), can_decide, can_par, can_ics, remarks_if_equipment, next_item_id.
+     *
+     * @param  array<string, mixed>  $f
+     */
+    public static function forPropertyLine(array $f): ?array
+    {
+        if (self::on($f, 'source_problem')) {
+            return null;
+        }
+
+        $decide = self::on($f, 'can_decide');
+        $par = self::on($f, 'can_par');
+        $ics = self::on($f, 'can_ics');
+
+        if (! self::on($f, 'has_decision')) {
+            if ($decide) {
+                return self::action(
+                    'decide_equipment',
+                    'Decide whether this is equipment',
+                    'Record the equipment decision in section 1 below.'
+                        .(self::on($f, 'remarks_if_equipment') ? ' Its unit price is below the ICS minimum: if it is equipment, remarks are required.' : ''),
+                    href: '#decision',
+                    cta: 'Go to the decision',
+                );
+            }
+
+            return $par || $ics
+                ? self::wait('waiting_decision', 'Waiting for the equipment decision', 'The documents can be issued after the equipment decision is recorded.')
+                : null;
+        }
+
+        $missing = array_values((array) ($f['missing'] ?? []));
+
+        if ($missing !== []) {
+            if ($par && in_array('par', $missing, true)) {
+                return self::action('issue_par', 'Issue the PAR and the Sub-PAR', 'Fill in the form in section 2 below. The PAR and its Sub-PAR are issued together.', href: '#documents', cta: 'Go to the form');
+            }
+
+            if ($par && in_array('sub_par', $missing, true)) {
+                return self::action('issue_sub_par', 'Issue the Sub-PAR', 'The PAR is issued. Issue the Sub-PAR in section 2 below.', href: '#documents', cta: 'Go to the form');
+            }
+
+            if ($ics && in_array('ics', $missing, true)) {
+                return self::action('issue_ics', 'Issue the ICS', 'Fill in the ICS form in section 2 below.', href: '#documents', cta: 'Go to the form');
+            }
+
+            return $decide || $par || $ics
+                ? self::wait('waiting_documents', 'Waiting for the property documents', 'The decision is recorded. Someone who may issue this document has to do it next.')
+                : null;
+        }
+
+        $issued = array_values((array) ($f['issued'] ?? []));
+        $next = self::filled($f, 'next_item_id') ? '/property-documents/items/'.$f['next_item_id'] : null;
+        $canPrint = ($par && array_intersect($issued, ['par', 'sub_par']) !== []) || ($ics && in_array('ics', $issued, true));
+
+        if ($canPrint) {
+            return self::action(
+                'print_forms',
+                'Print the forms',
+                'Every document of this line is issued. Print each form in section 2 below for signature.'.($next ? ' When they are printed, open the next pending line of this PO.' : ''),
+                href: $next ?? '#documents',
+                cta: $next ? 'Open the next pending line' : 'Go to the forms',
+            );
+        }
+
+        if ($next && ($decide || $par || $ics)) {
+            return self::action(
+                'next_line',
+                'Done: open the next pending line',
+                ($f['band'] ?? null) === 'below'
+                    ? 'The decision and its remarks are recorded. This price needs no PAR or ICS.'
+                    : 'Nothing is left to do on this line.',
+                href: $next,
+                cta: 'Open the next pending line',
+            );
+        }
+
+        return null;
+    }
+
+    /**
+     * The property list. Facts: waiting (pending lines this person can act on), tab.
+     *
+     * @param  array<string, mixed>  $f
+     */
+    public static function forPropertyList(array $f): ?array
+    {
+        $n = (int) ($f['waiting'] ?? 0);
+
+        if ($n <= 0) {
+            return null;
+        }
+
+        return self::action(
+            'property_lines',
+            $n === 1 ? '1 line is waiting for you' : "{$n} lines are waiting for you",
+            'Open a line in the Pending tab to record its equipment decision or issue its document.',
+            href: ($f['tab'] ?? null) === 'pending' ? null : '/property-documents?tab=pending',
+            cta: 'Show pending lines',
+        );
+    }
+
+    /**
      * The next step on the page of ONE delivery.
      *
      * @param  array<string, mixed>  $f
@@ -361,6 +612,8 @@ final class NextStepRule
                     'upload_documents',
                     'Upload the required documents',
                     'Still missing: '.implode(', ', $missing).'. Upload them in the Documents section below. When every required file is there, you can mark the delivery complete.',
+                    href: '#documents',
+                    cta: 'Go to the Documents',
                 );
             }
 
@@ -369,6 +622,8 @@ final class NextStepRule
                     'mark_complete',
                     'Review the documents and mark them complete',
                     'Every required file is uploaded. Check them in the Documents section below, then press Mark complete. Until you do, the PO Reviewer cannot enter the delivered quantities.',
+                    href: '#documents',
+                    cta: 'Go to Mark complete',
                 );
             }
 
@@ -384,12 +639,33 @@ final class NextStepRule
                 return self::action(
                     'update_items',
                     'Update the delivered quantities',
-                    'The documents are complete. Enter what arrived, per PO line and date, in the Delivered items section below.',
+                    'The documents are complete. Enter what arrived, per PO line, in the Delivered items section below.',
+                    href: '#delivered-items',
+                    cta: 'Go to Delivered items',
                 );
             }
 
             if (self::on($f, 'handles_documents')) {
                 return self::wait('waiting_items', 'With the PO Reviewer', 'The documents are complete. The PO Reviewer enters the delivered quantities next. Nothing to do until then.');
+            }
+        }
+
+        // Quantities are in: the property documents come next (only while a line of this delivery is still pending).
+        $pending = (int) ($f['property_pending'] ?? 0);
+
+        if ($status === 'complete' && self::on($f, 'has_items') && $pending > 0) {
+            if (self::on($f, 'can_property')) {
+                return self::action(
+                    'property',
+                    'Property documents are waiting',
+                    ($pending === 1 ? '1 line of this delivery still needs' : "{$pending} lines of this delivery still need").' the equipment decision or the PAR, Sub-PAR or ICS.',
+                    href: '/property-documents?tab=pending&search='.rawurlencode((string) ($f['iar_number'] ?? '')),
+                    cta: 'Open Property documents',
+                );
+            }
+
+            if (self::on($f, 'can_update_items') || self::on($f, 'handles_documents')) {
+                return self::wait('property_next', 'Quantities updated', 'The delivered quantities are recorded. The Inventory Team does the property documents next.');
             }
         }
 

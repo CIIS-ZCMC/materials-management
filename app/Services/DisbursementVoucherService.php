@@ -914,6 +914,15 @@ class DisbursementVoucherService
             ]);
     }
 
+    /** Step 9.1c: DVs for Finance processing with no handover since the last send (one query). */
+    public function countAwaitingHandover(): int
+    {
+        return DisbursementVoucher::query()
+            ->where('status', DvStatus::ForFinanceProcessing->value)
+            ->whereDoesntHave('handovers', fn ($h) => $h->whereColumn('dv_handovers.created_at', '>=', 'disbursement_vouchers.sent_to_finance_at'))
+            ->count();
+    }
+
     /** @return array<string, int> status value => number of DVs (for the dashboard) */
     public function countsByStatus(): array
     {
