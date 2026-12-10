@@ -21,7 +21,7 @@ class DatabaseSeeder extends Seeder
             CatalogSeeder::class,        // categories, units, items (demo data only)
             PersonnelSeeder::class,      // fake personnel directory, stands in for UMIS (demo data only)
             IarSeriesSeeder::class,      // 2026 IAR counters from the sample (demo data only, step 5.1)
-            // PurchaseOrderSeeder::class,  // fake POs; needs suppliers, catalog and users (demo data only)
+            PurchaseOrderSeeder::class,  // fake POs; needs suppliers, catalog and users (demo data only)
         ]);
     }
 }

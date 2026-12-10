@@ -12,7 +12,7 @@ import PoPaymentActions from '@/components/payment-reviews/po-payment-actions';
 import type { PoPaymentData } from '@/components/payment-reviews/payment-shared';
 import NextStepBanner from '@/components/purchase-orders/next-step-banner';
 import type { NextStep } from '@/components/purchase-orders/next-step-banner';
-import OverdueBadgeSlot from '@/components/purchase-orders/overdue-badge-slot';
+import OverdueBadgeSlot, { type PoTimingBadge } from '@/components/purchase-orders/overdue-badge-slot';
 import { buildPoSteps } from '@/components/purchase-orders/po-flow';
 import type { PoJourney } from '@/components/purchase-orders/po-flow';
 import PoDocumentsPanel from '@/components/purchase-orders/po-documents-panel';
@@ -73,6 +73,8 @@ type PurchaseOrder = {
     emailed_date: string | null;
     delivery_term_days: number | null;
     due_date: string | null;
+    // Step 8.3a: overdue / past grace badge next to the due date (App\Support\PoTiming); null = no badge.
+    timing: PoTimingBadge | null;
     pr_no: string | null;
     caf_no: string | null;
     mode_of_procurement: string | null;
@@ -334,8 +336,7 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                         <Field label="Delivery term">{po.delivery_term_days ? `${po.delivery_term_days} days` : '—'}</Field>
                         <Field label="Due date">
                             {orDash(po.due_date)}
-                            {/* The overdue badge goes here in step 8.3 */}
-                            <OverdueBadgeSlot />
+                            <OverdueBadgeSlot timing={po.timing} />
                         </Field>
                         <Field label="P.R. no.">{orDash(po.pr_no)}</Field>
                         <Field label="CAF no.">{orDash(po.caf_no)}</Field>

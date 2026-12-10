@@ -23,6 +23,7 @@ use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\UnitController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DelayController;
 use Illuminate\Support\Facades\Route;
 
 
@@ -276,7 +277,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->middleware('can:section.replacements')
             ->name('replacements.index');
 
-        Route::inertia('delays', 'exceptions/delays/index')
+        // Step 8.3a: the Delays list (Flow C). Same URL, name and section gate; the controller also checks delay.view.
+        Route::get('delays', [DelayController::class, 'index'])
             ->middleware('can:section.delays')
             ->name('delays.index');
     });

@@ -186,6 +186,58 @@ class DashboardWhatsNewTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->where('nav_badges', []));
     }
 
+    /**
+     * Two new POs, one delivery each, and one delivered line (no decision yet) on the first delivery:
+     * 2 POs, 2 deliveries and 1 property line are "new". Used by the two agreement tests below.
+     */
+    private function wn_seedSomeNewWork(): void
+    {
+        $first = PurchaseOrder::factory()->withStatus(PurchaseOrderStatus::Verified)->create();
+        $second = PurchaseOrder::factory()->withStatus(PurchaseOrderStatus::Verified)->create();
+
+        $delivery = Delivery::factory()->create(['purchase_order_id' => $first->id]);
+        Delivery::factory()->create(['purchase_order_id' => $second->id]);
+
+        $line = PoItem::factory()->create(['purchase_order_id' => $first->id, 'quantity_ordered' => 10]);
+        DeliveryItem::factory()->create(['delivery_id' => $delivery->id, 'po_item_id' => $line->id, 'quantity' => 4]);
+    }
+
+    public function test_the_pills_match_the_entries_in_the_feed(): void
+    {
+        $this->wn_seedSomeNewWork();
+
+        // The pill number of each stat card (counts.pos / deliveries / property) must equal the entries of that kind in the card.
+        $this->actingAs($this->wn_user(['po.view', 'equipment.decide']))
+            ->get('/dashboard')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('widgets.whats_new.counts.pos', 2)
+                ->where('widgets.whats_new.counts.deliveries', 2)
+                ->where('widgets.whats_new.counts.property', 1)
+                ->where('widgets.whats_new', function ($whatsNew) {
+                    $kinds = collect($whatsNew['items'])->countBy('kind');
+
+                    return ($kinds['po_added'] ?? 0) === $whatsNew['counts']['pos']
+                        && ($kinds['delivery_recorded'] ?? 0) === $whatsNew['counts']['deliveries']
+                        && ($kinds['property_line'] ?? 0) === $whatsNew['counts']['property'];
+                }));
+    }
+
+    public function test_the_sidebar_counts_match_the_dashboard_counts_for_the_same_data(): void
+    {
+        $this->wn_seedSomeNewWork();
+
+        // One person with the three sections: the sidebar badge and the dashboard pill of a section show the same number.
+        $this->actingAs($this->wn_user(['po.view', 'delivery.encode', 'equipment.decide']))
+            ->get('/dashboard')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('nav_badges.purchase-orders', 2)
+                ->where('widgets.whats_new.counts.pos', 2)
+                ->where('nav_badges.deliveries', 2)
+                ->where('widgets.whats_new.counts.deliveries', 2)
+                ->where('nav_badges.property-documents', 1)
+                ->where('widgets.whats_new.counts.property', 1));
+    }
+
     private function wn_queryCount(): int
     {
         Cache::flush();

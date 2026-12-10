@@ -6,7 +6,7 @@ import PageTabs from '@/components/page-tabs';
 import LiveSearchInput from '@/components/live-search-input';
 import PaginationBar from '@/components/pagination-bar';
 import type { PaginationMeta } from '@/components/pagination-bar';
-import OverdueBadgeSlot from '@/components/purchase-orders/overdue-badge-slot';
+import OverdueBadgeSlot, { type PoTimingBadge } from '@/components/purchase-orders/overdue-badge-slot';
 import PoProgressBadge from '@/components/purchase-orders/po-progress-badge';
 import ResponsiveList from '@/components/responsive-list';
 import type { ListColumn } from '@/components/responsive-list';
@@ -22,6 +22,8 @@ type PoRow = {
     // Step 6.1: how much of a verified PO has arrived (derived on the server, never saved); null for other statuses.
     progress: { value: string; label: string } | null;
     due_date: string | null;
+    // Step 8.3a: overdue / past grace badge (App\Support\PoTiming on the server); null = no badge.
+    timing: PoTimingBadge | null;
     po_date: string | null;
     items_count: number;
     // Latest escalation remarks; only escalated POs have it (null when none were recorded).
@@ -147,14 +149,13 @@ export default function PurchaseOrdersIndex({ purchaseOrders, filters, statusOpt
             cell: (p) => (
                 <>
                     {p.due_date ?? '—'}
-                    {/* The overdue badge goes here in step 8.3 */}
-                    <OverdueBadgeSlot />
+                    <OverdueBadgeSlot timing={p.timing} />
                 </>
             ),
             cardCell: (p) => (
                 <span>
                     {p.due_date ? `Due ${p.due_date}` : 'No due date'}
-                    <OverdueBadgeSlot />
+                    <OverdueBadgeSlot timing={p.timing} />
                 </span>
             ),
         },

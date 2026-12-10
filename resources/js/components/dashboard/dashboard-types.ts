@@ -64,6 +64,8 @@ export type DashboardWidgets = {
         total: number;
         past_grace: number;
         grace_days: number | null;
+        // Step 8.3a: true while MMS has not confirmed the grace value (config mms.delivery.grace_provisional).
+        grace_provisional: boolean;
         can_open: boolean;
         rows: OverdueRow[];
     } | null;

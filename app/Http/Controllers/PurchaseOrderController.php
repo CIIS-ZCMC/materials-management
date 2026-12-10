@@ -41,6 +41,7 @@ use App\Support\NextStepRule;
 use App\Support\PaymentReadinessRule;
 use App\Support\PoDocumentChecklist;
 use App\Support\PoDocumentRule;
+use App\Support\PoTiming;
 use App\Support\PropertyDocumentRule;
 use App\Support\ScheduleSplit;
 use Illuminate\Http\JsonResponse;
@@ -94,10 +95,20 @@ class PurchaseOrderController extends Controller
                 ->all(),
         );
 
+        // Step 8.3a: the overdue badge, from the progress above and App\Support\PoTiming (no query). The list query does not select
+        // closed_at: the Active view holds open POs only (scope open()), and the Closed view never shows a badge.
+        $showTiming = ($filters['view'] ?? 'active') !== 'closed';
+        $today = PoTiming::today();
+
         return Inertia::render('purchase-orders/index', [
             'purchaseOrders' => [
                 'data' => $paginator->getCollection()
-                    ->map(fn (PurchaseOrder $po) => $this->row($po, $escalations[$po->id] ?? null, $progress[$po->id] ?? null))
+                    ->map(fn (PurchaseOrder $po) => $this->row(
+                        $po,
+                        $escalations[$po->id] ?? null,
+                        $progress[$po->id] ?? null,
+                        $showTiming ? PoTiming::badge(PoTiming::forPurchaseOrder($po, $progress[$po->id] ?? null, $today)) : null,
+                    ))
                     ->values(),
                 'current_page' => $paginator->currentPage(),
                 'last_page' => $paginator->lastPage(),
@@ -274,9 +285,10 @@ class PurchaseOrderController extends Controller
 
     /**
      * @param  array{reason: string|null, by: string|null, at: string}|null  $escalation
+     * @param  array{value: string, label: string, days_late: int}|null  $timing  step 8.3a, from PoTiming::badge()
      * @return array<string, mixed>
      */
-    private function row(PurchaseOrder $po, ?array $escalation = null, ?DeliveryProgress $progress = null): array
+    private function row(PurchaseOrder $po, ?array $escalation = null, ?DeliveryProgress $progress = null, ?array $timing = null): array
     {
         return [
             'id' => $po->id,
@@ -286,6 +298,8 @@ class PurchaseOrderController extends Controller
             // Step 6.1: only a verified PO has one (derived, never stored).
             'progress' => $progress !== null ? ['value' => $progress->value, 'label' => $progress->label()] : null,
             'due_date' => $po->due_date?->toDateString(),
+            // Step 8.3a: overdue / past grace badge next to the due date; null = no badge (on time, not verified, fully delivered...).
+            'timing' => $timing,
             'po_date' => $po->po_date?->toDateString(),
             'items_count' => (int) $po->items_count,
             // Latest escalation remarks (escalated POs only; null when none were recorded).
@@ -379,6 +393,11 @@ class PurchaseOrderController extends Controller
                 (bool) ($payment['can_view'] ?? false) || (bool) request()->user()?->can('viewAny', DisbursementVoucher::class),
             ),
         ];
+
+        // Step 8.3a: the overdue badge next to the due date. Uses the progress the journey already worked out (no extra query)
+        // and the same App\Support\PoTiming as the list, the dashboard and the Delays page.
+        $journeyProgress = $data['journey']['progress'] !== null ? DeliveryProgress::tryFrom($data['journey']['progress']) : null;
+        $data['timing'] = PoTiming::badge(PoTiming::forPurchaseOrder($po, $journeyProgress));
 
         // "Your next step" for the person looking at the page, worked out from the arrays above (see App\Support\NextStepRule).
         $data['next_step'] = $this->nextStep($po, $data);

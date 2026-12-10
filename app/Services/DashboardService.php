@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Repositories\DashboardRepository;
 use App\Support\DeliveryTotals;
 use App\Support\Money;
+use App\Support\PoTiming;
 use App\Support\PropertyDocumentRule;
 use App\Support\RecentWindow;
 use Illuminate\Support\Carbon;
@@ -38,8 +39,8 @@ use Illuminate\Support\Collection;
  * PROVISIONAL definitions (listed as open questions in docs/PHASE-9-PLAN.md):
  *   overdue       a VERIFIED, OPEN PO whose stored due date (extensions included) is before today and that is not
  *                 fully delivered. Open question: due date or last scheduled date (CONTEXT.md open questions).
- *   past grace    DeliveryTiming::fromDaysLate(): more days late than mms.delivery.grace_period_days; while that is
- *                 null nothing is "past grace".
+ *   past grace    DeliveryTiming::fromDaysLate(): more days late than mms.delivery.grace_period_days (step 8.3a:
+ *                 provisional default 7); while that is null nothing is "past grace". Both through App\Support\PoTiming.
  *   transaction   a delivery (one IAR) that is not voided, counted on its date received.
  *   low-performing supplier   ranked by how many of its verified POs are overdue right now, shown with the share of
  *                 its verified POs; needs dashboard.supplier_min_pos verified POs. Late deliveries of POs that are
@@ -54,8 +55,7 @@ class DashboardService
      */
     public function build(User $user): array
     {
-        $timezone = (string) config('mms.display_timezone', 'Asia/Manila');
-        $today = Carbon::now($timezone)->startOfDay();
+        $today = PoTiming::today();
 
         $showStatus = $user->can('po.view');
         $showOverdue = $user->can('delay.view');
@@ -71,7 +71,7 @@ class DashboardService
             : collect();
 
         $overdueRows = ($showOverdue || $showSuppliers)
-            ? $this->overdueRows($verified, $today, $timezone)
+            ? $this->overdueRows($verified, $today)
             : collect();
 
         return [
@@ -109,28 +109,24 @@ class DashboardService
 
     /**
      * Overdue = past the due date and not fully delivered, newest problems (most days late) first.
+     * Step 8.3a: the days and the timing come from App\Support\PoTiming, the same function as the PO list badge, the PO page
+     * and the Delays page, so the numbers can never disagree.
      *
      * @param  Collection<int, array<string, mixed>>  $verified
      * @return Collection<int, array<string, mixed>>
      */
-    private function overdueRows(Collection $verified, Carbon $today, string $timezone): Collection
+    private function overdueRows(Collection $verified, Carbon $today): Collection
     {
-        $grace = config('mms.delivery.grace_period_days'); // null = not decided yet
+        $grace = PoTiming::graceDays();
 
         return $verified
-            ->filter(fn (array $po) => $po['due_date'] !== null && $po['progress'] !== DeliveryProgress::Full)
-            ->map(function (array $po) use ($today, $timezone, $grace) {
-                $due = Carbon::parse($po['due_date'], $timezone)->startOfDay();
-
-                // Whole days: both dates are midnight in the same timezone.
-                $daysLate = intdiv($today->getTimestamp() - $due->getTimestamp(), 86400);
-
-                // The same enum the Flow C indicator uses, so the PO list badge (8.3) and this page cannot disagree.
-                $timing = DeliveryTiming::fromDaysLate($daysLate, $grace === null ? null : (int) $grace);
-
-                return [...$po, 'days_late' => $daysLate, 'past_grace' => $timing === DeliveryTiming::PastGrace];
-            })
-            ->filter(fn (array $po) => $po['days_late'] > 0)
+            ->map(fn (array $po) => [...$po, 'timing' => PoTiming::compute($po['due_date'], $po['progress'], $today, $grace)])
+            ->filter(fn (array $po) => $po['timing'] !== null && $po['timing']['timing'] !== DeliveryTiming::OnTime)
+            ->map(fn (array $po) => [
+                ...$po,
+                'days_late' => $po['timing']['days_late'],
+                'past_grace' => $po['timing']['timing'] === DeliveryTiming::PastGrace,
+            ])
             ->sortByDesc('days_late')
             ->values();
     }
@@ -175,7 +171,8 @@ class DashboardService
         return [
             'total' => $overdueRows->count(),
             'past_grace' => $overdueRows->where('past_grace', true)->count(),
-            'grace_days' => config('mms.delivery.grace_period_days'),
+            'grace_days' => PoTiming::graceDays(),
+            'grace_provisional' => (bool) config('mms.delivery.grace_provisional', true),
             'can_open' => $canOpen,
             'rows' => $top->map(fn (array $po) => [
                 'id' => $po['id'],

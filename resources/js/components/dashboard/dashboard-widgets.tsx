@@ -71,7 +71,7 @@ export function OverdueWidget({ data }: { data: NonNullable<DashboardWidgets['ov
     const description =
         data.grace_days === null
             ? 'Verified POs past their due date and not fully delivered · grace period not set yet'
-            : `Verified POs past their due date and not fully delivered · grace period ${data.grace_days} days`;
+            : `Verified POs past their due date and not fully delivered · grace period ${data.grace_days} days${data.grace_provisional ? ' (provisional)' : ''}`;
 
     return (
         <WidgetCard title="Overdue POs" description={description}>

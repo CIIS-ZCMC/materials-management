@@ -17,7 +17,9 @@
 |                   Terminate may be requested; access then closes unless the
 |                   Head of MMS reopens it (Flow C). The final flowchart says
 |                   3 to 7 days. min/max hold that range; grace_period_days is
-|                   the value actually used (null = not chosen yet).
+|                   the value actually used (step 8.3a: provisional default 7,
+|                   MMS_GRACE_PERIOD_DAYS overrides it; grace_provisional marks
+|                   it unconfirmed). App\Support\PoTiming is the only reader.
 | delivery.term_counting   How the Delivery Term counts days: "calendar" or
 |                   "working" (working skips Sat/Sun; holidays come later).
 |                   Provisional until MMS confirms.
@@ -165,12 +167,16 @@ return [
         'grace_period_min_days' => 3,
         'grace_period_max_days' => 7,
 
-        // The value used. Not chosen yet (one fixed number, or set per PO
-        // inside the range?). Set MMS_GRACE_PERIOD_DAYS in .env once decided.
-        // While null, a late PO is "Overdue" and never "Past grace period".
+        // The value used (calendar days after the due date). Step 8.3a: PROVISIONAL default 7, the longest value of the
+        // flowchart's 3 to 7 range, so nothing becomes "past grace" earlier than needed (PHASE-8-PLAN C1, open question M7:
+        // one fixed number or per PO). MMS_GRACE_PERIOD_DAYS in .env overrides it. Read only through App\Support\PoTiming.
+        // A value of null (set in a test) means "not chosen": a late PO is then "Overdue" and never "Past grace period".
         'grace_period_days' => filled(env('MMS_GRACE_PERIOD_DAYS'))
             ? (int) env('MMS_GRACE_PERIOD_DAYS')
-            : null,
+            : 7,
+
+        // Step 8.3a: true while the grace value is not confirmed by MMS (the dashboard says "provisional").
+        'grace_provisional' => (bool) env('MMS_GRACE_PROVISIONAL', true),
 
         // "calendar" or "working". Provisional until MMS confirms.
         'term_counting' => env('MMS_DELIVERY_TERM_COUNTING', 'calendar'),
