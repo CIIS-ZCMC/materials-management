@@ -12,6 +12,7 @@ use App\Contracts\PropertyRepositoryInterface;
 use App\Contracts\PurchaseOrderProvider;
 use App\Contracts\PurchaseOrderRepositoryInterface;
 use App\Contracts\SupplierRepositoryInterface;
+use App\Contracts\TerminationRequestRepositoryInterface;
 use App\Contracts\UnitRepositoryInterface;
 use App\Contracts\UserRepositoryInterface;
 use App\Integrations\Personnel\LocalPersonnelDirectory;
@@ -31,6 +32,7 @@ use App\Repositories\PersonnelRepository;
 use App\Repositories\PropertyRepository;
 use App\Repositories\PurchaseOrderRepository;
 use App\Repositories\SupplierRepository;
+use App\Repositories\TerminationRequestRepository;
 use App\Repositories\UnitRepository;
 use App\Repositories\UserRepository;
 use Carbon\CarbonImmutable;
@@ -78,6 +80,12 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(
             PurchaseOrderRepositoryInterface::class,
             PurchaseOrderRepository::class,
+        );
+
+        // Step 8.1a: Flow A termination requests.
+        $this->app->bind(
+            TerminationRequestRepositoryInterface::class,
+            TerminationRequestRepository::class,
         );
 
         // Step 5.2: reads of delivery batches.

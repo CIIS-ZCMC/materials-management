@@ -26,6 +26,8 @@ namespace App\Support;
  *   can_review_payment, payment_can_start, eligible_deliveries, review_id, review_ready, can_prepare_dv, dv_id, dv_status, dv_printed,
  *   (step 7.3b, the Finance steps of the DV) can_handover (dv.forward), can_receive_dv (finance.receive), can_disburse_dv (finance.mark-disbursed),
  *   dv_handovers (how many handovers are recorded), dv_return_reason (Finance's remark on a returned DV)
+ *   (step 8.1a, Flow A) termination_stage (stage of the OPEN termination request: received|verified|for_approval|approved|null),
+ *   can_initiate_termination (cancel.initiate), can_decide_termination (TerminationRule::canDecide, cancel.finalize)
  *
  * THE ORDER OF THE WORK (the flow strip of the PO page): delivery -> delivery documents complete -> delivered quantities updated
  * (PO Reviewer) -> property documents (Inventory Team) -> payment review -> DV (draft, send) -> handover (Messenger) -> receipt and payment (Finance). So "Start a payment review" is only suggested when no
@@ -51,6 +53,7 @@ final class NextStepRule
             'uploaded' => self::uploaded($f),
             'escalated' => self::escalated($f),
             'verified' => self::verified($f),
+            'for_termination_approval' => self::forTerminationApproval($f),
             default => null,
         };
     }
@@ -121,6 +124,12 @@ final class NextStepRule
     /** @param  array<string, mixed>  $f */
     private static function verified(array $f): ?array
     {
+        // Step 8.1a: an open termination request comes first for the people who handle it (cancel.initiate). Everyone else keeps their
+        // normal step: the PO is still Verified and deliveries continue until the request is sent for approval.
+        if (($step = self::terminationSteps($f)) !== null) {
+            return $step;
+        }
+
         // Furthest along first: the DV (from Finance's payment back to the draft), then the payment review.
         if (self::filled($f, 'dv_id') && ($step = self::forDv($f)) !== null) {
             return $step;
@@ -192,6 +201,63 @@ final class NextStepRule
         }
 
         return self::deliverySteps($f);
+    }
+
+    /**
+     * Step 8.1a: a verified PO with an open termination request that is not sent yet: verify it, then send it for approval.
+     *
+     * @param  array<string, mixed>  $f
+     */
+    private static function terminationSteps(array $f): ?array
+    {
+        if (! self::on($f, 'can_initiate_termination')) {
+            return null;
+        }
+
+        return match ($f['termination_stage'] ?? null) {
+            'received' => self::action(
+                'verify_termination',
+                'Verify the termination request',
+                'An end-user asked for this PO to be terminated. Check the report or supporting information on the Termination tab, then press Verify.',
+                tab: 'termination',
+            ),
+            'verified' => self::action(
+                'send_termination',
+                'Send the termination request for approval',
+                'The request is verified. Press Send for approval on the Termination tab. The PO then waits for the approving authority and stops accepting deliveries.',
+                tab: 'termination',
+            ),
+            default => null,
+        };
+    }
+
+    /**
+     * Step 8.1a: the PO waits for the approving authority (HOPE / Head of MMS / MCC). A cancel.finalize holder records the decision;
+     * a cancel.initiate holder waits. Nobody else gets a banner (deliveries and payments are paused for them anyway).
+     *
+     * @param  array<string, mixed>  $f
+     */
+    private static function forTerminationApproval(array $f): ?array
+    {
+        if (self::on($f, 'can_decide_termination') && ($f['termination_stage'] ?? null) === 'for_approval') {
+            return self::action(
+                'record_termination_decision',
+                "Record the approving authority's decision",
+                'This PO was sent for termination approval. When the HOPE, the Head of MMS or the MCC decides, record the decision on the Termination tab: approved, or disapproved with the reason.',
+                tab: 'termination',
+            );
+        }
+
+        // Only when the PO really has a request waiting (a PO put in this status without one, e.g. by old dummy data, gets no banner).
+        if (self::on($f, 'can_initiate_termination') && ($f['termination_stage'] ?? null) === 'for_approval') {
+            return self::wait(
+                'waiting_authority',
+                'Waiting for the approving authority',
+                'The termination request was sent for approval. Nothing to do until the decision is recorded. You can still withdraw the request on the Termination tab.',
+            );
+        }
+
+        return null;
     }
 
     /**

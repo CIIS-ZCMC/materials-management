@@ -20,6 +20,7 @@ use App\Http\Controllers\PoPrintController;
 use App\Http\Controllers\PropertyDocumentController;
 use App\Http\Controllers\PropertyPrintController;
 use App\Http\Controllers\PurchaseOrderController;
+use App\Http\Controllers\TerminationRequestController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\UnitController;
 use App\Http\Controllers\DashboardController;
@@ -56,6 +57,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('{purchaseOrder}/verify', 'verify')->whereNumber('purchaseOrder')->name('verify');
             Route::post('{purchaseOrder}/escalate', 'escalate')->whereNumber('purchaseOrder')->name('escalate');
             Route::post('{purchaseOrder}/send-back', 'sendBack')->whereNumber('purchaseOrder')->name('send-back');
+        });
+
+    // Step 8.1a (Flow A): the Termination tab of the PO page. The section gate opens the PO pages; the Form Requests check
+    // cancel.initiate / cancel.finalize (403) and TerminationRequestService checks TerminationRule under the PO row lock.
+    // The controller refuses (404) a request that belongs to another PO.
+    Route::middleware('can:section.purchase-orders')
+        ->controller(TerminationRequestController::class)
+        ->prefix('purchase-orders/{purchaseOrder}/termination')
+        ->name('purchase-orders.termination.')
+        ->group(function () {
+            Route::post('/', 'store')->whereNumber('purchaseOrder')->name('store');
+            Route::post('{terminationRequest}/verify', 'verify')->whereNumber(['purchaseOrder', 'terminationRequest'])->name('verify');
+            Route::post('{terminationRequest}/send-for-approval', 'sendForApproval')->whereNumber(['purchaseOrder', 'terminationRequest'])->name('send-for-approval');
+            Route::post('{terminationRequest}/decision', 'decide')->whereNumber(['purchaseOrder', 'terminationRequest'])->name('decision');
+            Route::post('{terminationRequest}/withdraw', 'withdraw')->whereNumber(['purchaseOrder', 'terminationRequest'])->name('withdraw');
         });
 
     // Steps 4.2, 4.2b and 4.3: the Documents tab. The section gate opens the pages; PurchaseOrderPolicy

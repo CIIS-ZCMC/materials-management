@@ -644,6 +644,28 @@ return [
         ],
     ],
 
+    /*
+    | Flow A, termination requests (step 8.1a). PROVISIONAL (PHASE-8-PLAN T1 to T5, decision 68): MMS types in the end-user's
+    | request (cancel.initiate), verifies it, sends it for approval, and records the approving authority's decision
+    | (cancel.finalize; the authority does not log in). Approved = PO "For termination"; disapproved or withdrawn = back to
+    | Verified. kinds = the proposed outcome; the person who finalizes chooses in step 8.1b (T5).
+    */
+    'termination' => [
+        'provisional' => (bool) env('MMS_TERMINATION_PROVISIONAL', true),
+        'authorities' => [
+            'hope' => 'HOPE (Head of the Procuring Entity)',
+            'mms_head' => 'Head of MMS',
+            'mcc' => 'Medical Center Chief (MCC)',
+            'other' => 'Other',
+        ],
+        'kinds' => [
+            'cancelled' => 'Cancel (withdrawn by ZCMC)',
+            'terminated' => 'Terminate (supplier default)',
+        ],
+        'reason_min' => 5,
+        'reason_max' => 1000,
+    ],
+
     'audit' => [
         'subject_types' => [
             \App\Models\User::class => 'User',
@@ -663,6 +685,7 @@ return [
             \App\Models\DisbursementVoucher::class => 'Disbursement voucher',
             \App\Models\DvSeries::class => 'DV series',
             \App\Models\DvNumber::class => 'DV number',
+            \App\Models\TerminationRequest::class => 'Termination request',
         ],
 
         'fields' => [
@@ -697,6 +720,7 @@ return [
             'schedule' => 'Schedule dates',
             'quantities' => 'Delivery quantities',
             'extension' => 'Extension',
+            'termination' => 'Termination request',
             'documents' => 'Documents',
             'next_number' => 'Next IAR number',
             'iar_number' => 'IAR number',
@@ -781,6 +805,9 @@ return [
             'dv_returned' => 'DV returned by Finance',
             'dv_reopened' => 'DV reopened as draft',
             'po_closed' => 'PO closed',
+            'termination_requested' => 'Termination requested',
+            'termination_verified' => 'Termination request verified',
+            'termination_withdrawn' => 'Termination request withdrawn',
             'po_reopened' => 'PO open again',
             'dv_printed' => 'DV printed',
             'transmittal_printed' => 'IAR transmittal printed',

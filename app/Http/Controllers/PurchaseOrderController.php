@@ -33,6 +33,7 @@ use App\Services\PoExtensionService;
 use App\Services\PoHistoryService;
 use App\Services\PoReviewService;
 use App\Services\PurchaseOrderService;
+use App\Services\TerminationRequestService;
 use App\Support\DeliveryDocumentRule;
 use App\Support\DeliveryTotals;
 use App\Support\DisplayTime;
@@ -44,6 +45,7 @@ use App\Support\PoDocumentRule;
 use App\Support\PoTiming;
 use App\Support\PropertyDocumentRule;
 use App\Support\ScheduleSplit;
+use App\Support\TerminationRule;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -65,6 +67,7 @@ class PurchaseOrderController extends Controller
         private readonly DeliveryService $deliveries,
         private readonly PaymentReviewService $payments,
         private readonly DisbursementVoucherService $vouchers,
+        private readonly TerminationRequestService $terminations,
     ) {}
 
     public function index(Request $request): Response
@@ -385,6 +388,8 @@ class PurchaseOrderController extends Controller
             'payment' => $payment,
             // Step 7.3b: the "Payments" tab (every DV of this PO, Finance data, paid / unpaid per delivery). null = the person may not read DVs.
             'dv_payments' => $this->vouchers->poPayments($po, request()->user()),
+            // Step 8.1a: the Termination tab (Flow A). null = the person holds no cancel.* permission and the PO has no request: no tab.
+            'termination' => $this->terminations->panel($po, request()->user()),
             // The progress bar at the top of the PO page: how far this PO has got. Facts only; the page works out the steps.
             // The review id follows the payment-review gate; the DV id and number also go to everyone who may read DVs (Messenger, Finance).
             'journey' => $this->journey(
@@ -514,6 +519,10 @@ class PurchaseOrderController extends Controller
             'can_disburse_dv' => $user->can('finance.mark-disbursed'),
             'dv_handovers' => (int) ($dv['handovers'] ?? 0),
             'dv_return_reason' => $dv['return_reason'] ?? null,
+            // Step 8.1a: Flow A. The stage of the open termination request (TerminationRule::stage(), from the tab data), and who may act.
+            'termination_stage' => $data['termination']['open']['stage']['value'] ?? null,
+            'can_initiate_termination' => TerminationRule::canInitiate($user),
+            'can_decide_termination' => TerminationRule::canDecide($user),
         ]);
     }
 

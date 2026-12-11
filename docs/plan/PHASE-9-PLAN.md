@@ -16,7 +16,7 @@ Written without PHP in the writing session: run the tests first (see STEP-9.1-NO
 | Widget | Status | Who sees it | Data source | Filled by |
 |---|---|---|---|---|
 | Open POs (stat card) + Open POs by status + Verified POs by delivery progress | BUILT | `po.view` | `purchase_orders`, `DeliveryTotals::progressFor()` | 9.1 |
-| Overdue POs (list + stat card) | BUILT | `delay.view` | verified, open POs; due date; `DeliveryTotals` | 9.1 (grace display: 8.3 may refine) |
+| Overdue POs (list + stat card) | BUILT | `delay.view` | verified, open POs; due date; `DeliveryTotals` | 9.1; since 8.3a the days and the past-grace split come from `PoTiming` (grace 7, provisional) |
 | Deliveries today + per-day chart | BUILT | `po.view` | `deliveries` (not voided), `date_received` | 9.1 |
 | Top low-performing suppliers | BUILT (provisional measure) | section `suppliers` | overdue POs per supplier | 9.1 (refine with 8.x) |
 | Property documentation pending | BUILT | section `property-documents` | `delivery_items`, `property_decisions`, `property_documents`, `PropertyBand::documents()` | 9.1 |
@@ -35,8 +35,8 @@ Written without PHP in the writing session: run the tests first (see STEP-9.1-NO
 > the user lacks the permission), a type in `dashboard-types.ts`, a component in `dashboard-widgets.tsx`, and a test
 > in `DashboardTest`. Do not change the access rule of the dashboard page itself.
 
-Step 8.3 also fills the empty `OverdueBadgeSlot` on the PO list; it should use `DeliveryTiming` too (see open
-question 1).
+DONE in 8.3a (2026-12-11): `App\Support\PoTiming` holds the overdue logic (moved out of `DashboardService`), and the
+PO list badge (`OverdueBadgeSlot`), the PO page badge and the Delays page use the same function (CONTEXT.md decision 67).
 
 ## PROVISIONAL definitions (config or code, all easy to change; none stored)
 1. **Overdue** = verified, open PO, stored due date (extensions included) before today, not fully delivered.
@@ -44,7 +44,8 @@ question 1).
    Days late are counted here from the stored due date and classified by `DeliveryTiming`; when 8.3 fills the PO list
    badge, both must use the same due date.
 2. **Past grace** = `DeliveryTiming::fromDaysLate()` (the Flow C enum): more days late than
-   `mms.delivery.grace_period_days`. While that is null (not decided), nothing is past grace and the card says so.
+   `mms.delivery.grace_period_days`. Since 8.3a the default is 7 (PROVISIONAL; `grace_provisional` adds "(provisional)"
+   to the card). Set to null, nothing is past grace and the card says so.
 3. **Transaction** = one delivery (one IAR) that is not voided, counted on its date received. OPEN QUESTION:
    does MMS mean deliveries, POs created, or amounts of money?
 4. **Low-performing supplier** = most overdue POs right now, shown with their share of the supplier's verified POs;
@@ -62,12 +63,12 @@ question 1).
 | Pass | What | Status |
 |---|---|---|
 | 1 | PO page: banner, tab dot, `?tab=`; rule for the PO and for a delivery; `DeliveryController` sends `next_step` | DONE 2026-12-03 (21 + 5 tests passed, browser check working) |
-| 2 | Banner on the Deliveries page (by-hand edit of `deliveries/show.tsx`); Property documents list and line page (decide, issue PAR/Sub-PAR or ICS, print, "next pending line"); DV & Finance pages (queue banner, DV page: the IAR transmittal once 7.2b exists) | NOT built; prompt `PROMPT-9.1c-pass2.md` |
+| 2 | Banner on the Deliveries page (by-hand edit of `deliveries/show.tsx`); Property documents list and line page (decide, issue PAR/Sub-PAR or ICS, print, "next pending line"); DV & Finance pages (queue banner, DV page: the IAR transmittal once 7.2b exists) | DONE 2026-12-09 (NextStepRuleTest 39; whole run of 135 tests passed; browser check by the user: working) |
 | 3 | Dashboard card "Waiting for you" (counts per step, gated like the 9.1 widgets, each count links to the PO list or page) and a PO list filter "waiting for me" | NOT built |
 
 **Rules for every later step (add to the prompt of 7.2b, 7.3, 8.1, 8.2, 8.3):** add the steps of your new screen to `NextStepRule` (a case, a fact, a test in `NextStepRuleTest`), pass the fact from the controller that already builds the page, never add a permission for it, and keep the order of the work (delivery, documents complete, delivered quantities, property documents, payment review, DV).
 
-**Added by 7.2b (2026-12-06):** the step `send_dv` (a printed draft DV: "Send the DV to Finance processing"; fact `dv_printed`, one case and one test). Passes 2 and 3 were postponed until 7.2b was done and are still NOT built.
+**Added by 7.2b (2026-12-06):** the step `send_dv` (a printed draft DV: "Send the DV to Finance processing"; fact `dv_printed`, one case and one test). Passes 2 and 3 were postponed until 7.2b was done. Pass 2 was built 2026-12-09; pass 3 is still NOT built (parked until the Phase 8 steps exist, PHASE-8-PLAN.md section 9).
 
 **7.3a (2026-12-07) added no step to `NextStepRule`.** 7.3b (BUILT 2026-12-08) adds four: Messenger records the handover (DV For Finance processing, no handover yet), Finance confirms receipt, Cashier marks the payment disbursed, DV Processor reopens a returned DV. Facts come from the controller that already builds the PO page. Note for pass 2 (DV & Finance pages): since the 7.3a menu fix, Messenger and Finance land on the DV list, not on the queue page, so a banner there belongs on the DV list and the DV page.
 

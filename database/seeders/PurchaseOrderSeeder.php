@@ -9,9 +9,11 @@ use App\Models\ItemCategory;
 use App\Models\PoScheduleItem;
 use App\Models\PurchaseOrder;
 use App\Models\Supplier;
+use App\Models\TerminationRequest;
 use App\Models\Unit;
 use App\Models\User;
 use App\Support\DueDate;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -33,6 +35,13 @@ use Illuminate\Support\Collection;
  * Step 3.3c: every fourth PO that has dates also gets a split of each line's quantity per delivery
  * column (the first column "within the delivery term" plus one per date; zeros included), built so
  * it follows the real rules: every line adds up exactly and every date delivers something.
+ *
+ * Step 8.1a: every PO seeded in a termination status also gets its termination request (Flow A), so no PO sits in
+ * such a status without one (the PO page could not move it on otherwise):
+ *   for_termination_approval  a request sent for approval (stage "Waiting for approval")
+ *   for_termination           an approved request (stage "Approved"; step 8.1b continues from here)
+ *   cancelled / terminated    a finalized request with the matching outcome (the 8.1b columns, filled the simple way)
+ * Dates follow the request: received a few days after the due date, then verified, sent and decided on the next days.
  *
  * Due-date bands are approximate: with term_counting = "working" the due date
  * can land a day or two before the band's target.
@@ -92,6 +101,16 @@ class PurchaseOrderSeeder extends Seeder
 
     /** @var Collection<string, int> */
     private Collection $unitIds;
+
+    /** Step 8.1a: who asks for a termination and why (demo data only). */
+    private const TERMINATION_OFFICES = ['Pharmacy', 'Laboratory', 'Radiology', 'Operating Room', 'Engineering', 'Dietary'];
+
+    private const TERMINATION_REASONS = [
+        'Supplier did not deliver after the grace period.',
+        'Supplier failed to deliver the remaining items despite reminders.',
+        'Items are no longer needed; the end-user withdrew the requirement.',
+        'Supplier informed in writing that it cannot deliver the brand offered.',
+    ];
 
     private ?User $reviewer = null;
 
@@ -208,6 +227,8 @@ class PurchaseOrderSeeder extends Seeder
             $this->createSplit($po);
         }
 
+        $this->createTermination($po, $status, $due);
+
         if ($withExtension) {
             $po->extensions()->create([
                 'extra_days' => $extraDays,
@@ -219,6 +240,78 @@ class PurchaseOrderSeeder extends Seeder
                 'new_due_date' => $due,
             ]);
         }
+    }
+
+    /**
+     * Step 8.1a: the termination request behind a PO seeded in a termination status (see the class comment).
+     * Written directly because this is seed data; real requests go through TerminationRequestService.
+     */
+    private function createTermination(PurchaseOrder $po, PurchaseOrderStatus $status, ?CarbonInterface $due): void
+    {
+        $stage = match ($status) {
+            PurchaseOrderStatus::ForTerminationApproval => 'for_approval',
+            PurchaseOrderStatus::ForTermination => 'approved',
+            PurchaseOrderStatus::Cancelled, PurchaseOrderStatus::Terminated => 'finalized',
+            default => null,
+        };
+
+        if ($stage === null || $this->reviewer === null) {
+            return;
+        }
+
+        // Received 2 to 6 days after the due date, but never later than 6 days ago, so every next step stays in the past.
+        $latest = Carbon::today()->subDays(6);
+        $requested = $due !== null ? $due->copy()->addDays(fake()->numberBetween(2, 6))->min($latest) : $latest->copy()->subDays(4);
+        $at = fn (int $days, int $hour) => $requested->copy()->addDays($days)->setTime($hour, fake()->numberBetween(0, 59));
+        $outcome = $status === PurchaseOrderStatus::Cancelled ? 'cancelled' : 'terminated';
+        $authority = fake()->randomElement(['hope', 'mms_head', 'mcc']);
+        $id = $this->reviewer->id;
+
+        $attributes = [
+            'purchase_order_id' => $po->id,
+            'origin' => 'manual',
+            'proposed_kind' => fake()->randomElement([null, 'terminated', $outcome]),
+            'requester_name' => fake()->name(),
+            'requester_office' => fake()->randomElement(self::TERMINATION_OFFICES),
+            'requested_on' => $requested->toDateString(),
+            'reason' => fake()->randomElement(self::TERMINATION_REASONS),
+            'support_note' => fake()->randomElement(['Monitoring report attached to the memo.', 'Delivery monitoring sheet of the end-user.', null]),
+            'recorded_by' => $id,
+            'verified_at' => $at(1, 9),
+            'verified_by' => $id,
+            'verification_note' => fake()->randomElement(['Report checked against the delivery records.', null]),
+            'sent_for_approval_at' => $at(2, 10),
+            'sent_for_approval_by' => $id,
+            'rule_provisional' => true,
+            'created_at' => $requested->copy()->setTime(8, 30),
+            'updated_at' => $at(2, 10),
+        ];
+
+        if ($stage !== 'for_approval') {
+            $attributes += [
+                'decision' => 'approved',
+                'authority' => $authority,
+                'decided_on' => $requested->copy()->addDays(4)->toDateString(),
+                'decision_reference' => sprintf('Memo %d-%03d', Carbon::today()->year, fake()->numberBetween(1, 400)),
+                'decided_at' => $at(4, 14),
+                'decided_by' => $id,
+                'updated_at' => $at(4, 14),
+            ];
+        }
+
+        if ($stage === 'finalized') {
+            $attributes += [
+                'legal_requested_at' => $at(5, 9),
+                'legal_requested_by' => $id,
+                'notice_received_on' => $requested->copy()->addDays(6)->min(Carbon::today())->toDateString(),
+                'outcome' => $outcome,
+                'finalized_at' => $at(6, 15)->min(now()),
+                'finalized_by' => $id,
+            ];
+            $attributes['updated_at'] = $attributes['finalized_at'];
+        }
+
+        TerminationRequest::query()->forceCreate($attributes);
     }
 
     /**

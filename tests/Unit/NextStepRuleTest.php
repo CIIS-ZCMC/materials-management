@@ -416,4 +416,42 @@ class NextStepRuleTest extends TestCase
         $this->assertStringContainsString('only after the DV is printed', NextStepRule::forDvPage(['dv_id' => 5, 'dv_status' => 'draft', 'can_prepare_dv' => true])['message']);
         $this->assertNull(NextStepRule::forDvPage(['dv_id' => 5, 'dv_status' => 'voided', 'can_prepare_dv' => true]));
     }
+
+    // ---- Step 8.1a: Flow A, termination requests -----------------------------------------
+
+    public function test_term_an_open_request_asks_the_initiator_to_verify_then_send_it(): void
+    {
+        $verify = NextStepRule::resolve('verified', ['can_initiate_termination' => true, 'termination_stage' => 'received', 'can_encode' => true]);
+        $send = NextStepRule::resolve('verified', ['can_initiate_termination' => true, 'termination_stage' => 'verified']);
+
+        $this->assertSame('verify_termination', $verify['key']);
+        $this->assertSame('action', $verify['tone']);
+        $this->assertSame('termination', $verify['tab']);
+        $this->assertSame('send_termination', $send['key']);
+        $this->assertSame('termination', $send['tab']);
+    }
+
+    public function test_term_people_without_cancel_initiate_keep_their_normal_step(): void
+    {
+        $normal = NextStepRule::resolve('verified', ['can_encode' => true, 'has_deliveries' => false]);
+        $withRequest = NextStepRule::resolve('verified', ['can_encode' => true, 'has_deliveries' => false, 'termination_stage' => 'received']);
+
+        $this->assertSame($normal, $withRequest);
+    }
+
+    public function test_term_waiting_for_approval_asks_the_decider_and_tells_the_initiator_to_wait(): void
+    {
+        $decider = NextStepRule::resolve('for_termination_approval', ['can_decide_termination' => true, 'termination_stage' => 'for_approval']);
+        $initiator = NextStepRule::resolve('for_termination_approval', ['can_initiate_termination' => true, 'termination_stage' => 'for_approval']);
+        $both = NextStepRule::resolve('for_termination_approval', ['can_initiate_termination' => true, 'can_decide_termination' => true, 'termination_stage' => 'for_approval']);
+
+        $this->assertSame('record_termination_decision', $decider['key']);
+        $this->assertSame('termination', $decider['tab']);
+        $this->assertSame('waiting_authority', $initiator['key']);
+        $this->assertSame('wait', $initiator['tone']);
+        $this->assertSame('record_termination_decision', $both['key']);
+        $this->assertNull(NextStepRule::resolve('for_termination_approval', ['can_verify' => true]));
+        // A PO in this status without a request (old dummy data): no banner, not even "waiting".
+        $this->assertNull(NextStepRule::resolve('for_termination_approval', ['can_initiate_termination' => true, 'can_decide_termination' => true]));
+    }
 }

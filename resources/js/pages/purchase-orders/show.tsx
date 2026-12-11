@@ -1,5 +1,5 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { ArrowLeft, Pencil } from 'lucide-react';
+import { ArrowLeft, Ban, Pencil } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { PoDeliveriesData } from '@/components/deliveries/delivery-types';
 import PoDeliveriesPanel from '@/components/deliveries/po-deliveries-panel';
@@ -24,6 +24,8 @@ import PoPrintButton from '@/components/purchase-orders/po-print-button';
 import PoReviewActions from '@/components/purchase-orders/po-review-actions';
 import PoProgressBadge from '@/components/purchase-orders/po-progress-badge';
 import PoSubmitButton from '@/components/purchase-orders/po-submit-button';
+import PoTerminationPanel from '@/components/purchase-orders/po-termination-panel';
+import type { TerminationData } from '@/components/purchase-orders/po-termination-panel';
 import RecordExtensionDialog from '@/components/purchase-orders/record-extension-dialog';
 import type { ScheduleSplitData } from '@/components/purchase-orders/schedule-split-editor';
 import ResponsiveList from '@/components/responsive-list';
@@ -96,6 +98,8 @@ type PurchaseOrder = {
     payment: PoPaymentData;
     // Step 7.3b: the Payments tab (DVs, Finance steps, paid / unpaid per delivery). null = the person may not read DVs: no tab.
     dv_payments: PoPaymentsData | null;
+    // Step 8.1a: the Termination tab (Flow A). null = the person holds no cancel.* permission and the PO has no request: no tab.
+    termination: TerminationData | null;
     journey: PoJourney;
     // "Your next step" for the person looking at the page (App\Support\NextStepRule), or null when there is nothing for them to do.
     next_step: NextStep | null;
@@ -110,6 +114,7 @@ const TABS = [
     { key: 'deliveries', label: 'Deliveries' },
     { key: 'documents', label: 'Documents' },
     { key: 'payments', label: 'Payments' },
+    { key: 'termination', label: 'Termination' },
     { key: 'history', label: 'History' },
 ] as const;
 
@@ -244,7 +249,9 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
 
     // React state: which tab is open. Changing it re-draws the page without reloading it.
     // The Payments tab exists only when the server sent its data (the person may read DVs).
-    const tabs = TABS.filter((t) => t.key !== 'payments' || po.dv_payments !== null);
+    // The Termination tab exists only when the server sent its data (step 8.1a).
+    const tabs = TABS.filter((t) => (t.key !== 'payments' || po.dv_payments !== null) && (t.key !== 'termination' || po.termination !== null));
+    const openTermination = po.termination?.open ?? null;
     const [tab, setTab] = useState<TabKey>(() => (tabs.some((t) => t.key === requestedTab) ? (requestedTab as TabKey) : 'details'));
     const tabLabels = Object.fromEntries(TABS.map((t) => [t.key, t.label]));
 
@@ -305,6 +312,22 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                         <p className="mt-1 text-xs text-muted-foreground">
                             {po.escalation.by ?? 'Unknown user'} · {po.escalation.at}
                         </p>
+                    </div>
+                )}
+
+                {/* Step 8.1a: an open termination request is shown on every tab, with a link to the Termination tab. */}
+                {openTermination && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+                        <p>
+                            <Ban className="mr-1 inline size-4" />
+                            <span className="font-medium">Termination request #{openTermination.id}:</span> {openTermination.stage.label}
+                            {openTermination.authority ? ` (${openTermination.authority})` : ''}
+                        </p>
+                        {tab !== 'termination' && (
+                            <Button size="sm" variant="outline" onClick={() => setTab('termination')}>
+                                Open the Termination tab
+                            </Button>
+                        )}
                     </div>
                 )}
 
@@ -412,6 +435,9 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                 {tab === 'documents' && <PoDocumentsPanel poId={po.id} isDraft={po.status.value === 'draft'} documents={po.documents} />}
 
                 {tab === 'payments' && po.dv_payments && <PoPaymentsPanel data={po.dv_payments} />}
+
+                {/* Step 8.1a: Flow A, the Recommendation to Terminate, its verification and the approving authority's decision. */}
+                {tab === 'termination' && po.termination && <PoTerminationPanel poId={po.id} poNumber={po.po_number} data={po.termination} />}
 
                 {tab === 'history' && <PoHistoryList entries={po.history} />}
             </div>
