@@ -166,12 +166,15 @@ class PoDocumentController extends Controller
     /**
      * A document of another PO is "not found", whatever the person's permissions. Step 5.3: so is a file of a
      * DELIVERY for every PO-level action (void, replace, move, remove); those files have their own routes and rules.
-     * Only the View route passes allowDelivery.
+     * Only the View route passes allowDelivery. Step 8.1b: a termination file is "not found" on every PO route.
      */
     private function ensureBelongs(PurchaseOrder $purchaseOrder, PoDocument $document, bool $allowDelivery = false): void
     {
         abort_unless($document->purchase_order_id === $purchaseOrder->id, 404);
         abort_if(! $allowDelivery && $document->delivery_id !== null, 404);
+        // Step 8.1b: a termination file (Notice of Termination, supporting documents) is never reached through a PO route,
+        // not even View; it has its own routes on the Termination tab (TerminationRequestController).
+        abort_if($document->termination_request_id !== null, 404);
     }
 
     /**

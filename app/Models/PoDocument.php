@@ -13,6 +13,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $purchase_order_id
  * @property int|null $delivery_id
+ * @property int|null $termination_request_id
  * @property PoDocumentType $type
  * @property string $original_name
  * @property string $stored_path
@@ -30,6 +31,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property-read PurchaseOrder $purchaseOrder
  * @property-read Delivery|null $delivery
+ * @property-read TerminationRequest|null $terminationRequest
  * @property-read User $uploader
  *
  * Not mass-assignable on purpose: status, void_reason, voided_by, voided_at (only
@@ -42,6 +44,7 @@ use Illuminate\Support\Carbon;
 #[Fillable([
     'purchase_order_id',
     'delivery_id',
+    'termination_request_id',
     'type',
     'original_name',
     'stored_path',
@@ -89,6 +92,17 @@ class PoDocument extends Model
     public function delivery(): BelongsTo
     {
         return $this->belongsTo(Delivery::class);
+    }
+
+    /**
+     * The termination request this file belongs to (step 8.1b: Notice of Termination, supporting documents); null otherwise.
+     * Such a file is never part of the PO Bundle or the combined PDF.
+     *
+     * @return BelongsTo<TerminationRequest, $this>
+     */
+    public function terminationRequest(): BelongsTo
+    {
+        return $this->belongsTo(TerminationRequest::class);
     }
 
     /**

@@ -454,4 +454,38 @@ class NextStepRuleTest extends TestCase
         // A PO in this status without a request (old dummy data): no banner, not even "waiting".
         $this->assertNull(NextStepRule::resolve('for_termination_approval', ['can_initiate_termination' => true, 'can_decide_termination' => true]));
     }
+
+    // ---- Step 8.1b: Flow A, Legal, Notice of Termination, finalize ------------------------
+
+    public function test_term_approved_request_asks_the_initiator_to_send_it_to_legal(): void
+    {
+        $step = NextStepRule::resolve('for_termination', ['can_initiate_termination' => true, 'termination_stage' => 'approved']);
+
+        $this->assertSame('send_to_legal', $step['key']);
+        $this->assertSame('termination', $step['tab']);
+        // A decider who cannot initiate has nothing to do before Legal was asked.
+        $this->assertNull(NextStepRule::resolve('for_termination', ['can_decide_termination' => true, 'termination_stage' => 'approved']));
+    }
+
+    public function test_term_with_legal_asks_for_the_notice_then_for_the_finalize(): void
+    {
+        $facts = ['can_decide_termination' => true, 'termination_stage' => 'with_legal'];
+
+        $this->assertSame('upload_notice', NextStepRule::resolve('for_termination', $facts)['key']);
+        $this->assertSame('finalize_termination', NextStepRule::resolve('for_termination', [...$facts, 'termination_has_notice' => true])['key']);
+    }
+
+    public function test_term_with_legal_tells_a_initiator_without_decide_to_wait(): void
+    {
+        $wait = NextStepRule::resolve('for_termination', ['can_initiate_termination' => true, 'termination_stage' => 'with_legal']);
+
+        $this->assertSame('waiting_legal', $wait['key']);
+        $this->assertSame('wait', $wait['tone']);
+    }
+
+    public function test_term_for_termination_without_a_request_or_permission_has_no_banner(): void
+    {
+        $this->assertNull(NextStepRule::resolve('for_termination', ['can_initiate_termination' => true, 'can_decide_termination' => true]));
+        $this->assertNull(NextStepRule::resolve('for_termination', ['can_encode' => true, 'termination_stage' => 'with_legal']));
+    }
 }

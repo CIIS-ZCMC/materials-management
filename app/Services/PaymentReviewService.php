@@ -6,7 +6,6 @@ use App\Enums\DvStatus;
 use App\Contracts\PropertyRepositoryInterface;
 use App\Enums\DeliveryStatus;
 use App\Enums\PaymentReviewStatus;
-use App\Enums\PurchaseOrderStatus;
 use App\Exceptions\InvalidStatusTransition;
 use App\Models\Delivery;
 use App\Models\PaymentReview;
@@ -47,7 +46,7 @@ class PaymentReviewService
     public function waitingCounts(): array
     {
         $eligibleIds = array_keys($this->eligiblePoCounts());
-        $readyIds = PurchaseOrder::query()->open()->where('status', PurchaseOrderStatus::Verified->value)->whereIn('id', $eligibleIds)->pluck('id')->all();
+        $readyIds = PurchaseOrder::query()->open()->whereIn('status', PaymentReadinessRule::payableStatusValues())->whereIn('id', $eligibleIds)->pluck('id')->all();
         $blocked = $readyIds === [] ? 0 : count(app(PropertyRepositoryInterface::class)->purchaseOrdersWithPending($readyIds));
 
         $open = PaymentReview::query()
@@ -73,7 +72,7 @@ class PaymentReviewService
 
         $readyQuery = PurchaseOrder::query()
             ->open()
-            ->where('status', PurchaseOrderStatus::Verified->value)
+            ->whereIn('status', PaymentReadinessRule::payableStatusValues())
             ->whereIn('id', array_keys($eligible))
             ->with('supplier:id,name')
             ->orderBy('po_number');
@@ -113,7 +112,7 @@ class PaymentReviewService
         return [
             'tab' => $tab,
             'counts' => [
-                'ready' => PurchaseOrder::query()->open()->where('status', PurchaseOrderStatus::Verified->value)->whereIn('id', array_keys($eligible))->count(),
+                'ready' => PurchaseOrder::query()->open()->whereIn('status', PaymentReadinessRule::payableStatusValues())->whereIn('id', array_keys($eligible))->count(),
                 'open' => PaymentReview::query()->where('status', PaymentReviewStatus::Open->value)->count(),
             ],
             'rows' => $rows,

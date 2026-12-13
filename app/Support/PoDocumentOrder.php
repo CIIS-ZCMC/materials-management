@@ -18,7 +18,8 @@ use Illuminate\Support\Collection;
  * Which delivery files are IN the PDF is config('mms.documents.delivery_in_pdf'):
  *   on_upload      (default) every active delivery file, unless its delivery is voided
  *   when_complete  only the files of a delivery that is "Documents complete"
- * A voided delivery never contributes pages. Voided documents are never in the PDF.
+ * A voided delivery never contributes pages. Voided documents are never in the PDF. Step 8.1b: termination files
+ * (termination_request_id set) are never in the PDF.
  */
 final class PoDocumentOrder
 {
@@ -34,6 +35,11 @@ final class PoDocumentOrder
     /** Whether this ACTIVE document belongs in the combined PDF. Needs the "delivery" relation loaded for delivery files. */
     public static function included(PoDocument $document): bool
     {
+        // Step 8.1b: the files of a termination request (Notice of Termination, supporting documents) are never merged.
+        if ($document->termination_request_id !== null) {
+            return false;
+        }
+
         if ($document->delivery_id === null) {
             return true;
         }

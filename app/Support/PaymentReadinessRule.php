@@ -281,15 +281,44 @@ final class PaymentReadinessRule
         return null;
     }
 
-    /** A review can be started only for a verified, open PO. The Policy and the Service both ask. */
+    /**
+     * Step 8.1b: the PO statuses whose delivered goods may still be paid (config dv.payable_po_statuses; default verified,
+     * cancelled, terminated). Unknown values in the config are ignored; an empty list falls back to verified only.
+     *
+     * @return list<PurchaseOrderStatus>
+     */
+    public static function payableStatuses(): array
+    {
+        $statuses = collect((array) config('mms.dv.payable_po_statuses', [PurchaseOrderStatus::Verified->value]))
+            ->map(fn ($value) => PurchaseOrderStatus::tryFrom((string) $value))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        return $statuses === [] ? [PurchaseOrderStatus::Verified] : $statuses;
+    }
+
+    /** @return list<string> the same list as stored strings, for queries */
+    public static function payableStatusValues(): array
+    {
+        return array_map(fn (PurchaseOrderStatus $s) => $s->value, self::payableStatuses());
+    }
+
+    public static function isPayableStatus(PurchaseOrderStatus $status): bool
+    {
+        return in_array($status, self::payableStatuses(), true);
+    }
+
+    /** A review can be started only for an open PO in a payable status (verified; cancelled or terminated since 8.1b). */
     public static function createBlockReason(PurchaseOrder $po): ?string
     {
         if ($po->isClosed()) {
             return 'This PO is closed, so no payment review can be started.';
         }
 
-        if ($po->status !== PurchaseOrderStatus::Verified) {
-            return 'A payment review can be started only for a verified PO. This PO is "'.$po->status->label().'".';
+        if (! self::isPayableStatus($po->status)) {
+            return 'A payment review can be started only for a verified PO (or one that was cancelled or terminated with deliveries left to pay). This PO is "'.$po->status->label().'".';
         }
 
         return null;
@@ -553,8 +582,8 @@ final class PaymentReadinessRule
             return ['subjects' => [$po->id], 'reason' => 'The PO is closed.'];
         }
 
-        if ($po->status !== PurchaseOrderStatus::Verified) {
-            return ['subjects' => [$po->id], 'reason' => 'The PO must be verified; it is "'.$po->status->label().'".'];
+        if (! self::isPayableStatus($po->status)) {
+            return ['subjects' => [$po->id], 'reason' => 'The PO must be verified (or cancelled or terminated with deliveries left to pay); it is "'.$po->status->label().'".'];
         }
 
         return ['subjects' => [], 'reason' => null];

@@ -16,7 +16,8 @@ use App\Models\PurchaseOrder;
  * stage "po"        types that may be chosen in the PO upload form (the PO Bundle and its extras).
  * stage "delivery"  DR, OR, IAR, Notice of Delivery, Advance Notice Letter: chosen in the documents panel of a
  *                   DELIVERY (step 5.3), never in the PO upload form. Required ones are the completeness gate.
- * stage "exception" Flow A documents: not selectable anywhere yet.
+ * stage "exception" Flow A documents (step 8.1b): chosen ONLY on the Termination tab of the PO page (terminationTypes()),
+ *                   stored with termination_request_id, never merged into the combined PDF.
  * A type may list several stages (stage => ['po', 'delivery']). entries() keeps 'stage' = the first one (old
  * callers) and adds 'stages' = all of them.
  *
@@ -146,6 +147,31 @@ final class PoDocumentChecklist
         return self::entry($key)['sort'] ?? PHP_INT_MAX;
     }
 
+    /**
+     * Step 8.1b: the types a TERMINATION REQUEST accepts (stage "exception"), in the configured order.
+     *
+     * @return list<array{key: string, label: string}>
+     */
+    public static function terminationTypes(): array
+    {
+        return array_values(array_map(
+            fn (array $entry) => ['key' => $entry['key'], 'label' => $entry['label']],
+            array_filter(self::entries(), fn (array $entry) => in_array(self::STAGE_EXCEPTION, $entry['stages'], true)
+                && $entry['key'] !== 'pull_out_form'), // Flow B (step 8.2b), not a termination document
+        ));
+    }
+
+    public static function isTerminationType(string $key): bool
+    {
+        foreach (self::terminationTypes() as $type) {
+            if ($type['key'] === $key) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static function isSelectable(string $key): bool
     {
         foreach (self::selectable() as $type) {
@@ -171,6 +197,7 @@ final class PoDocumentChecklist
         $counts = PoDocument::query()
             ->where('purchase_order_id', $po->getKey())
             ->whereNull('delivery_id') // delivery files have their own checklist (step 5.3)
+            ->whereNull('termination_request_id') // termination files belong to the Termination tab (step 8.1b)
             ->where('status', PoDocumentStatus::Active->value)
             ->selectRaw('type, count(*) as total')
             ->groupBy('type')

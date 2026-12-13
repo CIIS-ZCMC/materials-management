@@ -24,6 +24,7 @@ use App\Http\Controllers\TerminationRequestController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\UnitController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\CancellationController;
 use App\Http\Controllers\DelayController;
 use Illuminate\Support\Facades\Route;
 
@@ -72,6 +73,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('{terminationRequest}/send-for-approval', 'sendForApproval')->whereNumber(['purchaseOrder', 'terminationRequest'])->name('send-for-approval');
             Route::post('{terminationRequest}/decision', 'decide')->whereNumber(['purchaseOrder', 'terminationRequest'])->name('decision');
             Route::post('{terminationRequest}/withdraw', 'withdraw')->whereNumber(['purchaseOrder', 'terminationRequest'])->name('withdraw');
+            // Step 8.1b: Legal, the Notice of Termination and the other documents, finalize (Cancelled / Terminated).
+            Route::post('{terminationRequest}/send-to-legal', 'sendToLegal')->whereNumber(['purchaseOrder', 'terminationRequest'])->name('send-to-legal');
+            Route::post('{terminationRequest}/documents', 'storeDocuments')->whereNumber(['purchaseOrder', 'terminationRequest'])->name('documents.store');
+            Route::post('{terminationRequest}/documents/{document}/void', 'voidDocument')->whereNumber(['purchaseOrder', 'terminationRequest', 'document'])->name('documents.void');
+            Route::get('{terminationRequest}/documents/{document}/file', 'file')->whereNumber(['purchaseOrder', 'terminationRequest', 'document'])->name('documents.file');
+            Route::post('{terminationRequest}/finalize', 'finalize')->whereNumber(['purchaseOrder', 'terminationRequest'])->name('finalize');
         });
 
     // Steps 4.2, 4.2b and 4.3: the Documents tab. The section gate opens the pages; PurchaseOrderPolicy
@@ -285,7 +292,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('reports.index');
 
     Route::prefix('exceptions')->name('exceptions.')->group(function () {
-        Route::inertia('cancellations', 'exceptions/cancellations/index')
+        Route::get('cancellations', [CancellationController::class, 'index'])
             ->middleware('can:section.cancellations')
             ->name('cancellations.index');
 

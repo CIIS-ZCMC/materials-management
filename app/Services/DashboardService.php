@@ -32,7 +32,8 @@ use Illuminate\Support\Collection;
  *   pending_dvs   section.dv-finance (step 7.2b)
  *   dv_status, finance_returns, payment_pipeline   section.dv-finance (step 7.3b). The links to the DV list are drawn only when
  *                 the person may read DVs (can_open), like the overdue list.
- *   whats_new     (step 9.1d) po.view for new POs and deliveries, section.dv-finance for returned DVs, section.property-documents
+ *   termination_queue  (step 8.1b) section.cancellations: open termination requests by stage, oldest first
+ *   whats_new     (step 9.1d) po.view for new POs and deliveries, section.cancellations for new termination requests (8.1b), section.dv-finance for returned DVs, section.property-documents
  *                 for new lines to decide; null when the person has none of them. A kind the person may not see is never read.
  *   placeholders  the section of each placeholder in config/dashboard.php
  *
@@ -63,6 +64,7 @@ class DashboardService
         $showProperty = $user->can('section.property-documents');
         $showTransactions = $user->can('po.view');
         $showDvs = $user->can('section.dv-finance');
+        $showTerminations = $user->can('section.cancellations');
 
         // The verified open POs feed three widgets: read them (and their delivery progress) once, and only when
         // at least one of those widgets is shown.
@@ -85,6 +87,7 @@ class DashboardService
             'dv_status' => $showDvs ? $this->dvStatus($user) : null,
             'finance_returns' => $showDvs ? $this->financeReturns($user, $today) : null,
             'payment_pipeline' => $showDvs ? $this->paymentPipeline() : null,
+            'termination_queue' => $showTerminations ? $this->terminationQueue($user) : null,
             'whats_new' => $this->whatsNew($user),
             'placeholders' => $this->placeholders($user),
         ];
@@ -324,6 +327,42 @@ class DashboardService
     }
 
     /**
+     * Step 8.1b: the termination requests that are still open (Flow A), oldest first. Counts by what needs doing: waiting for the
+     * approving authority, approved and still to send to Legal, with Legal (waiting for the Notice of Termination).
+     *
+     * @return array{total: int, approval: int, to_legal: int, with_legal: int, can_open: bool, rows: list<array<string, mixed>>}
+     */
+    private function terminationQueue(User $user): array
+    {
+        $counts = $this->repository->terminationQueueCounts();
+        $canOpen = $user->can('po.view');
+        $rows = $counts['total'] === 0 ? collect() : $this->repository->terminationQueueRows((int) config('dashboard.top_rows', 8));
+
+        return [
+            ...$counts,
+            'can_open' => $canOpen,
+            'rows' => $rows->map(function ($row) {
+                [$stage, $label] = match (true) {
+                    $row->decision === 'approved' && $row->legal_requested_at !== null => ['with_legal', 'With Legal'],
+                    $row->decision === 'approved' => ['approved', 'Approved, send to Legal'],
+                    $row->sent_for_approval_at !== null => ['for_approval', 'Waiting for approval'],
+                    default => ['preparing', 'Being prepared'],
+                };
+
+                return [
+                    'id' => (int) $row->id,
+                    'po_id' => (int) $row->purchase_order_id,
+                    'po_number' => (string) $row->po_number,
+                    'supplier' => $row->supplier ?? '—',
+                    'stage' => $stage,
+                    'stage_label' => $label,
+                    'requested_on' => $row->requested_on !== null ? substr((string) $row->requested_on, 0, 10) : null,
+                ];
+            })->all(),
+        ];
+    }
+
+    /**
      * Step 9.1d, "What's new": what appeared in the last `dashboard.recent_hours` hours, newest first, each with a link to the
      * record, plus the counts behind the "+N new" pills. Nothing is stored (no "last seen"). One count query and one row query per
      * kind the person may see; the rows are merged here, so the number of queries does not grow with the number of rows.
@@ -335,15 +374,16 @@ class DashboardService
         $showPo = $user->can('po.view');
         $showProperty = $user->can('section.property-documents');
         $showDv = $user->can('section.dv-finance');
+        $showTermination = $user->can('section.cancellations');
 
-        if (! $showPo && ! $showProperty && ! $showDv) {
+        if (! $showPo && ! $showProperty && ! $showDv && ! $showTermination) {
             return null;
         }
 
         $since = RecentWindow::since();
         $limit = max(1, (int) config('dashboard.feed_rows', 10));
         $entries = collect();
-        $counts = ['pos' => 0, 'deliveries' => 0, 'property' => 0, 'dvs' => 0];
+        $counts = ['pos' => 0, 'deliveries' => 0, 'property' => 0, 'dvs' => 0, 'terminations' => 0];
 
         if ($showPo) {
             $counts['pos'] = $this->repository->recentPoCount($since);
@@ -381,6 +421,18 @@ class DashboardService
 
                 foreach ($this->repository->recentReturnedDvs($since, $limit) as $row) {
                     $entries->push($this->entry('dv-'.$row->id, 'dv_returned', 'DV '.$row->number.' returned by Finance', $row->po_no ? 'PO '.$row->po_no : null, $row->returned_at, $canOpen ? '/dv-finance/vouchers/'.$row->id : null));
+                }
+            }
+        }
+
+        if ($showTermination) {
+            $counts['terminations'] = $this->repository->recentTerminationCount($since);
+
+            if ($counts['terminations'] > 0) {
+                $canOpenPo = $user->can('po.view');
+
+                foreach ($this->repository->recentTerminations($since, $limit) as $row) {
+                    $entries->push($this->entry('termination-'.$row->id, 'termination', 'Recommendation to terminate PO '.$row->po_number, null, $row->created_at, $canOpenPo ? '/purchase-orders/'.$row->purchase_order_id.'?tab=termination' : null));
                 }
             }
         }

@@ -6,6 +6,7 @@ use App\Enums\TerminationStage;
 use App\Support\TerminationRule;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Flow A: one Recommendation to Terminate on a PO (step 8.1a). The stage is derived (stage()), never stored.
@@ -59,6 +60,22 @@ class TerminationRequest extends Model
     public function withdrawer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'withdrawn_by');
+    }
+
+    public function legalRequester(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'legal_requested_by');
+    }
+
+    public function finalizer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'finalized_by');
+    }
+
+    /** Step 8.1b: the Notice of Termination and supporting documents (po_documents with termination_request_id), oldest first. */
+    public function documents(): HasMany
+    {
+        return $this->hasMany(PoDocument::class)->orderBy('id');
     }
 
     public function stage(): TerminationStage

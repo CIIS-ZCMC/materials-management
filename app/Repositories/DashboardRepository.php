@@ -275,6 +275,80 @@ class DashboardRepository
             ]);
     }
 
+    /**
+     * Step 8.1b: the OPEN termination requests (not finalized, not withdrawn, not disapproved), counted by the stage that needs
+     * action. Same stages as TerminationRule::stage() / CancellationRepository::stageScope().
+     *
+     * @return array{total: int, approval: int, to_legal: int, with_legal: int}
+     */
+    public function terminationQueueCounts(): array
+    {
+        $row = $this->openTerminations()
+            ->selectRaw('count(*) as total')
+            ->selectRaw('coalesce(sum(case when decision is null and sent_for_approval_at is not null then 1 else 0 end), 0) as approval')
+            ->selectRaw("coalesce(sum(case when decision = 'approved' and legal_requested_at is null then 1 else 0 end), 0) as to_legal")
+            ->selectRaw("coalesce(sum(case when decision = 'approved' and legal_requested_at is not null then 1 else 0 end), 0) as with_legal")
+            ->first();
+
+        return [
+            'total' => (int) ($row->total ?? 0),
+            'approval' => (int) ($row->approval ?? 0),
+            'to_legal' => (int) ($row->to_legal ?? 0),
+            'with_legal' => (int) ($row->with_legal ?? 0),
+        ];
+    }
+
+    /** @return Collection<int, \stdClass> id, purchase_order_id, po_number, supplier, decision, sent_for_approval_at, legal_requested_at, requested_on; oldest first */
+    public function terminationQueueRows(int $limit): Collection
+    {
+        return $this->openTerminations()
+            ->join('purchase_orders', 'purchase_orders.id', '=', 'termination_requests.purchase_order_id')
+            ->leftJoin('suppliers', 'suppliers.id', '=', 'purchase_orders.supplier_id')
+            ->orderBy('termination_requests.id')
+            ->limit($limit)
+            ->get([
+                'termination_requests.id',
+                'termination_requests.purchase_order_id',
+                'purchase_orders.po_number',
+                'suppliers.name as supplier',
+                'termination_requests.decision',
+                'termination_requests.sent_for_approval_at',
+                'termination_requests.legal_requested_at',
+                'termination_requests.requested_on',
+            ]);
+    }
+
+    /** Step 8.1b "What's new": termination requests raised after $since. */
+    public function recentTerminationCount(Carbon $since): int
+    {
+        return DB::table('termination_requests')->where('created_at', '>=', $since)->count();
+    }
+
+    /** @return Collection<int, \stdClass> id, purchase_order_id, po_number, created_at */
+    public function recentTerminations(Carbon $since, int $limit): Collection
+    {
+        return DB::table('termination_requests')
+            ->join('purchase_orders', 'purchase_orders.id', '=', 'termination_requests.purchase_order_id')
+            ->where('termination_requests.created_at', '>=', $since)
+            ->orderByDesc('termination_requests.created_at')
+            ->orderByDesc('termination_requests.id')
+            ->limit($limit)
+            ->get([
+                'termination_requests.id',
+                'termination_requests.purchase_order_id',
+                'purchase_orders.po_number',
+                'termination_requests.created_at',
+            ]);
+    }
+
+    private function openTerminations(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('termination_requests')
+            ->whereNull('termination_requests.finalized_at')
+            ->whereNull('termination_requests.withdrawn_at')
+            ->where(fn ($q) => $q->whereNull('termination_requests.decision')->orWhere('termination_requests.decision', 'approved'));
+    }
+
     /** DVs that Finance returned after $since and that are still "returned" now. */
     public function recentReturnedDvCount(Carbon $since): int
     {

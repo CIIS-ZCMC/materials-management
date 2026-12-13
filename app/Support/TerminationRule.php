@@ -2,8 +2,11 @@
 
 namespace App\Support;
 
+use App\Enums\PoDocumentStatus;
+use App\Enums\PoDocumentType;
 use App\Enums\PurchaseOrderStatus;
 use App\Enums\TerminationStage;
+use App\Models\PoDocument;
 use App\Models\PurchaseOrder;
 use App\Models\TerminationRequest;
 use App\Models\User;
@@ -18,6 +21,15 @@ use App\Models\User;
  *                                                   approving authority ever logs in with its own permission, M2)
  *   order: received -> verified -> for approval -> approved | disapproved; withdraw any time before the decision.
  *   Only a VERIFIED, open PO can get a request, and only one open request per PO.
+ *
+ * Step 8.1b (PROVISIONAL, T2, T5, T7):
+ *   send to Legal       cancel.initiate, stage Approved, PO For termination (event NoticeToTerminateRequested, no email)
+ *   upload files        cancel.initiate or cancel.finalize, while the request is open (received .. with Legal);
+ *                       the Notice of Termination only once Legal was asked (stage With Legal)
+ *   void a file         cancel.initiate or cancel.finalize, while the request is open; finalized files are locked
+ *   view a file         cancel.initiate, cancel.finalize or documents.view-originals
+ *   finalize            cancel.finalize, stage With Legal, PO For termination, an ACTIVE Notice of Termination on the
+ *                       request (config mms.termination.require_notice); outcome Cancelled or Terminated with a reason
  */
 final class TerminationRule
 {
@@ -29,6 +41,18 @@ final class TerminationRule
     public static function canDecide(?User $user): bool
     {
         return (bool) $user?->can('cancel.finalize');
+    }
+
+    /** Step 8.1b: may handle the request's files (upload, void): either cancel.* permission. */
+    public static function canHandleFiles(?User $user): bool
+    {
+        return self::canInitiate($user) || self::canDecide($user);
+    }
+
+    /** Step 8.1b: may open one original file of a termination request. */
+    public static function canViewFiles(?User $user): bool
+    {
+        return self::canHandleFiles($user) || (bool) $user?->can('documents.view-originals');
     }
 
     public static function stage(TerminationRequest $r): TerminationStage
@@ -84,6 +108,79 @@ final class TerminationRule
         $expected = $stage === TerminationStage::ForApproval ? PurchaseOrderStatus::ForTerminationApproval : PurchaseOrderStatus::Verified;
 
         return self::common($r, $po, [TerminationStage::Received, TerminationStage::Verified, TerminationStage::ForApproval], $expected, 'withdrawn');
+    }
+
+    // ---- step 8.1b ----------------------------------------------------------------------------------
+
+    public static function sendToLegalBlockReason(TerminationRequest $r, PurchaseOrder $po): ?string
+    {
+        return self::common($r, $po, [TerminationStage::Approved], PurchaseOrderStatus::ForTermination, 'sent to Legal');
+    }
+
+    /**
+     * Adding files to a request: while it is open. The Notice of Termination only after "Send to Legal" (T7).
+     *
+     * @param  list<string>  $typeKeys  the types of the files being added
+     */
+    public static function uploadBlockReason(TerminationRequest $r, PurchaseOrder $po, array $typeKeys = []): ?string
+    {
+        if ($reason = self::openForFiles($r, $po)) {
+            return $reason;
+        }
+
+        if (in_array(PoDocumentType::NoticeOfTermination->value, $typeKeys, true) && self::stage($r) !== TerminationStage::WithLegal) {
+            return 'The Notice of Termination can be uploaded only after the request was sent to Legal.';
+        }
+
+        return null;
+    }
+
+    public static function voidDocumentBlockReason(TerminationRequest $r, PurchaseOrder $po): ?string
+    {
+        return self::openForFiles($r, $po);
+    }
+
+    public static function finalizeBlockReason(TerminationRequest $r, PurchaseOrder $po): ?string
+    {
+        if ($reason = self::common($r, $po, [TerminationStage::WithLegal], PurchaseOrderStatus::ForTermination, 'finalized')) {
+            return $reason;
+        }
+
+        if (self::requireNotice() && ! self::hasNotice($r)) {
+            return 'Upload the Notice of Termination first.';
+        }
+
+        return null;
+    }
+
+    public static function requireNotice(): bool
+    {
+        return (bool) config('mms.termination.require_notice', true);
+    }
+
+    /** True when the request has at least one ACTIVE Notice of Termination file. */
+    public static function hasNotice(TerminationRequest $r): bool
+    {
+        return PoDocument::query()
+            ->where('termination_request_id', $r->getKey())
+            ->where('type', PoDocumentType::NoticeOfTermination->value)
+            ->where('status', PoDocumentStatus::Active->value)
+            ->exists();
+    }
+
+    private static function openForFiles(TerminationRequest $r, PurchaseOrder $po): ?string
+    {
+        if ((int) $r->purchase_order_id !== (int) $po->id) {
+            return 'This termination request belongs to another PO.';
+        }
+
+        $stage = self::stage($r);
+
+        if (! $stage->isOpen()) {
+            return "This termination request is {$stage->label()}, so its documents can no longer be changed.";
+        }
+
+        return null;
     }
 
     /** @param  list<TerminationStage>  $stages */

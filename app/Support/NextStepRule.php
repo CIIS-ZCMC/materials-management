@@ -28,6 +28,7 @@ namespace App\Support;
  *   dv_handovers (how many handovers are recorded), dv_return_reason (Finance's remark on a returned DV)
  *   (step 8.1a, Flow A) termination_stage (stage of the OPEN termination request: received|verified|for_approval|approved|null),
  *   can_initiate_termination (cancel.initiate), can_decide_termination (TerminationRule::canDecide, cancel.finalize)
+ *   (step 8.1b) termination_stage also with_legal; termination_has_notice (an active Notice of Termination is on the open request)
  *
  * THE ORDER OF THE WORK (the flow strip of the PO page): delivery -> delivery documents complete -> delivered quantities updated
  * (PO Reviewer) -> property documents (Inventory Team) -> payment review -> DV (draft, send) -> handover (Messenger) -> receipt and payment (Finance). So "Start a payment review" is only suggested when no
@@ -54,6 +55,7 @@ final class NextStepRule
             'escalated' => self::escalated($f),
             'verified' => self::verified($f),
             'for_termination_approval' => self::forTerminationApproval($f),
+            'for_termination' => self::forTermination($f),
             default => null,
         };
     }
@@ -229,6 +231,56 @@ final class NextStepRule
             ),
             default => null,
         };
+    }
+
+    /**
+     * Step 8.1b: the PO is "For termination" (the authority approved). A cancel.initiate holder sends it to Legal; then the
+     * cancel.finalize holder uploads the Notice of Termination and finalizes. Nobody else gets a banner.
+     *
+     * @param  array<string, mixed>  $f
+     */
+    private static function forTermination(array $f): ?array
+    {
+        $stage = $f['termination_stage'] ?? null;
+
+        if ($stage === 'approved' && self::on($f, 'can_initiate_termination')) {
+            return self::action(
+                'send_to_legal',
+                'Send the request to the Legal Office',
+                'The termination was approved. Press Send to Legal on the Termination tab to ask Legal for the Notice of Termination.',
+                tab: 'termination',
+            );
+        }
+
+        if ($stage !== 'with_legal') {
+            return null;
+        }
+
+        if (self::on($f, 'can_decide_termination')) {
+            return self::on($f, 'termination_has_notice')
+                ? self::action(
+                    'finalize_termination',
+                    'Finalize the termination',
+                    'The Notice of Termination is on file. Press Finalize on the Termination tab and choose Cancelled or Terminated, with the reason.',
+                    tab: 'termination',
+                )
+                : self::action(
+                    'upload_notice',
+                    'Upload the Notice of Termination',
+                    'The request is with the Legal Office. When the Notice of Termination arrives, upload it on the Termination tab. Then you can finalize.',
+                    tab: 'termination',
+                );
+        }
+
+        if (self::on($f, 'can_initiate_termination')) {
+            return self::wait(
+                'waiting_legal',
+                'Waiting for the Legal Office',
+                'The request was sent to Legal. Nothing to do until the Notice of Termination is uploaded and the termination is finalized.',
+            );
+        }
+
+        return null;
     }
 
     /**

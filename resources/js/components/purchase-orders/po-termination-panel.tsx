@@ -1,5 +1,5 @@
 import { router, useForm } from '@inertiajs/react';
-import { Ban, CheckCircle2, Gavel, Send, Undo2 } from 'lucide-react';
+import { Ban, CheckCircle2, Eye, FileText, Gavel, Scale, Send, Undo2, X } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import ConfirmDialog from '@/components/admin/confirm-dialog';
@@ -9,11 +9,25 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import PoDocumentUploadForm from '@/components/purchase-orders/po-document-upload-form';
 
+// Step 8.1b adds: send to Legal, the request's files (Notice of Termination and others) and Finalize (Cancelled or Terminated).
 // Step 8.1a (Flow A): the Termination tab of the PO page. The server (TerminationRequestService::panel) sends the requests and
 // what this person may press; this file only draws them. The server checks everything again (TerminationRule).
 
 type Option = { value: string; label: string };
+
+export type TerminationDocument = {
+    id: number;
+    type: string;
+    type_key: string;
+    original_name: string;
+    status: string;
+    void_reason: string | null;
+    uploaded_by: string | null;
+    uploaded_at: string | null;
+    url: string | null;
+};
 
 export type TerminationRow = {
     id: number;
@@ -42,6 +56,20 @@ export type TerminationRow = {
     withdrawn_by: string | null;
     withdrawn_at: string | null;
     withdrawal_reason: string | null;
+    legal_requested_by: string | null;
+    legal_requested_at: string | null;
+    notice_received_on: string | null;
+    outcome: Option | null;
+    finalized_by: string | null;
+    finalized_at: string | null;
+    has_notice: boolean;
+    documents: TerminationDocument[];
+    can_send_to_legal: boolean;
+    can_upload: boolean;
+    can_upload_notice: boolean;
+    can_void_document: boolean;
+    can_finalize: boolean;
+    finalize_reason: string | null;
     can_verify: boolean;
     can_send: boolean;
     can_decide: boolean;
@@ -60,6 +88,15 @@ export type TerminationData = {
     today: string;
     provisional: boolean;
     deliveries_paused: boolean;
+    deliveries_paused_reason: string | null;
+    require_notice: boolean;
+    document_types: { key: string; label: string }[];
+    max_file_mb: string;
+    max_files: number;
+    max_total_mb: number;
+    accept: string;
+    // Set while the PO is Cancelled or Terminated: whether it is closed, and what is left to do.
+    ended: { status: string; closed: boolean; note: string } | null;
 };
 
 type Props = { poId: number; poNumber: string; data: TerminationData };
@@ -69,20 +106,20 @@ const TEXTAREA =
 const SELECT = 'border-input h-9 w-full rounded-md border bg-transparent px-3 text-sm shadow-xs';
 
 // The four steps of a request, in order. "done" up to the current stage.
-const STEPS = ['received', 'verified', 'for_approval', 'decided'] as const;
+const STEPS = ['received', 'verified', 'for_approval', 'approved', 'with_legal', 'finalized'] as const;
 const STEP_LABELS: Record<(typeof STEPS)[number], string> = {
     received: 'Received',
     verified: 'Verified by MMS',
     for_approval: 'Sent for approval',
-    decided: 'Decision',
+    approved: 'Approved',
+    with_legal: 'With Legal',
+    finalized: 'Finalized',
 };
 
 function stepIndex(stage: string): number {
-    if (stage === 'received') return 0;
-    if (stage === 'verified') return 1;
-    if (stage === 'for_approval') return 2;
+    const index = STEPS.indexOf(stage as (typeof STEPS)[number]);
 
-    return 3;
+    return index === -1 ? STEPS.length - 1 : index;
 }
 
 function FormError({ message }: { message?: string }) {
@@ -101,6 +138,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 function stageVariant(stage: string): 'default' | 'secondary' | 'destructive' | 'outline' {
     if (stage === 'approved' || stage === 'with_legal') return 'destructive';
     if (stage === 'disapproved' || stage === 'withdrawn') return 'outline';
+    if (stage === 'finalized') return 'default';
 
     return 'secondary';
 }
@@ -141,6 +179,19 @@ function RequestDetails({ r }: { r: TerminationRow }) {
                     </span>
                 </Field>
             )}
+            {r.legal_requested_at && (
+                <Field label="Sent to Legal">
+                    {r.legal_requested_by ?? '—'} · {r.legal_requested_at}
+                </Field>
+            )}
+            {r.finalized_at && (
+                <Field label={`Finalized: ${r.outcome?.label ?? '—'}`}>
+                    Notice of Termination received on {r.notice_received_on ?? '—'}
+                    <span className="block text-xs text-muted-foreground">
+                        Finalized by {r.finalized_by ?? '—'} · {r.finalized_at}
+                    </span>
+                </Field>
+            )}
             {r.withdrawn_at && (
                 <Field label="Withdrawn">
                     {r.withdrawn_by ?? '—'} · {r.withdrawn_at}
@@ -151,7 +202,7 @@ function RequestDetails({ r }: { r: TerminationRow }) {
     );
 }
 
-// Small strip: Received -> Verified -> Sent for approval -> Decision.
+// Small strip: Received -> Verified -> Sent for approval -> Approved -> With Legal -> Finalized.
 function StageStrip({ stage }: { stage: string }) {
     const current = stepIndex(stage);
 
@@ -478,6 +529,259 @@ function DecisionDialog({ url, data, requestedOn }: { url: string; data: Termina
     );
 }
 
+// "Send to Legal": a confirmation only. No email is sent from here: the system records the time and the event.
+function SendToLegalButton({ url, poNumber }: { url: string; poNumber: string }) {
+    const [open, setOpen] = useState(false);
+    const [processing, setProcessing] = useState(false);
+
+    function send() {
+        setProcessing(true);
+        router.post(
+            url,
+            {},
+            {
+                preserveScroll: true,
+                onError: (errors) => toast.error(errors.form ?? Object.values(errors)[0] ?? 'The request could not be sent to Legal.'),
+                onFinish: () => {
+                    setProcessing(false);
+                    setOpen(false);
+                },
+            },
+        );
+    }
+
+    return (
+        <>
+            <Button size="sm" onClick={() => setOpen(true)}>
+                <Scale className="size-4" /> Send to Legal
+            </Button>
+            <ConfirmDialog
+                open={open}
+                onOpenChange={setOpen}
+                title={`Send PO ${poNumber} to the Legal Office?`}
+                description="This asks Legal to prepare the Notice of Termination. When it arrives, upload it here and finalize the termination."
+                confirmLabel="Send to Legal"
+                processing={processing}
+                onConfirm={send}
+            />
+        </>
+    );
+}
+
+// The files of one request. Upload (cancel.* holders; the Notice only after Legal was asked), View, and Void with a reason.
+function DocumentsSection({ base, r, data }: { base: string; r: TerminationRow; data: TerminationData }) {
+    const types = data.document_types.filter((t) => r.can_upload_notice || t.key !== 'notice_of_termination');
+    const [voiding, setVoiding] = useState<TerminationDocument | null>(null);
+    // The file shown in a frame under its row (null = none). Only one is open at a time, like the PO Documents tab.
+    const [previewId, setPreviewId] = useState<number | null>(null);
+    const voidForm = useForm({ reason: '' });
+
+    function submitVoid(event: FormEvent) {
+        event.preventDefault();
+
+        if (!voiding) {
+            return;
+        }
+
+        voidForm.post(`${base}/documents/${voiding.id}/void`, {
+            preserveScroll: true,
+            onSuccess: () => {
+                voidForm.reset();
+                setVoiding(null);
+            },
+        });
+    }
+
+    return (
+        <section className="space-y-3">
+            <h4 className="flex items-center gap-2 text-sm font-medium">
+                <FileText className="size-4" /> Documents
+                {data.require_notice && !r.has_notice && <Badge variant="outline">Notice of Termination not uploaded</Badge>}
+            </h4>
+
+            {r.documents.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No documents yet.</p>
+            ) : (
+                <ul className="space-y-2 text-sm">
+                    {r.documents.map((d) => {
+                        const isOpen = d.url !== null && previewId === d.id;
+
+                        return (
+                            <li key={d.id} className={`space-y-3 rounded-md border px-3 py-2 ${isOpen ? 'border-primary/60' : ''}`}>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <p className={`break-words ${d.status === 'active' ? '' : 'text-muted-foreground line-through'}`}>
+                                            <span className="font-medium">{d.type}</span> · {d.original_name}
+                                        </p>
+                                        <p className="text-xs text-muted-foreground">
+                                            {d.uploaded_by ?? '—'} · {d.uploaded_at}
+                                            {d.void_reason ? ` · Voided: ${d.void_reason}` : ''}
+                                        </p>
+                                    </div>
+                                    <div className="flex gap-2">
+                                        {d.url && (
+                                            <Button size="sm" variant={isOpen ? 'default' : 'outline'} onClick={() => setPreviewId(isOpen ? null : d.id)}>
+                                                <Eye className="size-4" /> {isOpen ? 'Hide' : 'View'}
+                                            </Button>
+                                        )}
+                                        {r.can_void_document && d.status === 'active' && (
+                                            <Button size="sm" variant="outline" onClick={() => setVoiding(d)}>
+                                                Void
+                                            </Button>
+                                        )}
+                                    </div>
+                                </div>
+                                {isOpen && d.url && (
+                                    <div className="space-y-2">
+                                        <div className="flex flex-wrap justify-end gap-2">
+                                            <Button asChild size="sm" variant="outline">
+                                                <a href={d.url} target="_blank" rel="noreferrer">
+                                                    Open in new tab
+                                                </a>
+                                            </Button>
+                                            <Button size="sm" variant="ghost" onClick={() => setPreviewId(null)}>
+                                                <X className="size-4" /> Close
+                                            </Button>
+                                        </div>
+                                        <iframe key={d.id} src={d.url} title={`File ${d.original_name}`} className="h-[70vh] w-full rounded-md border bg-muted" />
+                                    </div>
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+
+            {r.can_upload && (
+                <div className="space-y-2">
+                    <PoDocumentUploadForm
+                        key={r.id}
+                        postUrl={`${base}/documents`}
+                        types={types}
+                        accept={data.accept}
+                        maxMb={data.max_file_mb}
+                        maxFiles={data.max_files}
+                        maxTotalMb={data.max_total_mb}
+                        isDraft={false}
+                        embedded
+                        showOrderHint={false}
+                    />
+                    {!r.can_upload_notice && <p className="text-xs text-muted-foreground">The Notice of Termination can be uploaded after the request is sent to Legal.</p>}
+                </div>
+            )}
+
+            <Dialog
+                open={voiding !== null}
+                onOpenChange={(next) => {
+                    if (!next) {
+                        setVoiding(null);
+                        voidForm.clearErrors();
+                    }
+                }}
+            >
+                <DialogContent>
+                    <form onSubmit={submitVoid} className="space-y-4">
+                        <DialogHeader>
+                            <DialogTitle>Void {voiding?.original_name}?</DialogTitle>
+                            <DialogDescription>The file stays in the history but no longer counts (a voided Notice of Termination does not allow finalizing).</DialogDescription>
+                        </DialogHeader>
+                        <div className="grid gap-2">
+                            <Label htmlFor="void-reason">Reason</Label>
+                            <textarea id="void-reason" rows={3} maxLength={500} className={TEXTAREA} value={voidForm.data.reason} onChange={(e) => voidForm.setData('reason', e.target.value)} required />
+                            <InputError message={voidForm.errors.reason} />
+                        </div>
+                        <DialogFooter>
+                            <Button type="button" variant="outline" onClick={() => setVoiding(null)}>
+                                Cancel
+                            </Button>
+                            <Button type="submit" variant="destructive" disabled={voidForm.processing}>
+                                Void file
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+        </section>
+    );
+}
+
+// Finalize: the PO becomes Cancelled or Terminated. The date the Notice was received is typed here (not in the future, not before the decision).
+function FinalizeDialog({ url, poNumber, data, r }: { url: string; poNumber: string; data: TerminationData; r: TerminationRow }) {
+    const [open, setOpen] = useState(false);
+    const form = useForm({ outcome: r.proposed_kind?.value ?? '', notice_received_on: data.today, reason: '' });
+    const { errors } = form;
+
+    function submit(event: FormEvent) {
+        event.preventDefault();
+        form.post(url, {
+            preserveScroll: true,
+            onSuccess: () => {
+                form.reset();
+                setOpen(false);
+            },
+        });
+    }
+
+    return (
+        <>
+            <Button size="sm" variant="destructive" onClick={() => setOpen(true)}>
+                <Ban className="size-4" /> Finalize
+            </Button>
+            <Dialog open={open} onOpenChange={(next) => {
+                    setOpen(next);
+
+                    if (!next) {
+                        form.clearErrors();
+                    }
+                }}>
+                <DialogContent className="max-h-[90vh] overflow-y-auto">
+                    <form onSubmit={submit} className="space-y-4">
+                        <DialogHeader>
+                            <DialogTitle>Finalize the termination of PO {poNumber}</DialogTitle>
+                            <DialogDescription>
+                                The PO becomes Cancelled or Terminated and stays that way. It closes at once if nothing was delivered; otherwise it stays open until the deliveries already received are paid.
+                            </DialogDescription>
+                        </DialogHeader>
+                        <FormError message={(errors as Record<string, string>).form} />
+                        <div className="grid gap-2 sm:grid-cols-2">
+                            <div className="grid gap-2">
+                                <Label htmlFor="outcome">Outcome</Label>
+                                <select id="outcome" className={SELECT} value={form.data.outcome} onChange={(e) => form.setData('outcome', e.target.value)}>
+                                    <option value="">Choose…</option>
+                                    {data.kinds.map((k) => (
+                                        <option key={k.value} value={k.value}>
+                                            {k.label}
+                                        </option>
+                                    ))}
+                                </select>
+                                <InputError message={errors.outcome} />
+                            </div>
+                            <div className="grid gap-2">
+                                <Label htmlFor="notice_received_on">Notice of Termination received on</Label>
+                                <Input id="notice_received_on" type="date" min={r.decided_on ?? undefined} max={data.today} value={form.data.notice_received_on} onChange={(e) => form.setData('notice_received_on', e.target.value)} />
+                                <InputError message={errors.notice_received_on} />
+                            </div>
+                        </div>
+                        <div className="grid gap-2">
+                            <Label htmlFor="finalize-reason">Reason</Label>
+                            <textarea id="finalize-reason" rows={3} maxLength={data.reason_max} className={TEXTAREA} value={form.data.reason} onChange={(e) => form.setData('reason', e.target.value)} />
+                            <InputError message={errors.reason} />
+                        </div>
+                        <DialogFooter>
+                            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                                Cancel
+                            </Button>
+                            <Button type="submit" variant="destructive" disabled={form.processing}>
+                                Finalize
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+}
+
 export default function PoTerminationPanel({ poId, poNumber, data }: Props) {
     const open = data.open;
     const base = open ? `/purchase-orders/${poId}/termination/${open.id}` : '';
@@ -486,7 +790,14 @@ export default function PoTerminationPanel({ poId, poNumber, data }: Props) {
         <div className="space-y-6">
             {data.deliveries_paused && (
                 <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
-                    While this PO is in the termination process it does not accept new deliveries or delivered quantities. A disapproval or a withdrawal returns it to Verified.
+                    {data.deliveries_paused_reason ??
+                        'While this PO is in the termination process it does not accept new deliveries or delivered quantities. A disapproval or a withdrawal returns it to Verified.'}
+                </p>
+            )}
+
+            {data.ended && (
+                <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+                    This PO is {data.ended.status}. It accepts no new deliveries. {data.ended.note}
                 </p>
             )}
 
@@ -511,6 +822,8 @@ export default function PoTerminationPanel({ poId, poNumber, data }: Props) {
                                 />
                             )}
                             {open.can_send && <SendButton url={`${base}/send-for-approval`} poNumber={poNumber} />}
+                            {open.can_send_to_legal && <SendToLegalButton url={`${base}/send-to-legal`} poNumber={poNumber} />}
+                            {open.can_finalize && <FinalizeDialog url={`${base}/finalize`} poNumber={poNumber} data={data} r={open} />}
                             {open.can_decide && <DecisionDialog url={`${base}/decision`} data={data} requestedOn={open.requested_on} />}
                             {open.can_withdraw && (
                                 <NoteDialog
@@ -530,9 +843,16 @@ export default function PoTerminationPanel({ poId, poNumber, data }: Props) {
                     </div>
                     <StageStrip stage={open.stage.value} />
                     {open.stage.value === 'approved' && (
-                        <p className="text-sm text-muted-foreground">Approved. The request to Legal for the Notice of Termination and the final Cancelled or Terminated status come next.</p>
+                        <p className="text-sm text-muted-foreground">Approved. Send the request to the Legal Office next, so it can prepare the Notice of Termination.</p>
+                    )}
+                    {open.stage.value === 'with_legal' && (
+                        <p className="text-sm text-muted-foreground">
+                            With the Legal Office. Upload the Notice of Termination when it arrives, then finalize.
+                            {open.finalize_reason && <span className="mt-1 block font-medium text-foreground">{open.finalize_reason}</span>}
+                        </p>
                     )}
                     <RequestDetails r={open} />
+                    {(open.documents.length > 0 || open.can_upload) && <DocumentsSection base={base} r={open} data={data} />}
                 </section>
             ) : (
                 <section className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-4">
@@ -552,6 +872,7 @@ export default function PoTerminationPanel({ poId, poNumber, data }: Props) {
                                 Request #{r.id} <Badge variant={stageVariant(r.stage.value)}>{r.stage.label}</Badge>
                             </p>
                             <RequestDetails r={r} />
+                            {r.documents.length > 0 && <DocumentsSection base={`/purchase-orders/${poId}/termination/${r.id}`} r={r} data={data} />}
                         </div>
                     ))}
                 </section>

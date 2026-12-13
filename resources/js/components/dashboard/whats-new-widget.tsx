@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { ChevronRight, ClipboardList, Package, RotateCcw, Truck } from 'lucide-react';
+import { Ban, ChevronRight, ClipboardList, Package, RotateCcw, Truck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { DashboardWidgets, WhatsNewItem, WhatsNewKind } from './dashboard-types';
@@ -13,6 +13,7 @@ const ICON: Record<WhatsNewKind, LucideIcon> = {
     delivery_recorded: Truck,
     dv_returned: RotateCcw,
     property_line: Package,
+    termination: Ban,
 };
 
 function Row({ item }: { item: WhatsNewItem }) {
@@ -50,7 +51,7 @@ function Row({ item }: { item: WhatsNewItem }) {
 }
 
 export function WhatsNewWidget({ data }: { data: NonNullable<DashboardWidgets['whats_new']> }) {
-    const total = data.counts.pos + data.counts.deliveries + data.counts.property + data.counts.dvs;
+    const total = data.counts.pos + data.counts.deliveries + data.counts.property + data.counts.dvs + data.counts.terminations;
 
     return (
         <WidgetCard title="What's new" description={`Last ${data.hours} hours · ${total} new`}>

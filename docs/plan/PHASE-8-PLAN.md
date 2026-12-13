@@ -197,7 +197,7 @@ Give paste blocks as in the project rules.
 
 ### 8.1b Legal, the Notice, Cancelled/Terminated, closing, delivery block, dashboard
 
-**Status: not started.** No migration if 8.1a created the nullable columns; otherwise one small one.
+**Status: DONE 2026-12-13** (TerminationLegalTest 17 passed; filtered run 453 passed; browser check by the user: working; CONTEXT.md decision 69). It needed ONE small migration after all: `po_documents.termination_request_id`, so termination files stay out of the PO Bundle and the combined PDF. It also added `dv.payable_po_statuses` (M13, provisional).
 **Dependencies:** 8.1a.
 
 **Attach:** the 8.1a files (updated), plus `app/Services/DeliveryService.php`, the delivery policy and rules (`DeliveryDocumentRule`, `DeliveryItemRule`, and whichever rule decides that a PO accepts deliveries), the documents service and the document-type config (Phase 4), `DashboardService.php`, `DashboardRepository.php`, `dashboard-types.ts`, `dashboard-widgets.tsx`, `config/dashboard.php`, `tests/Feature/DashboardTest.php`, `resources/js/pages/exceptions/cancellations/index.tsx`.

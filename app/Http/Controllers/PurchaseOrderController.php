@@ -521,6 +521,7 @@ class PurchaseOrderController extends Controller
             'dv_return_reason' => $dv['return_reason'] ?? null,
             // Step 8.1a: Flow A. The stage of the open termination request (TerminationRule::stage(), from the tab data), and who may act.
             'termination_stage' => $data['termination']['open']['stage']['value'] ?? null,
+            'termination_has_notice' => (bool) ($data['termination']['open']['has_notice'] ?? false),
             'can_initiate_termination' => TerminationRule::canInitiate($user),
             'can_decide_termination' => TerminationRule::canDecide($user),
         ]);

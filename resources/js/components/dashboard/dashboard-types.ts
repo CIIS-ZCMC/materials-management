@@ -34,7 +34,7 @@ export type FinanceReturnRow = {
 export type PipelineCell = { count: number; amount: string };
 
 // Step 9.1d. One entry of the "What's new" card; `href` is null when the person may not open the record.
-export type WhatsNewKind = 'po_added' | 'delivery_recorded' | 'dv_returned' | 'property_line';
+export type WhatsNewKind = 'po_added' | 'delivery_recorded' | 'dv_returned' | 'property_line' | 'termination';
 
 export type WhatsNewItem = {
     key: string;
@@ -43,6 +43,17 @@ export type WhatsNewItem = {
     detail: string | null;
     ago: string;
     href: string | null;
+};
+
+// Step 8.1b: one open termination request on the dashboard.
+export type TerminationQueueRow = {
+    id: number;
+    po_id: number;
+    po_number: string;
+    supplier: string;
+    stage: 'preparing' | 'for_approval' | 'approved' | 'with_legal';
+    stage_label: string;
+    requested_on: string | null;
 };
 
 export type PlaceholderCard = {
@@ -104,6 +115,15 @@ export type DashboardWidgets = {
         on_dv: PipelineCell;
         paid: PipelineCell;
     } | null;
+    // Step 8.1b (section cancellations). `can_open` = po.view, so the rows link to the PO only then.
+    termination_queue: {
+        total: number;
+        approval: number;
+        to_legal: number;
+        with_legal: number;
+        can_open: boolean;
+        rows: TerminationQueueRow[];
+    } | null;
     // Step 9.1d (null when the person sees none of its kinds). `counts` also feed the "+N new" pills on the stat cards.
     whats_new: {
         hours: number;
@@ -113,6 +133,7 @@ export type DashboardWidgets = {
             deliveries: number;
             property: number;
             dvs: number;
+            terminations: number;
             deliveries_can_open: boolean;
         };
     } | null;

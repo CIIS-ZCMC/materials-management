@@ -4,20 +4,26 @@ namespace App\Services;
 
 use App\Contracts\PurchaseOrderRepositoryInterface;
 use App\Contracts\TerminationRequestRepositoryInterface;
+use App\Enums\PoDocumentStatus;
 use App\Enums\PurchaseOrderStatus;
 use App\Enums\TerminationStage;
+use App\Events\NoticeToTerminateRequested;
 use App\Events\TerminationDecided;
+use App\Events\TerminationFinalized;
 use App\Events\TerminationSentForApproval;
+use App\Models\PoDocument;
 use App\Models\PurchaseOrder;
 use App\Models\TerminationRequest;
 use App\Models\User;
 use App\Support\Audit;
 use App\Support\DisplayTime;
+use App\Support\PoDocumentChecklist;
 use App\Support\StatusTransition;
 use App\Support\TerminationRule;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Flow A, step 8.1a: record the end-user's request, verify it, send it for approval, record the decision, withdraw.
@@ -25,12 +31,19 @@ use Illuminate\Validation\ValidationException;
  * TerminationRule again (error key "form"). PO status changes only through StatusTransition::apply() (it writes the audit
  * entry); other actions write their own audit entry with the PO as subject (log "po"), so all of it shows on the History tab.
  * Events fire after the commit. No email (Phase 11).
+ *
+ * Step 8.1b: sendToLegal() (Approved -> With Legal, event NoticeToTerminateRequested), uploadDocuments() and voidDocument()
+ * (through PoDocumentService: the files carry termination_request_id and are never merged into the combined PDF), and
+ * finalize() (For termination -> Cancelled | Terminated, then PurchaseOrderService::syncClosed() in the same transaction,
+ * with the PO still locked, so a PO with nothing left to pay closes at once).
  */
 class TerminationRequestService
 {
     public function __construct(
         private readonly PurchaseOrderRepositoryInterface $orders,
         private readonly TerminationRequestRepositoryInterface $requests,
+        private readonly PoDocumentService $documents,
+        private readonly PurchaseOrderService $purchaseOrders,
     ) {}
 
     /** @param  array<string, mixed>  $data  validated: requester_name, requester_office, requested_on, reason, support_note, proposed_kind */
@@ -200,6 +213,102 @@ class TerminationRequestService
         });
     }
 
+    // ---- step 8.1b ----------------------------------------------------------------------------------
+
+    /** "Send to Legal": records the date and who pressed it, then fires NoticeToTerminateRequested once (no email, T7). */
+    public function sendToLegal(PurchaseOrder $purchaseOrder, TerminationRequest $terminationRequest, User $actor): TerminationRequest
+    {
+        $request = DB::transaction(function () use ($purchaseOrder, $terminationRequest, $actor) {
+            [$po, $request] = $this->lock($purchaseOrder, $terminationRequest);
+            self::refuse(TerminationRule::sendToLegalBlockReason($request, $po));
+
+            $request->forceFill(['legal_requested_at' => now(), 'legal_requested_by' => $actor->id])->save();
+
+            Audit::log(
+                'termination_sent_to_legal',
+                $po,
+                "Termination request #{$request->id} sent to the Legal Office for the Notice of Termination",
+                extra: ['termination_request_id' => $request->id],
+                log: 'po',
+            );
+
+            return $request;
+        });
+
+        NoticeToTerminateRequested::dispatch($request);
+
+        return $request;
+    }
+
+    /**
+     * Adds the Notice of Termination and supporting documents (PoDocumentService checks the files and the rule under the locks).
+     *
+     * @param  list<array{type: string, files: list<\Illuminate\Http\UploadedFile>}>  $groups
+     * @return list<PoDocument>
+     */
+    public function uploadDocuments(PurchaseOrder $po, TerminationRequest $request, array $groups, User $actor): array
+    {
+        return $this->documents->uploadMany($po, $groups, $actor, null, $request);
+    }
+
+    public function voidDocument(PurchaseOrder $po, TerminationRequest $request, PoDocument $document, string $reason, User $actor): void
+    {
+        $this->documents->voidTerminationDocument($po, $request, $document, $reason, $actor);
+    }
+
+    /** Streams one file of the request (the controller has checked viewDocument and that the file belongs to the request). */
+    public function fileResponse(PoDocument $document): StreamedResponse
+    {
+        return $this->documents->fileResponse($document);
+    }
+
+    /**
+     * Finalize: the PO becomes Cancelled or Terminated (StatusTransition, the reason required), the request records the
+     * outcome and the Notice date, and the closing rule runs in the SAME transaction (PoClosingRule through
+     * PurchaseOrderService::syncClosed): nothing delivered = closed at once; delivered but unpaid = open until the DV is paid.
+     *
+     * @param  array<string, mixed>  $data  validated: outcome, notice_received_on, reason
+     */
+    public function finalize(PurchaseOrder $purchaseOrder, TerminationRequest $terminationRequest, User $actor, array $data): TerminationRequest
+    {
+        $request = DB::transaction(function () use ($purchaseOrder, $terminationRequest, $actor, $data) {
+            [$po, $request] = $this->lock($purchaseOrder, $terminationRequest);
+            self::refuse(TerminationRule::finalizeBlockReason($request, $po));
+
+            if ($request->decided_on !== null && $data['notice_received_on'] < $request->decided_on->toDateString()) {
+                throw ValidationException::withMessages(['notice_received_on' => 'The Notice date cannot be before the approval date ('.$request->decided_on->toDateString().').']);
+            }
+
+            $outcome = $data['outcome'] === 'cancelled' ? PurchaseOrderStatus::Cancelled : PurchaseOrderStatus::Terminated;
+            $reason = trim((string) $data['reason']);
+
+            $request->forceFill([
+                'outcome' => $outcome->value,
+                'notice_received_on' => $data['notice_received_on'],
+                'finalized_at' => now(),
+                'finalized_by' => $actor->id,
+            ])->save();
+
+            StatusTransition::apply(
+                $po,
+                'status',
+                $outcome,
+                reason: "Termination request #{$request->id} (Notice of Termination received {$data['notice_received_on']}): {$reason}",
+                extra: ['termination_request_id' => $request->id],
+                log: 'po',
+            );
+
+            // The PO row is still locked by this transaction; the rule re-reads it with the new status.
+            $this->purchaseOrders->syncClosed($po);
+
+            return $request;
+        });
+
+        TerminationFinalized::dispatch($request);
+
+        return $request;
+    }
+
     /**
      * The Termination tab of the PO page, or null when the person holds neither cancel.* permission and the PO has no request
      * (then the tab is not drawn). People with only po.view see the history read-only.
@@ -226,7 +335,7 @@ class TerminationRequestService
             'raise_reason' => $raise !== null && ! $raise->allowed() && $open === null ? $raise->message() : null,
             'open' => $open ? $this->row($open, $po, $user) : null,
             'past' => $rows->reject(fn (TerminationRequest $r) => $open !== null && $r->id === $open->id)
-                ->map(fn (TerminationRequest $r) => $this->row($r, $po, null))
+                ->map(fn (TerminationRequest $r) => $this->row($r, $po, null, $user))
                 ->values()
                 ->all(),
             'authorities' => collect((array) config('mms.termination.authorities'))
@@ -241,13 +350,36 @@ class TerminationRequestService
             'reason_max' => (int) config('mms.termination.reason_max', 1000),
             'today' => now(DisplayTime::timezone())->toDateString(),
             'provisional' => (bool) config('mms.termination.provisional', true),
+            'require_notice' => TerminationRule::requireNotice(),
+            'document_types' => PoDocumentChecklist::terminationTypes(),
+            'max_file_mb' => PoDocumentService::maxMegabytes(),
+            'max_files' => (int) config('mms.uploads.max_files_per_request'),
+            'accept' => collect((array) config('mms.uploads.allowed_extensions'))->map(fn ($ext) => '.'.$ext)->implode(','),
+            'max_total_mb' => (int) floor(((int) config('mms.uploads.max_request_kb')) / 1024),
             // DeliveryRule::PO_STATUSES = [Verified] already refuses deliveries while the PO waits for the decision or after approval (T6).
             'deliveries_paused' => in_array($po->status, [PurchaseOrderStatus::ForTerminationApproval, PurchaseOrderStatus::ForTermination], true),
+            'deliveries_paused_reason' => in_array($po->status, [PurchaseOrderStatus::ForTerminationApproval, PurchaseOrderStatus::ForTermination], true)
+                ? "New deliveries cannot be recorded while the PO is \"{$po->status->label()}\". If the request is disapproved or withdrawn, the PO is Verified again and deliveries resume."
+                : null,
+            'ended' => in_array($po->status, [PurchaseOrderStatus::Cancelled, PurchaseOrderStatus::Terminated], true)
+                ? [
+                    'status' => $po->status->label(),
+                    'closed' => $po->isClosed(),
+                    // A PO that ended early with delivered, unpaid deliveries stays open until they are paid (dv.payable_po_statuses).
+                    'note' => $po->isClosed()
+                        ? 'This PO is closed.'
+                        : 'This PO stays open until the deliveries already received are paid. They can still go through a payment review and a DV.',
+                ]
+                : null,
         ];
     }
 
-    /** @return array<string, mixed> */
-    private function row(TerminationRequest $r, PurchaseOrder $po, ?User $user): array
+    /**
+     * $user = who may act (null for past requests: no buttons); $viewer = who reads the files (View links).
+     *
+     * @return array<string, mixed>
+     */
+    private function row(TerminationRequest $r, PurchaseOrder $po, ?User $user, ?User $viewer = null): array
     {
         $stage = TerminationRule::stage($r);
         $kinds = (array) config('mms.termination.kinds');
@@ -282,11 +414,53 @@ class TerminationRequestService
             'withdrawn_by' => $r->withdrawer?->name,
             'withdrawn_at' => DisplayTime::format($r->withdrawn_at),
             'withdrawal_reason' => $r->withdrawal_reason,
+            'legal_requested_by' => $r->legalRequester?->name,
+            'legal_requested_at' => DisplayTime::format($r->legal_requested_at),
+            'notice_received_on' => $r->notice_received_on?->toDateString(),
+            'outcome' => $r->outcome ? ['value' => $r->outcome, 'label' => (string) ($kinds[$r->outcome] ?? $r->outcome)] : null,
+            'finalized_by' => $r->finalizer?->name,
+            'finalized_at' => DisplayTime::format($r->finalized_at),
+            'has_notice' => $r->relationLoaded('documents')
+                ? $r->documents->contains(fn (PoDocument $d) => $d->status === PoDocumentStatus::Active && $d->type->value === 'notice_of_termination')
+                : TerminationRule::hasNotice($r),
+            'documents' => $this->documentRows($r, $viewer ?? $user),
+            'can_send_to_legal' => $can('sendToLegal', TerminationRule::canInitiate($user)),
+            'can_upload' => $can('uploadDocuments', TerminationRule::canHandleFiles($user)),
+            'can_upload_notice' => $can('uploadNotice', TerminationRule::canHandleFiles($user)),
+            'can_void_document' => $can('voidDocument', TerminationRule::canHandleFiles($user)),
+            'can_finalize' => $can('finalize', TerminationRule::canDecide($user)),
+            // Why Finalize is not offered yet, for the person who could press it (for example "Upload the Notice of Termination first").
+            'finalize_reason' => $gate !== null && TerminationRule::canDecide($user) && TerminationRule::stage($r) === TerminationStage::WithLegal
+                ? $gate->inspect('finalize', [$r, $po])->message()
+                : null,
             'can_verify' => $can('verify', TerminationRule::canInitiate($user)),
             'can_send' => $can('sendForApproval', TerminationRule::canInitiate($user)),
             'can_decide' => $can('decide', TerminationRule::canDecide($user)),
             'can_withdraw' => $can('withdraw', TerminationRule::canInitiate($user)),
         ];
+    }
+
+    /**
+     * The files of one request, oldest first. View links only for people who may open originals (viewDocument).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function documentRows(TerminationRequest $r, ?User $user): array
+    {
+        $canView = $user !== null && TerminationRule::canViewFiles($user);
+        $docs = $r->relationLoaded('documents') ? $r->documents : $r->documents()->with('uploader:id,name')->get();
+
+        return $docs->map(fn (PoDocument $d) => [
+            'id' => $d->id,
+            'type' => $d->type->label(),
+            'type_key' => $d->type->value,
+            'original_name' => $d->original_name,
+            'status' => $d->status->value,
+            'void_reason' => $d->status === PoDocumentStatus::Active ? null : $d->void_reason,
+            'uploaded_by' => $d->uploader?->name,
+            'uploaded_at' => DisplayTime::format($d->created_at),
+            'url' => $canView ? route('purchase-orders.termination.documents.file', [$r->purchase_order_id, $r->id, $d->id]) : null,
+        ])->values()->all();
     }
 
     /** @return array{0: PurchaseOrder, 1: TerminationRequest} PO first, then the request (lock order of the project). */

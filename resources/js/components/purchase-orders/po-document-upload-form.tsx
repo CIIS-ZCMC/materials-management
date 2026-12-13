@@ -27,6 +27,8 @@ type Props = {
     onCancel?: () => void;
     // True when the form already sits inside a card (the delivery page): it then draws a plain inner block instead of its own card.
     embedded?: boolean;
+    // The PO tab lets people reorder files with arrows; the termination request has no page order, so it hides that sentence.
+    showOrderHint?: boolean;
 };
 
 function formatSize(bytes: number): string {
@@ -41,7 +43,7 @@ function fileKey(file: File): string {
     return `${file.name}|${file.size}|${file.lastModified}`;
 }
 
-export default function PoDocumentUploadForm({ poId, postUrl, types, accept, maxMb, maxFiles, maxTotalMb, isDraft, lockedType = null, onDone, onCancel, embedded = false }: Props) {
+export default function PoDocumentUploadForm({ poId, postUrl, types, accept, maxMb, maxFiles, maxTotalMb, isDraft, lockedType = null, onDone, onCancel, embedded = false, showOrderHint = true }: Props) {
     // React state, all of it only for this form:
     // - "rows" are the type rows with their files (nothing is sent until Upload);
     // - "errors" are the server's messages, keyed like the request: groups.0.type, groups.0.files.1, groups, form;
@@ -233,8 +235,7 @@ export default function PoDocumentUploadForm({ poId, postUrl, types, accept, max
             )}
 
             <p className="rounded-lg bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                PDF, JPG or PNG, up to {maxMb} MB per file, {maxFiles} files and {maxTotalMb} MB in one upload. New files go after the earlier ones; use the
-                arrows to change the order.
+                PDF, JPG or PNG, up to {maxMb} MB per file, {maxFiles} files and {maxTotalMb} MB in one upload. {showOrderHint && ' New files go after the earlier ones; use the arrows to change the order.'}
                 {isDraft && ' The PO stays a draft, and the PO Reviewer cannot see it, until you click Submit to Reviewer.'}
             </p>
 

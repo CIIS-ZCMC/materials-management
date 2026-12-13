@@ -265,7 +265,8 @@ return [
             ['key' => 'po_bundle', 'label' => 'PO Bundle', 'required' => true, 'stage' => 'po', 'sort' => 10],
             ['key' => 'supplier_document_checklist', 'label' => 'Supplier Document Checklist', 'required' => false, 'stage' => 'po', 'sort' => 20],
             ['key' => 'guarantee_letter', 'label' => 'Guarantee Letter', 'required' => false, 'stage' => 'po', 'sort' => 30],
-            ['key' => 'supporting_document', 'label' => 'Supporting Document', 'required' => false, 'stage' => ['po', 'delivery'], 'sort' => 40],
+            // Step 8.1b: also offered on the Termination tab (stage exception); stored there with termination_request_id.
+            ['key' => 'supporting_document', 'label' => 'Supporting Document', 'required' => false, 'stage' => ['po', 'delivery', 'exception'], 'sort' => 40],
             ['key' => 'other', 'label' => 'Others', 'required' => false, 'stage' => 'po', 'sort' => 99],
 
             // Delivery documents (step 5.3). DR, OR and IAR are required; the rest are optional.
@@ -278,7 +279,8 @@ return [
             // document for now (MMS to confirm). Move it back to 'exception' here if MMS says so.
             ['key' => 'advance_notice_letter', 'label' => 'Advance Notice Letter (OMCC)', 'required' => false, 'stage' => 'delivery', 'sort' => 150],
 
-            // Flow A documents.
+            // Flow A documents (step 8.1b: offered on the Termination tab only; never merged into the combined PDF).
+            // pull_out_form is Flow B (step 8.2b) and is not offered on the Termination tab.
             ['key' => 'notice_of_termination', 'label' => 'Notice of Termination', 'required' => false, 'stage' => 'exception', 'sort' => 210],
             ['key' => 'pull_out_form', 'label' => 'Pull-Out Form', 'required' => false, 'stage' => 'exception', 'sort' => 220],
         ],
@@ -360,7 +362,8 @@ return [
     |                    delivery_documents  every delivery is "Documents complete"
     |                    supplier_checklist  every REQUIRED checklist item is marked OK or N/A
     |                    has_quantities      every delivery has an active delivered-quantity row
-    |                    po_state            the PO is verified and not closed
+    |                    po_state            the PO is in dv.payable_po_statuses (verified; cancelled and terminated
+    |                                        since step 8.1b) and not closed
     |                    no_voided           no delivery of the review was voided
     |                    property_docs       every delivered line has its equipment decision and PAR / Sub-PAR / ICS (step 6.2)
     |                    amount_check        typed Amount against quantity x price (step 6.1d), information only
@@ -490,11 +493,18 @@ return [
             'permission' => 'dv.override-incomplete',
         ],
 
+        // Step 8.1b (PROVISIONAL, PHASE-8-PLAN T5 / M13): the PO statuses whose delivered goods can still be put on a
+        // payment review and a DV. Cancelled and Terminated are in the list so a PO that ended early with delivered but
+        // unpaid deliveries can be paid and then close (PoClosingRule). Read by PaymentReadinessRule::payableStatuses()
+        // (createBlockReason, the po_state check) and the queue queries of PaymentReviewService. Remove the two values if
+        // Accounting says delivered goods of a terminated PO are not paid.
+        'payable_po_statuses' => ['verified', 'cancelled', 'terminated'],
+
         'checks' => [
             ['key' => 'delivery_documents', 'label' => 'Delivery documents complete', 'severity' => 'waivable'],
             ['key' => 'supplier_checklist', 'label' => 'Supplier document checklist', 'severity' => 'waivable'],
             ['key' => 'has_quantities', 'label' => 'Delivered quantities entered', 'severity' => 'block'],
-            ['key' => 'po_state', 'label' => 'PO verified and open', 'severity' => 'block'],
+            ['key' => 'po_state', 'label' => 'PO payable (verified, cancelled or terminated) and open', 'severity' => 'block'],
             ['key' => 'no_voided', 'label' => 'No voided delivery', 'severity' => 'block'],
             ['key' => 'property_docs', 'label' => 'Equipment decisions and PAR / ICS done', 'severity' => 'waivable'],
             ['key' => 'amount_check', 'label' => 'Typed Amount matches quantity x price', 'severity' => 'warn'],
@@ -664,6 +674,9 @@ return [
         ],
         'reason_min' => 5,
         'reason_max' => 1000,
+        // Step 8.1b (PROVISIONAL, T2/T7): a request may be finalized (Cancelled or Terminated) only when an active
+        // Notice of Termination is on the request. Set false only if MMS says the Notice may come later.
+        'require_notice' => (bool) env('MMS_TERMINATION_REQUIRE_NOTICE', true),
     ],
 
     'audit' => [
@@ -808,6 +821,7 @@ return [
             'termination_requested' => 'Termination requested',
             'termination_verified' => 'Termination request verified',
             'termination_withdrawn' => 'Termination request withdrawn',
+            'termination_sent_to_legal' => 'Termination request sent to Legal',
             'po_reopened' => 'PO open again',
             'dv_printed' => 'DV printed',
             'transmittal_printed' => 'IAR transmittal printed',

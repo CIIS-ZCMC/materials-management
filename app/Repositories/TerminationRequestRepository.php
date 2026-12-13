@@ -13,7 +13,10 @@ class TerminationRequestRepository implements TerminationRequestRepositoryInterf
     {
         return TerminationRequest::query()
             ->where('purchase_order_id', $poId)
-            ->with(['recorder:id,name', 'verifier:id,name', 'sender:id,name', 'decider:id,name', 'withdrawer:id,name'])
+            ->with([
+                'recorder:id,name', 'verifier:id,name', 'sender:id,name', 'decider:id,name', 'withdrawer:id,name',
+                'legalRequester:id,name', 'finalizer:id,name', 'documents.uploader:id,name', // step 8.1b
+            ])
             ->orderByDesc('id')
             ->get();
     }
