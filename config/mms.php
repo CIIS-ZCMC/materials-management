@@ -282,9 +282,10 @@ return [
             ['key' => 'iar', 'label' => 'IAR', 'required' => true, 'stage' => 'delivery', 'sort' => 130],
             ['key' => 'or', 'label' => 'OR', 'required' => true, 'stage' => 'delivery', 'sort' => 140],
 
-            // Advance Notice Letter: filed under Flow B in the flowchart; treated as an optional delivery
-            // document for now (MMS to confirm). Move it back to 'exception' here if MMS says so.
-            ['key' => 'advance_notice_letter', 'label' => 'Advance Notice Letter (OMCC)', 'required' => false, 'stage' => 'delivery', 'sort' => 150],
+            // Advance Notice Letter: filed under Flow B in the flowchart; also an optional delivery document (MMS to confirm, M10).
+            // Step 8.2a: stages ['delivery', 'exception']. 'exception' = the Replacements tab (stored with replacement_request_id);
+            // the delivery use stays until MMS answers M10.
+            ['key' => 'advance_notice_letter', 'label' => 'Advance Notice Letter (OMCC)', 'required' => false, 'stage' => ['delivery', 'exception'], 'sort' => 150],
 
             // Flow A documents (step 8.1b: offered on the Termination tab only; never merged into the combined PDF).
             // pull_out_form is Flow B (step 8.2b) and is not offered on the Termination tab.
@@ -689,6 +690,22 @@ return [
         'require_notice' => (bool) env('MMS_TERMINATION_REQUIRE_NOTICE', true),
     ],
 
+    /*
+    | Flow B, Replacement (step 8.2a). ALL of this is PROVISIONAL until MMS answers M10 to M12 of PHASE-8-PLAN.md.
+    |   allow_after_closed      false = a closed PO (fully delivered and paid) cannot get a replacement request (R4, M11).
+    |   reinspection_required   false = re-inspection is NOT part of the flow (R5). Only a marked placeholder: the nullable columns
+    |                           inspected_on / inspection_remarks exist and nothing reads them yet.
+    |   reason_min / reason_max length of the written reason.
+    | A replacement request never changes delivered quantities or payment (R3).
+    */
+    'replacement' => [
+        'provisional' => (bool) env('MMS_REPLACEMENT_PROVISIONAL', true),
+        'allow_after_closed' => filter_var(env('MMS_REPLACEMENT_ALLOW_AFTER_CLOSED', false), FILTER_VALIDATE_BOOLEAN),
+        'reinspection_required' => false,
+        'reason_min' => 5,
+        'reason_max' => 1000,
+    ],
+
     'audit' => [
         'subject_types' => [
             \App\Models\User::class => 'User',
@@ -709,6 +726,8 @@ return [
             \App\Models\DvSeries::class => 'DV series',
             \App\Models\DvNumber::class => 'DV number',
             \App\Models\TerminationRequest::class => 'Termination request',
+            \App\Models\ReplacementRequest::class => 'Replacement request',
+            \App\Models\ReplacementItem::class => 'Replacement item',
         ],
 
         'fields' => [
@@ -744,6 +763,7 @@ return [
             'quantities' => 'Delivery quantities',
             'extension' => 'Extension',
             'termination' => 'Termination request',
+            'replacement' => 'Replacement request',
             'documents' => 'Documents',
             'next_number' => 'Next IAR number',
             'iar_number' => 'IAR number',

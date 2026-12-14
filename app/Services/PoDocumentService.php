@@ -8,6 +8,7 @@ use App\Enums\PurchaseOrderStatus;
 use App\Models\Delivery;
 use App\Models\PoDocument;
 use App\Models\PurchaseOrder;
+use App\Models\ReplacementRequest;
 use App\Models\TerminationRequest;
 use App\Models\User;
 use App\Support\Audit;
@@ -19,6 +20,7 @@ use App\Support\PoDocumentOrder;
 use App\Support\PoDocumentRule;
 use App\Support\Qpdf;
 use App\Support\StatusTransition;
+use App\Support\ReplacementRule;
 use App\Support\TerminationRule;
 use Exception;
 use Illuminate\Contracts\Filesystem\Filesystem;
@@ -107,14 +109,17 @@ final class PoDocumentService
      * @param  Delivery|null  $delivery  null = the PO's own files (PO types only); a delivery = its files (delivery types only)
      * @param  TerminationRequest|null  $termination  step 8.1b: the files of a termination request (exception types only);
      *                                                never together with a delivery
+     * @param  ReplacementRequest|null  $replacement  step 8.2a: the Advance Notice Letter of a replacement request;
+     *                                                never together with a delivery or a termination request
      * @return list<PoDocument> the new documents in page order
      *
      * @throws ValidationException groups.i.type, groups.i.files.j (one message per bad file) or "form" (the status rule)
      */
-    public function uploadMany(PurchaseOrder $po, array $groups, User $actor, ?Delivery $delivery = null, ?TerminationRequest $termination = null): array
+    public function uploadMany(PurchaseOrder $po, array $groups, User $actor, ?Delivery $delivery = null, ?TerminationRequest $termination = null, ?ReplacementRequest $replacement = null): array
     {
         abort_if($delivery !== null && $delivery->purchase_order_id !== $po->getKey(), 404);
         abort_if($termination !== null && ((int) $termination->purchase_order_id !== (int) $po->getKey() || $delivery !== null), 404);
+        abort_if($replacement !== null && ((int) $replacement->purchase_order_id !== (int) $po->getKey() || $delivery !== null || $termination !== null), 404);
 
         $errors = [];
         $prepared = [];
@@ -125,6 +130,7 @@ final class PoDocumentService
 
             $accepted = $type !== null && match (true) {
                 $termination !== null => PoDocumentChecklist::isTerminationType($type->value),
+                $replacement !== null => PoDocumentChecklist::isReplacementType($type->value),
                 $delivery !== null => PoDocumentChecklist::isDeliveryType($type->value),
                 default => PoDocumentChecklist::isSelectable($type->value),
             };
@@ -173,15 +179,21 @@ final class PoDocumentService
         $written = [];
 
         try {
-            return DB::transaction(function () use ($po, $delivery, $termination, $prepared, $actor, $disk, $directory, $batch, &$written): array {
+            return DB::transaction(function () use ($po, $delivery, $termination, $replacement, $prepared, $actor, $disk, $directory, $batch, &$written): array {
                 // Lock order everywhere: the PO row first, then the delivery (or termination request) row.
                 $locked = $this->lock($po);
                 $lockedDelivery = $delivery === null ? null : $this->lockDelivery($locked, $delivery);
                 $lockedTermination = $termination === null ? null : $this->lockTermination($locked, $termination);
+                $lockedReplacement = $replacement === null ? null : $this->lockReplacement($locked, $replacement);
 
                 $this->assertAllowed(match (true) {
                     $lockedTermination !== null => TerminationRule::uploadBlockReason(
                         $lockedTermination,
+                        $locked,
+                        array_values(array_unique(array_map(fn (array $item) => $item['type']->value, $prepared))),
+                    ),
+                    $lockedReplacement !== null => ReplacementRule::uploadBlockReason(
+                        $lockedReplacement,
                         $locked,
                         array_values(array_unique(array_map(fn (array $item) => $item['type']->value, $prepared))),
                     ),
@@ -195,7 +207,7 @@ final class PoDocumentService
                 foreach ($prepared as $item) {
                     /** @var PoDocumentType $type */
                     $type = $item['type'];
-                    $document = $this->persist($locked, $item['file'], $type, $actor, $item['kind'], $item['pdf'], $disk, $directory, (string) Str::uuid(), $order, $lockedDelivery?->getKey(), $written, $lockedTermination?->getKey());
+                    $document = $this->persist($locked, $item['file'], $type, $actor, $item['kind'], $item['pdf'], $disk, $directory, (string) Str::uuid(), $order, $lockedDelivery?->getKey(), $written, $lockedTermination?->getKey(), $lockedReplacement?->getKey());
                     $originalName = $document->original_name;
 
                     Audit::log(
@@ -203,6 +215,7 @@ final class PoDocumentService
                         subject: $lockedDelivery ?? $locked,
                         description: match (true) {
                             $lockedTermination !== null => "Uploaded {$type->label()} ({$originalName}) to termination request #{$lockedTermination->id} of PO {$locked->po_number}",
+                            $lockedReplacement !== null => "Uploaded {$type->label()} ({$originalName}) to replacement request #{$lockedReplacement->id} of PO {$locked->po_number}",
                             $lockedDelivery !== null => "Uploaded {$type->label()} ({$originalName}) to delivery {$lockedDelivery->iar_number} of PO {$locked->po_number}",
                             default => "Uploaded {$type->label()} ({$originalName}) to PO {$locked->po_number}",
                         },
@@ -214,6 +227,7 @@ final class PoDocumentService
                             'files_in_request' => count($prepared),
                             'purchase_order_id' => $locked->getKey(),
                             'termination_request_id' => $lockedTermination?->getKey(),
+                            'replacement_request_id' => $lockedReplacement?->getKey(),
                         ], fn ($value) => $value !== null),
                         causer: $actor,
                         log: $lockedDelivery === null ? 'po' : 'delivery',
@@ -250,7 +264,7 @@ final class PoDocumentService
             $count = PoDocument::query()
                 ->where('purchase_order_id', $locked->getKey())
                 ->whereNull('delivery_id')
-                ->whereNull('termination_request_id')
+                ->whereNull('termination_request_id')->whereNull('replacement_request_id')
                 ->where('status', PoDocumentStatus::Active->value)
                 ->count();
 
@@ -288,7 +302,7 @@ final class PoDocumentService
                 ->whereKey($document->getKey())
                 ->where('purchase_order_id', $locked->getKey())
                 ->whereNull('delivery_id')
-                ->whereNull('termination_request_id')
+                ->whereNull('termination_request_id')->whereNull('replacement_request_id')
                 ->lockForUpdate()
                 ->firstOrFail();
 
@@ -346,7 +360,7 @@ final class PoDocumentService
             $active = PoDocument::query()
                 ->where('purchase_order_id', $locked->getKey())
                 ->whereNull('delivery_id')
-                ->whereNull('termination_request_id')
+                ->whereNull('termination_request_id')->whereNull('replacement_request_id')
                 ->where('status', PoDocumentStatus::Active->value)
                 ->orderBy('sort_order')
                 ->lockForUpdate()
@@ -412,7 +426,7 @@ final class PoDocumentService
             $active = PoDocument::query()
                 ->where('purchase_order_id', $locked->getKey())
                 ->whereNull('delivery_id')
-                ->whereNull('termination_request_id')
+                ->whereNull('termination_request_id')->whereNull('replacement_request_id')
                 ->where('status', PoDocumentStatus::Active->value)
                 ->count();
 
@@ -647,13 +661,57 @@ final class PoDocumentService
         });
     }
 
+    /**
+     * Step 8.2a: voids ONE file of a replacement request with a reason (row and files stay on record). The rule is
+     * ReplacementRule::voidDocumentBlockReason. PO row locked first, then the request, then the file. Log "po", the PO as
+     * subject (so the History tab shows it).
+     *
+     * @throws ValidationException error key "form"
+     */
+    public function voidReplacementDocument(PurchaseOrder $po, ReplacementRequest $replacement, PoDocument $document, string $reason, User $actor): void
+    {
+        DB::transaction(function () use ($po, $replacement, $document, $reason, $actor): void {
+            $locked = $this->lock($po);
+            $lockedReplacement = $this->lockReplacement($locked, $replacement);
+
+            $this->assertAllowed(ReplacementRule::voidDocumentBlockReason($lockedReplacement, $locked), 'form');
+
+            $target = PoDocument::query()
+                ->whereKey($document->getKey())
+                ->where('purchase_order_id', $locked->getKey())
+                ->where('replacement_request_id', $lockedReplacement->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($target->status !== PoDocumentStatus::Active) {
+                throw ValidationException::withMessages(['form' => 'That document is already void.']);
+            }
+
+            $reason = trim($reason);
+            $summary = "{$target->type->label()}: {$target->original_name}";
+
+            $this->markVoid($target, $reason, $actor);
+
+            Audit::log(
+                event: 'document_voided',
+                subject: $locked,
+                description: "Voided {$summary} of replacement request #{$lockedReplacement->id} in PO {$locked->po_number}",
+                old: ['documents' => $summary],
+                reason: $reason,
+                extra: ['document_id' => $target->getKey(), 'replacement_request_id' => $lockedReplacement->getKey()],
+                causer: $actor,
+                log: 'po',
+            );
+        });
+    }
+
     /** True when the PO has at least one active document (drives the Submit button). */
     public function hasActive(PurchaseOrder $po): bool
     {
         return PoDocument::query()
             ->where('purchase_order_id', $po->getKey())
             ->whereNull('delivery_id')
-            ->whereNull('termination_request_id')
+            ->whereNull('termination_request_id')->whereNull('replacement_request_id')
             ->where('status', PoDocumentStatus::Active->value)
             ->exists();
     }
@@ -699,7 +757,7 @@ final class PoDocumentService
         return PoDocumentOrder::sort(
             PoDocument::query()
                 ->where('purchase_order_id', $po->getKey())
-                ->whereNull('termination_request_id') // step 8.1b: termination files show on the Termination tab only
+                ->whereNull('termination_request_id')->whereNull('replacement_request_id') // step 8.1b: termination files show on the Termination tab only
                 ->with(['uploader:id,name', 'delivery:id,status,iar_number'])
                 ->get()
         )
@@ -763,6 +821,7 @@ final class PoDocumentService
         ?int $deliveryId,
         array &$written,
         ?int $terminationRequestId = null,
+        ?int $replacementRequestId = null,
     ): PoDocument {
         $storedPath = "{$directory}/{$name}.pdf";
         $originalPath = null;
@@ -781,6 +840,7 @@ final class PoDocumentService
             'purchase_order_id' => $locked->getKey(),
             'delivery_id' => $deliveryId,
             'termination_request_id' => $terminationRequestId,
+            'replacement_request_id' => $replacementRequestId,
             'type' => $type,
             'original_name' => $this->cleanName($file->getClientOriginalName()),
             'stored_path' => $storedPath,
@@ -810,7 +870,7 @@ final class PoDocumentService
             : $query->where('delivery_id', $delivery->getKey());
 
         // Step 8.1b: a termination file is never reached by a PO or delivery action (it has its own void).
-        $query->whereNull('termination_request_id');
+        $query->whereNull('termination_request_id')->whereNull('replacement_request_id'); // step 8.2a: and a replacement file
 
         $target = $query->lockForUpdate()->firstOrFail();
 
@@ -856,6 +916,19 @@ final class PoDocumentService
     {
         return TerminationRequest::query()
             ->whereKey($termination->getKey())
+            ->where('purchase_order_id', $locked->getKey())
+            ->lockForUpdate()
+            ->firstOrFail();
+    }
+
+    /**
+     * Step 8.2a: the replacement request row, locked (the PO row must already be locked). It must belong to this PO,
+     * otherwise "not found".
+     */
+    private function lockReplacement(PurchaseOrder $locked, ReplacementRequest $replacement): ReplacementRequest
+    {
+        return ReplacementRequest::query()
+            ->whereKey($replacement->getKey())
             ->where('purchase_order_id', $locked->getKey())
             ->lockForUpdate()
             ->firstOrFail();

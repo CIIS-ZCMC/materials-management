@@ -11,10 +11,10 @@ test('login screen can be rendered', function () {
 });
 
 test('users can authenticate using the login screen', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->create(['employee_no' => 'EMP-0001']);
 
     $response = $this->post(route('login.store'), [
-        'email' => $user->email,
+        'employee_no' => $user->employee_no,
         'password' => 'password',
     ]);
 
@@ -33,7 +33,7 @@ test('users with two factor enabled are redirected to two factor challenge', fun
     $user = User::factory()->withTwoFactor()->create();
 
     $response = $this->post(route('login'), [
-        'email' => $user->email,
+        'employee_no' => $user->employee_no,
         'password' => 'password',
     ]);
 
@@ -43,10 +43,10 @@ test('users with two factor enabled are redirected to two factor challenge', fun
 });
 
 test('users can not authenticate with invalid password', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->create(['employee_no' => 'EMP-0001']);
 
     $this->post(route('login.store'), [
-        'email' => $user->email,
+        'employee_no' => $user->employee_no,
         'password' => 'wrong-password',
     ]);
 
@@ -54,7 +54,7 @@ test('users can not authenticate with invalid password', function () {
 });
 
 test('users can logout', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->create(['employee_no' => 'EMP-0001']);
 
     $response = $this->actingAs($user)->post(route('logout'));
 
@@ -64,12 +64,13 @@ test('users can logout', function () {
 });
 
 test('users are rate limited', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->create(['employee_no' => 'EMP-0001']);
 
-    RateLimiter::increment(md5('login'.implode('|', [$user->email, '127.0.0.1'])), amount: 5);
+    // The login limiter is keyed by the lower-case employee number and the IP (FortifyServiceProvider::configureRateLimiting).
+    RateLimiter::increment(md5('login'.implode('|', [strtolower($user->employee_no), '127.0.0.1'])), amount: 5);
 
     $response = $this->post(route('login.store'), [
-        'email' => $user->email,
+        'employee_no' => $user->employee_no,
         'password' => 'wrong-password',
     ]);
 

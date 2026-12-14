@@ -93,7 +93,8 @@ class PurchaseOrderFormTest extends TestCase
 
         $po = PurchaseOrder::where('po_number', '26-11-0001')->firstOrFail();
 
-        $response->assertRedirect("/purchase-orders/{$po->id}");
+        // After "Create PO" Procurement lands on the Documents tab: the next step is to upload the PO Bundle.
+        $response->assertRedirect("/purchase-orders/{$po->id}?tab=documents");
         $this->assertSame(PurchaseOrderStatus::Draft, $po->status);
         $this->assertSame(PurchaseOrderSource::Manual, $po->source);
         $this->assertNull($po->external_id);

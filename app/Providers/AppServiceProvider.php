@@ -12,6 +12,7 @@ use App\Contracts\PropertyRepositoryInterface;
 use App\Contracts\PurchaseOrderProvider;
 use App\Contracts\PurchaseOrderRepositoryInterface;
 use App\Contracts\SupplierRepositoryInterface;
+use App\Contracts\ReplacementRequestRepositoryInterface;
 use App\Contracts\TerminationRequestRepositoryInterface;
 use App\Contracts\UnitRepositoryInterface;
 use App\Contracts\UserRepositoryInterface;
@@ -32,6 +33,7 @@ use App\Repositories\PersonnelRepository;
 use App\Repositories\PropertyRepository;
 use App\Repositories\PurchaseOrderRepository;
 use App\Repositories\SupplierRepository;
+use App\Repositories\ReplacementRequestRepository;
 use App\Repositories\TerminationRequestRepository;
 use App\Repositories\UnitRepository;
 use App\Repositories\UserRepository;
@@ -86,6 +88,12 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(
             TerminationRequestRepositoryInterface::class,
             TerminationRequestRepository::class,
+        );
+
+        // Step 8.2a: Flow B replacement requests.
+        $this->app->bind(
+            ReplacementRequestRepositoryInterface::class,
+            ReplacementRequestRepository::class,
         );
 
         // Step 5.2: reads of delivery batches.

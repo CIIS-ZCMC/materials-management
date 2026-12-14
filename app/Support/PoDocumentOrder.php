@@ -19,7 +19,8 @@ use Illuminate\Support\Collection;
  *   on_upload      (default) every active delivery file, unless its delivery is voided
  *   when_complete  only the files of a delivery that is "Documents complete"
  * A voided delivery never contributes pages. Voided documents are never in the PDF. Step 8.1b: termination files
- * (termination_request_id set) are never in the PDF.
+ * (termination_request_id set) are never in the PDF. Step 8.2a: neither are the files of a replacement request
+ * (replacement_request_id set).
  */
 final class PoDocumentOrder
 {
@@ -37,6 +38,11 @@ final class PoDocumentOrder
     {
         // Step 8.1b: the files of a termination request (Notice of Termination, supporting documents) are never merged.
         if ($document->termination_request_id !== null) {
+            return false;
+        }
+
+        // Step 8.2a: the Advance Notice Letter of a replacement request is never merged either.
+        if ($document->replacement_request_id !== null) {
             return false;
         }
 

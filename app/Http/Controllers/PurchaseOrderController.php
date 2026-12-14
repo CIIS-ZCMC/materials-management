@@ -35,6 +35,7 @@ use App\Services\PoExtensionService;
 use App\Services\PoHistoryService;
 use App\Services\PoReviewService;
 use App\Services\PurchaseOrderService;
+use App\Services\ReplacementRequestService;
 use App\Services\TerminationRequestService;
 use App\Support\DeliveryDocumentRule;
 use App\Support\DeliveryTotals;
@@ -49,6 +50,7 @@ use App\Support\PoTiming;
 use App\Models\PoAccessReopen;
 use App\Support\PropertyDocumentRule;
 use App\Support\ScheduleSplit;
+use App\Support\ReplacementRule;
 use App\Support\TerminationRule;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -73,6 +75,7 @@ class PurchaseOrderController extends Controller
         private readonly DisbursementVoucherService $vouchers,
         private readonly TerminationRequestService $terminations,
         private readonly PoAccessReopenService $reopens,
+        private readonly ReplacementRequestService $replacements,
     ) {}
 
     public function index(Request $request): Response
@@ -414,6 +417,8 @@ class PurchaseOrderController extends Controller
             'dv_payments' => $this->vouchers->poPayments($po, request()->user()),
             // Step 8.1a: the Termination tab (Flow A). null = the person holds no cancel.* permission and the PO has no request: no tab.
             'termination' => $this->terminations->panel($po, request()->user()),
+            // Step 8.2a: the Replacements tab (Flow B). null = the person holds no replacement.* permission and the PO has no request: no tab.
+            'replacements' => $this->replacements->panel($po, request()->user()),
             // The progress bar at the top of the PO page: how far this PO has got. Facts only; the page works out the steps.
             // The review id follows the payment-review gate; the DV id and number also go to everyone who may read DVs (Messenger, Finance).
             'journey' => $this->journey(
@@ -576,6 +581,10 @@ class PurchaseOrderController extends Controller
             'can_request_termination' => $data['delay_request'] !== null && empty($data['access']['reopened_until']),
             'access_locked' => (bool) $data['access']['locked'],
             'can_reopen_access' => (bool) $data['access']['can_reopen'],
+            // Step 8.2a: Flow B. How many open replacement requests still wait for the advance notice or for its letter, and who may do it.
+            'can_notify_replacement' => ReplacementRule::canNotify($user),
+            'replacement_needs_notice' => (int) ($data['replacements']['summary']['needs_notice'] ?? 0),
+            'replacement_needs_letter' => (int) ($data['replacements']['summary']['needs_letter'] ?? 0),
         ]);
     }
 

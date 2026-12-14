@@ -175,6 +175,8 @@ class PoDocumentController extends Controller
         // Step 8.1b: a termination file (Notice of Termination, supporting documents) is never reached through a PO route,
         // not even View; it has its own routes on the Termination tab (TerminationRequestController).
         abort_if($document->termination_request_id !== null, 404);
+        // Step 8.2a: the same for the Advance Notice Letter of a replacement request (routes of the Replacements tab).
+        abort_if($document->replacement_request_id !== null, 404);
     }
 
     /**

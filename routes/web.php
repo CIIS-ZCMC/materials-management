@@ -20,6 +20,7 @@ use App\Http\Controllers\PoPrintController;
 use App\Http\Controllers\PropertyDocumentController;
 use App\Http\Controllers\PropertyPrintController;
 use App\Http\Controllers\PurchaseOrderController;
+use App\Http\Controllers\ReplacementRequestController;
 use App\Http\Controllers\TerminationRequestController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\UnitController;
@@ -81,6 +82,22 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('{terminationRequest}/documents/{document}/void', 'voidDocument')->whereNumber(['purchaseOrder', 'terminationRequest', 'document'])->name('documents.void');
             Route::get('{terminationRequest}/documents/{document}/file', 'file')->whereNumber(['purchaseOrder', 'terminationRequest', 'document'])->name('documents.file');
             Route::post('{terminationRequest}/finalize', 'finalize')->whereNumber(['purchaseOrder', 'terminationRequest'])->name('finalize');
+        });
+
+    // Step 8.2a (Flow B): the Replacements tab of the PO page. The section gate opens the PO pages; the Form Requests check
+    // replacement.initiate / replacement.notify (403) and ReplacementRequestService checks ReplacementRule under the PO row lock.
+    // The controller refuses (404) a request or a file that belongs to another PO or request.
+    Route::middleware('can:section.purchase-orders')
+        ->controller(ReplacementRequestController::class)
+        ->prefix('purchase-orders/{purchaseOrder}/replacements')
+        ->name('purchase-orders.replacements.')
+        ->group(function () {
+            Route::post('/', 'store')->whereNumber('purchaseOrder')->name('store');
+            Route::post('{replacementRequest}/request-notice', 'requestNotice')->whereNumber(['purchaseOrder', 'replacementRequest'])->name('request-notice');
+            Route::post('{replacementRequest}/withdraw', 'withdraw')->whereNumber(['purchaseOrder', 'replacementRequest'])->name('withdraw');
+            Route::post('{replacementRequest}/documents', 'storeDocuments')->whereNumber(['purchaseOrder', 'replacementRequest'])->name('documents.store');
+            Route::post('{replacementRequest}/documents/{document}/void', 'voidDocument')->whereNumber(['purchaseOrder', 'replacementRequest', 'document'])->name('documents.void');
+            Route::get('{replacementRequest}/documents/{document}/file', 'file')->whereNumber(['purchaseOrder', 'replacementRequest', 'document'])->name('documents.file');
         });
 
     // Steps 4.2, 4.2b and 4.3: the Documents tab. The section gate opens the pages; PurchaseOrderPolicy

@@ -30,6 +30,8 @@ namespace App\Support;
  *   can_initiate_termination (cancel.initiate), can_decide_termination (TerminationRule::canDecide, cancel.finalize)
  *   (step 8.3b, Flow C) access_locked (the PO is locked after the grace period), can_reopen_access (po.reopen)
  *   (step 8.1b) termination_stage also with_legal; termination_has_notice (an active Notice of Termination is on the open request)
+ *   (step 8.2a, Flow B) can_notify_replacement (replacement.notify), replacement_needs_notice (open replacement requests that still wait for
+ *   the advance notice), replacement_needs_letter (notice requested, no active Advance Notice Letter yet)
  *
  * THE ORDER OF THE WORK (the flow strip of the PO page): delivery -> delivery documents complete -> delivered quantities updated
  * (PO Reviewer) -> property documents (Inventory Team) -> payment review -> DV (draft, send) -> handover (Messenger) -> receipt and payment (Finance). So "Start a payment review" is only suggested when no
@@ -130,6 +132,11 @@ final class NextStepRule
         // Step 8.1a: an open termination request comes first for the people who handle it (cancel.initiate). Everyone else keeps their
         // normal step: the PO is still Verified and deliveries continue until the request is sent for approval.
         if (($step = self::terminationSteps($f)) !== null) {
+            return $step;
+        }
+
+        // Step 8.2a: an open replacement request waits for its advance notice or its letter (replacement.notify holders only).
+        if (($step = self::replacementSteps($f)) !== null) {
             return $step;
         }
 
@@ -287,6 +294,39 @@ final class NextStepRule
             ),
             default => null,
         };
+    }
+
+    /**
+     * Step 8.2a: Flow B. A replacement.notify holder is asked to request the advance notice, then to upload the Advance Notice Letter.
+     * Only for a verified PO (like the termination steps); on other statuses the Replacements tab still shows the work.
+     *
+     * @param  array<string, mixed>  $f
+     */
+    private static function replacementSteps(array $f): ?array
+    {
+        if (! self::on($f, 'can_notify_replacement')) {
+            return null;
+        }
+
+        if ((int) ($f['replacement_needs_notice'] ?? 0) > 0) {
+            return self::action(
+                'request_advance_notice',
+                'Request the advance notice for the replacement',
+                'Delivered items must be replaced. Press Request advance notice on the Replacements tab so the supplier is notified from OMCC.',
+                tab: 'replacements',
+            );
+        }
+
+        if ((int) ($f['replacement_needs_letter'] ?? 0) > 0) {
+            return self::action(
+                'upload_advance_letter',
+                'Upload the Advance Notice Letter',
+                'The advance notice was requested. Upload the Advance Notice Letter from OMCC on the Replacements tab.',
+                tab: 'replacements',
+            );
+        }
+
+        return null;
     }
 
     /**

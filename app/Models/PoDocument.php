@@ -14,6 +14,7 @@ use Illuminate\Support\Carbon;
  * @property int $purchase_order_id
  * @property int|null $delivery_id
  * @property int|null $termination_request_id
+ * @property int|null $replacement_request_id
  * @property PoDocumentType $type
  * @property string $original_name
  * @property string $stored_path
@@ -32,6 +33,7 @@ use Illuminate\Support\Carbon;
  * @property-read PurchaseOrder $purchaseOrder
  * @property-read Delivery|null $delivery
  * @property-read TerminationRequest|null $terminationRequest
+ * @property-read ReplacementRequest|null $replacementRequest
  * @property-read User $uploader
  *
  * Not mass-assignable on purpose: status, void_reason, voided_by, voided_at (only
@@ -45,6 +47,7 @@ use Illuminate\Support\Carbon;
     'purchase_order_id',
     'delivery_id',
     'termination_request_id',
+    'replacement_request_id',
     'type',
     'original_name',
     'stored_path',
@@ -103,6 +106,17 @@ class PoDocument extends Model
     public function terminationRequest(): BelongsTo
     {
         return $this->belongsTo(TerminationRequest::class);
+    }
+
+    /**
+     * Step 8.2a: the replacement request this file belongs to (the Advance Notice Letter); null otherwise.
+     * Such a file is never part of the PO Bundle or the combined PDF.
+     *
+     * @return BelongsTo<ReplacementRequest, $this>
+     */
+    public function replacementRequest(): BelongsTo
+    {
+        return $this->belongsTo(ReplacementRequest::class);
     }
 
     /**

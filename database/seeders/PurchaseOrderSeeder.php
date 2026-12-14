@@ -2,12 +2,25 @@
 
 namespace Database\Seeders;
 
+use App\Enums\DeliveryItemStatus;
+use App\Enums\DeliverySignatoryRole;
+use App\Enums\DeliveryStatus;
+use App\Enums\IarNumberStatus;
+use App\Enums\IarSeriesType;
 use App\Enums\PurchaseOrderSource;
 use App\Enums\PurchaseOrderStatus;
+use App\Models\Delivery;
+use App\Models\DeliveryItem;
+use App\Models\DeliverySignatory;
+use App\Models\IarNumber;
+use App\Models\IarSeries;
 use App\Models\Item;
 use App\Models\ItemCategory;
+use App\Models\PoDocument;
 use App\Models\PoScheduleItem;
 use App\Models\PurchaseOrder;
+use App\Models\ReplacementItem;
+use App\Models\ReplacementRequest;
 use App\Models\Supplier;
 use App\Models\TerminationRequest;
 use App\Models\Unit;
@@ -17,6 +30,8 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * DEMO DATA ONLY. Refuses to run in production.
@@ -43,6 +58,16 @@ use Illuminate\Support\Collection;
  *   cancelled / terminated    a finalized request with the matching outcome (the 8.1b columns, filled the simple way)
  * Dates follow the request: received a few days after the due date, then verified, sent and decided on the next days.
  *
+ * Step 8.2a: DELIVERIES (demo data only). Every verified PO is given one of the DELIVERY_SCENARIOS in turn, so the screens that
+ * depend on delivered goods have something to show: a PO with nothing delivered, a delivery still "For uploading", a
+ * delivery with complete documents but no quantities yet, a partly delivered PO, a fully delivered PO (two deliveries), a voided
+ * delivery next to a real one, and a partly delivered PO with a replacement request. The POs "for termination approval" and
+ * "for termination" also get one partial delivery (delivered but unpaid), the "for termination" ones with a replacement request.
+ * Each delivery has an IAR number taken from the real counter (iar_numbers), inspectors and an end-user, an amount that matches
+ * the delivered rows, and (when complete) small dummy PDFs for DR, IAR and OR on the private disk. Written directly because this
+ * is seed data; real changes go through DeliveryService, DeliveryItemService and ReplacementRequestService.
+ * Nothing is paid: no payment review or DV is seeded, so a fully delivered PO stays open.
+ *
  * Due-date bands are approximate: with term_counting = "working" the due date
  * can land a day or two before the band's target.
  *   due_in_10_45 / due_in_1_3 ... days from today
@@ -65,6 +90,20 @@ class PurchaseOrderSeeder extends Seeder
         'for_termination' => ['late_12_60' => 3],
         'cancelled' => ['due_in_10_45' => 1, 'late_1_3' => 1, 'late_12_60' => 2],
         'terminated' => ['late_12_60' => 3],
+    ];
+
+    /** Step 8.2a: what a verified PO gets, in turn (see the class comment). */
+    private const DELIVERY_SCENARIOS = [
+        'none', 'uploading', 'awaiting_items', 'partial', 'full_two', 'partial_voided', 'partial_replacement', 'none',
+    ];
+
+    private const INSPECTOR_POSITIONS = ['Pharmacist II', 'Medical Technologist III', 'Nurse III', 'Engineer II', 'Supply Officer II'];
+
+    private const REPLACEMENT_REASONS = [
+        'Boxes arrived damaged; the supplier agreed to replace them.',
+        'Wrong brand delivered, not the one in the PO.',
+        'Items are near expiry; the end-user did not accept them.',
+        'Units failed the inspection (defective).',
     ];
 
     /** Donation and contract style numbers (no PO date, emailed date or term in the sheet). */
@@ -114,6 +153,18 @@ class PurchaseOrderSeeder extends Seeder
 
     private ?User $reviewer = null;
 
+    /** Step 8.2a: the Encoder (records deliveries). Falls back to the reviewer. */
+    private ?User $encoder = null;
+
+    /** Step 8.2a: how many verified POs got a delivery scenario so far. */
+    private int $verifiedSeen = 0;
+
+    /** Step 8.2a: how many deliveries were seeded, for the message at the end. */
+    private int $deliveriesMade = 0;
+
+    /** Step 8.2a: next sort_order of the documents of each PO (po id => number). */
+    private array $documentOrder = [];
+
     /** @var list<string> */
     private array $specialNumbers = self::SPECIAL_NUMBERS;
 
@@ -143,6 +194,7 @@ class PurchaseOrderSeeder extends Seeder
         $this->categoryIds = ItemCategory::query()->pluck('id', 'name');
         $this->unitIds = Unit::query()->pluck('id', 'name');
         $this->reviewer = User::query()->where('employee_no', 'DUMMY-0003')->first() ?? User::query()->first();
+        $this->encoder = User::query()->where('employee_no', 'DUMMY-0004')->first() ?? $this->reviewer;
 
         $n = 0;
         foreach (self::PLAN as $status => $bands) {
@@ -153,7 +205,7 @@ class PurchaseOrderSeeder extends Seeder
             }
         }
 
-        $this->command?->info("Fake purchase orders seeded: {$n}");
+        $this->command?->info("Fake purchase orders seeded: {$n}, deliveries: {$this->deliveriesMade}");
     }
 
     private function createPurchaseOrder(int $n, PurchaseOrderStatus $status, string $band): void
@@ -228,6 +280,7 @@ class PurchaseOrderSeeder extends Seeder
         }
 
         $this->createTermination($po, $status, $due);
+        $this->createDeliveries($po, $status, $poDate, $n);
 
         if ($withExtension) {
             $po->extensions()->create([
@@ -419,6 +472,380 @@ class PurchaseOrderSeeder extends Seeder
         return ['specifications' => fake()->randomElement([null, 'Standard quality, new and unused'])];
     }
 
+    // ---- step 8.2a: deliveries -----------------------------------------------------------------
+
+    /** Picks the scenario of this PO (see the class comment) and builds it. */
+    private function createDeliveries(PurchaseOrder $po, PurchaseOrderStatus $status, ?Carbon $poDate, int $n): void
+    {
+        if ($this->reviewer === null) {
+            return;
+        }
+
+        $scenario = match ($status) {
+            PurchaseOrderStatus::Verified => self::DELIVERY_SCENARIOS[$this->verifiedSeen++ % count(self::DELIVERY_SCENARIOS)],
+            PurchaseOrderStatus::ForTerminationApproval => 'partial',
+            PurchaseOrderStatus::ForTermination => 'partial_replacement',
+            default => 'none',
+        };
+
+        $lines = $po->items()->orderBy('id')->get();
+
+        if ($scenario === 'none' || $lines->isEmpty()) {
+            return;
+        }
+
+        $today = Carbon::today();
+        $start = ($poDate ?? $today->copy()->subDays(14))->copy()->startOfDay();
+        $start = $start->gt($today) ? $today->copy() : $start;
+        $firstDate = $this->dateBetween($start, $today->copy()->min($start->copy()->addDays(10)));
+        $secondDate = $this->dateBetween($firstDate, $today);
+
+        switch ($scenario) {
+            case 'uploading':
+                $this->makeDelivery($po, $firstDate, DeliveryStatus::ForUploading, [], ['dr']);
+
+                break;
+
+            case 'awaiting_items':
+                $this->makeDelivery($po, $firstDate, DeliveryStatus::Complete, [], ['dr', 'iar', 'or']);
+
+                break;
+
+            case 'partial':
+            case 'partial_replacement':
+                $rows = $this->makeDelivery($po, $firstDate, DeliveryStatus::Complete, $this->shares($lines, 'partial'), ['dr', 'iar', 'or']);
+
+                if ($scenario === 'partial_replacement') {
+                    $this->createReplacement($po, $rows, $firstDate, $n);
+                }
+
+                break;
+
+            case 'full_two':
+                $this->makeDelivery($po, $firstDate, DeliveryStatus::Complete, $this->shares($lines, 'first_half'), ['dr', 'iar', 'or']);
+                $rest = $this->shares($lines, 'second_half');
+
+                if ($rest !== []) {
+                    $this->makeDelivery($po, $secondDate, DeliveryStatus::Complete, $rest, ['dr', 'iar', 'or']);
+                }
+
+                break;
+
+            case 'partial_voided':
+                // A delivery entered by mistake (voided with its quantities), then the real one.
+                $this->makeDelivery($po, $firstDate, DeliveryStatus::Voided, $this->shares($lines, 'partial'), []);
+                $this->makeDelivery($po, $secondDate, DeliveryStatus::Complete, $this->shares($lines, 'partial'), ['dr', 'iar', 'or']);
+
+                break;
+        }
+    }
+
+    /**
+     * How much of each line a delivery brings, as whole units: line id => quantity. A line with nothing to bring is left out.
+     * "partial" never completes a line, so the PO is never fully delivered by it; "first_half" and "second_half" add up to the order.
+     *
+     * @return array<int, int>
+     */
+    private function shares(Collection $lines, string $kind): array
+    {
+        $shares = [];
+
+        foreach ($lines as $line) {
+            $ordered = (int) $line->quantity_ordered;
+
+            $quantity = match ($kind) {
+                'first_half' => (int) ceil($ordered / 2),
+                'second_half' => $ordered - (int) ceil($ordered / 2),
+                default => min(max(1, (int) floor($ordered * fake()->randomFloat(2, 0.3, 0.6))), $ordered - 1),
+            };
+
+            if ($quantity > 0) {
+                $shares[$line->id] = $quantity;
+            }
+        }
+
+        return $shares;
+    }
+
+    /**
+     * One delivery (one IAR): the row, its IAR number from the counter, the people, the quantity rows and the dummy files.
+     *
+     * @param  array<int, int>  $shares  line id => quantity
+     * @param  list<string>  $documents  document type keys to attach (dr, iar, or)
+     * @return list<DeliveryItem> the quantity rows made
+     */
+    private function makeDelivery(PurchaseOrder $po, Carbon $date, DeliveryStatus $status, array $shares, array $documents): array
+    {
+        $voided = $status === DeliveryStatus::Voided;
+        $encoder = $this->encoder ?? $this->reviewer;
+        $lines = $po->items()->get()->keyBy('id');
+        $number = $this->nextIarNumber($date->year);
+
+        $cents = 0;
+
+        foreach ($shares as $lineId => $quantity) {
+            $cents += (int) round($quantity * (float) $lines[$lineId]->unit_price * 100);
+        }
+
+        if ($cents === 0) {
+            // No quantities yet: the amount is just what the invoice says (about a third of the PO).
+            $total = $lines->sum(fn ($line) => (float) $line->unit_price * (int) $line->quantity_ordered);
+            $cents = max(100, (int) round($total * 100 / 3));
+        }
+
+        $at = $date->copy()->setTime(9, fake()->numberBetween(0, 59));
+
+        $delivery = new Delivery;
+        $delivery->forceFill([
+            'purchase_order_id' => $po->id,
+            'status' => $status,
+            'invoice_no' => 'INV-'.fake()->numerify('######'),
+            'iar_series' => IarSeriesType::Regular,
+            'iar_number' => $number,
+            'fund_cluster' => '01',
+            'amount_cents' => $cents,
+            'date_received' => $date->toDateString(),
+            'void_reason' => $voided ? 'Entered by mistake: wrong PO.' : null,
+            'voided_by' => $voided ? $this->reviewer->id : null,
+            'voided_at' => $voided ? $at->copy()->addHour() : null,
+            'created_by' => $encoder->id,
+            'created_at' => $at,
+            'updated_at' => $at,
+        ])->save();
+
+        $this->reserveIarNumber($number, $delivery, $at, $voided);
+
+        $sort = 0;
+
+        foreach (fake()->randomElements(self::INSPECTOR_POSITIONS, fake()->numberBetween(1, 2)) as $position) {
+            $delivery->signatories()->save(new DeliverySignatory([
+                'role' => DeliverySignatoryRole::Inspector,
+                'name' => fake()->name(),
+                'position' => $position,
+                'sort_order' => $sort++,
+            ]));
+        }
+
+        $delivery->signatories()->save(new DeliverySignatory([
+            'role' => DeliverySignatoryRole::EndUser,
+            'name' => fake()->name(),
+            'position' => fake()->randomElement(self::INSPECTOR_POSITIONS),
+            'sort_order' => $sort,
+        ]));
+
+        $rows = [];
+
+        foreach ($shares as $lineId => $quantity) {
+            $row = new DeliveryItem;
+            $row->forceFill([
+                'delivery_id' => $delivery->id,
+                'po_item_id' => $lineId,
+                'quantity' => number_format($quantity, 3, '.', ''),
+                'delivered_on' => $date->toDateString(),
+                'status' => $voided ? DeliveryItemStatus::Voided : DeliveryItemStatus::Active,
+                'over_delivery' => false,
+                'void_reason' => $voided ? $delivery->void_reason : null,
+                'voided_by' => $voided ? $this->reviewer->id : null,
+                'voided_at' => $voided ? $delivery->voided_at : null,
+                'recorded_by' => $this->reviewer->id,
+                'created_at' => $at,
+                'updated_at' => $at,
+            ])->save();
+
+            $rows[] = $row;
+        }
+
+        foreach ($documents as $type) {
+            $this->makeDocument($po, $delivery, $type, $at);
+        }
+
+        $this->deliveriesMade++;
+
+        return $voided ? [] : $rows;
+    }
+
+    /** The next regular IAR number of the year, taken from the real counter (the series is created when the year has none). */
+    private function nextIarNumber(int $year): string
+    {
+        $series = IarSeries::query()->where('type', IarSeriesType::Regular->value)->where('year', $year)->first();
+
+        if ($series === null) {
+            $series = new IarSeries;
+            $series->forceFill(['type' => IarSeriesType::Regular, 'year' => $year, 'next_number' => 1])->save();
+        }
+
+        $sequence = max(1, (int) $series->next_number);
+        $series->forceFill(['next_number' => $sequence + 1])->save();
+
+        return IarSeriesType::Regular->format($year, $sequence);
+    }
+
+    /** Records the number in iar_numbers (a voided delivery voids its number too, so it is never used again). */
+    private function reserveIarNumber(string $number, Delivery $delivery, Carbon $at, bool $voided): void
+    {
+        $series = IarSeries::query()->where('type', IarSeriesType::Regular->value)->where('year', $delivery->date_received->year)->firstOrFail();
+
+        $row = new IarNumber;
+        $row->forceFill([
+            'number' => $number,
+            'iar_series_id' => $series->id,
+            'sequence' => (int) substr($number, strrpos($number, '-') + 1),
+            'status' => $voided ? IarNumberStatus::Void : IarNumberStatus::Used,
+            'delivery_id' => $delivery->id,
+            'void_reason' => $voided ? $delivery->void_reason : null,
+            'reserved_by' => $delivery->created_by,
+            'reserved_at' => $at,
+            'voided_by' => $voided ? $this->reviewer->id : null,
+            'voided_at' => $voided ? $delivery->voided_at : null,
+        ])->save();
+    }
+
+    /** One small dummy PDF on the private disk and its po_documents row (page_count 1). */
+    private function makeDocument(PurchaseOrder $po, Delivery $delivery, string $type, Carbon $at): void
+    {
+        $label = strtoupper($type);
+        $path = 'po-documents/'.$po->id.'/'.Str::uuid().'.pdf';
+        $pdf = $this->tinyPdf("DEMO {$label} - PO {$po->po_number} - IAR {$delivery->iar_number}");
+
+        Storage::disk('local')->put($path, $pdf);
+
+        $this->documentOrder[$po->id] = ($this->documentOrder[$po->id] ?? 0) + 1;
+
+        $document = new PoDocument;
+        $document->forceFill([
+            'purchase_order_id' => $po->id,
+            'delivery_id' => $delivery->id,
+            'type' => $type,
+            'original_name' => "{$label}-{$delivery->iar_number}.pdf",
+            'stored_path' => $path,
+            'original_path' => null,
+            'mime' => 'application/pdf',
+            'size_bytes' => strlen($pdf),
+            'uploaded_by' => $delivery->created_by,
+            'sort_order' => $this->documentOrder[$po->id],
+            'page_count' => 1,
+            'created_at' => $at,
+            'updated_at' => $at,
+        ])->save();
+    }
+
+    /**
+     * Step 8.2a (Flow B): a replacement request on a delivered row, to see the Replacements tab at work. Every other one has
+     * the advance notice requested, and every fourth of those also has its letter. Written directly because this is seed data.
+     *
+     * @param  list<DeliveryItem>  $rows
+     */
+    private function createReplacement(PurchaseOrder $po, array $rows, Carbon $deliveredOn, int $n): void
+    {
+        if ($rows === [] || $this->reviewer === null) {
+            return;
+        }
+
+        $row = $rows[0];
+        $contacted = $deliveredOn->copy()->addDay()->min(Carbon::today());
+        $noticed = $n % 2 === 0;
+        $at = $contacted->copy()->setTime(10, fake()->numberBetween(0, 59));
+
+        $request = new ReplacementRequest;
+        $request->forceFill([
+            'purchase_order_id' => $po->id,
+            'reason' => fake()->randomElement(self::REPLACEMENT_REASONS),
+            'supplier_contacted_on' => $contacted->toDateString(),
+            'supplier_contact_note' => fake()->randomElement(['Called the sales office.', 'Sent an email to the supplier.', null]),
+            'recorded_by' => $this->reviewer->id,
+            'advance_notice_requested_at' => $noticed ? $at->copy()->addDay()->min(now()) : null,
+            'advance_notice_requested_by' => $noticed ? $this->reviewer->id : null,
+            'rule_provisional' => true,
+            'created_at' => $at,
+            'updated_at' => $at,
+        ])->save();
+
+        $item = new ReplacementItem;
+        $item->forceFill([
+            'replacement_request_id' => $request->id,
+            'delivery_item_id' => $row->id,
+            'quantity' => number_format(min(1, (float) $row->quantity), 3, '.', ''),
+            'remarks' => fake()->randomElement(['Crushed packaging', 'Wrong lot number', null]),
+            'status' => 'for_replacement',
+            'created_at' => $at,
+            'updated_at' => $at,
+        ])->save();
+
+        if ($noticed && $n % 4 === 0) {
+            $this->makeReplacementLetter($po, $request, $at);
+        }
+    }
+
+    /** The Advance Notice Letter of a replacement request: a dummy PDF stored with replacement_request_id (never in the PO Bundle). */
+    private function makeReplacementLetter(PurchaseOrder $po, ReplacementRequest $request, Carbon $at): void
+    {
+        $path = 'po-documents/'.$po->id.'/'.Str::uuid().'.pdf';
+        $pdf = $this->tinyPdf("DEMO ADVANCE NOTICE LETTER - PO {$po->po_number}");
+
+        Storage::disk('local')->put($path, $pdf);
+
+        $this->documentOrder[$po->id] = ($this->documentOrder[$po->id] ?? 0) + 1;
+
+        $document = new PoDocument;
+        $document->forceFill([
+            'purchase_order_id' => $po->id,
+            'delivery_id' => null,
+            'termination_request_id' => null,
+            'replacement_request_id' => $request->id,
+            'type' => 'advance_notice_letter',
+            'original_name' => 'advance-notice-letter.pdf',
+            'stored_path' => $path,
+            'original_path' => null,
+            'mime' => 'application/pdf',
+            'size_bytes' => strlen($pdf),
+            'uploaded_by' => $this->reviewer->id,
+            'sort_order' => $this->documentOrder[$po->id],
+            'page_count' => 1,
+            'created_at' => $at->copy()->addDay()->min(now()),
+            'updated_at' => $at->copy()->addDay()->min(now()),
+        ])->save();
+    }
+
+    /** A random day from $from to $to, both included. */
+    private function dateBetween(Carbon $from, Carbon $to): Carbon
+    {
+        $days = max(0, (int) floor($from->diffInDays($to, false)));
+
+        return $from->copy()->addDays($days > 0 ? fake()->numberBetween(0, $days) : 0);
+    }
+
+    /** A valid one-page A4 PDF with one line of text (enough for the viewer and for qpdf). */
+    private function tinyPdf(string $text): string
+    {
+        $text = str_replace(['\\', '(', ')'], ' ', $text);
+        $stream = "BT /F1 14 Tf 56 780 Td ({$text}) Tj ET";
+
+        $objects = [
+            '<< /Type /Catalog /Pages 2 0 R >>',
+            '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+            '<< /Length '.strlen($stream)." >>\nstream\n{$stream}\nendstream",
+            '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+        ];
+
+        $pdf = "%PDF-1.4\n";
+        $offsets = [];
+
+        foreach ($objects as $i => $body) {
+            $offsets[$i + 1] = strlen($pdf);
+            $pdf .= ($i + 1)." 0 obj\n{$body}\nendobj\n";
+        }
+
+        $xref = strlen($pdf);
+        $pdf .= "xref\n0 ".(count($objects) + 1)."\n0000000000 65535 f \n";
+
+        foreach ($offsets as $offset) {
+            $pdf .= sprintf("%010d 00000 n \n", $offset);
+        }
+
+        return $pdf."trailer\n<< /Size ".(count($objects) + 1)." /Root 1 0 R >>\nstartxref\n{$xref}\n%%EOF\n";
+    }
+
     private function targetDue(string $band): ?Carbon
     {
         $today = Carbon::today();
@@ -455,4 +882,4 @@ class PurchaseOrderSeeder extends Seeder
 
         return $extraDays > 0 ? DueDate::extend($due, $extraDays) : $due;
     }
-}
+}

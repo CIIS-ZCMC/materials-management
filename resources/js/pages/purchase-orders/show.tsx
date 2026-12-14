@@ -29,6 +29,8 @@ import PoProgressBadge from '@/components/purchase-orders/po-progress-badge';
 import PoSubmitButton from '@/components/purchase-orders/po-submit-button';
 import PoTerminationPanel from '@/components/purchase-orders/po-termination-panel';
 import type { TerminationData } from '@/components/purchase-orders/po-termination-panel';
+import PoReplacementsPanel from '@/components/purchase-orders/po-replacements-panel';
+import type { ReplacementsData } from '@/components/purchase-orders/po-replacements-panel';
 import RecordExtensionDialog from '@/components/purchase-orders/record-extension-dialog';
 import type { ScheduleSplitData } from '@/components/purchase-orders/schedule-split-editor';
 import ResponsiveList from '@/components/responsive-list';
@@ -106,6 +108,8 @@ type PurchaseOrder = {
     dv_payments: PoPaymentsData | null;
     // Step 8.1a: the Termination tab (Flow A). null = the person holds no cancel.* permission and the PO has no request: no tab.
     termination: TerminationData | null;
+    // Step 8.2a: the Replacements tab (Flow B). null = the person holds no replacement.* permission and the PO has no request: no tab.
+    replacements: ReplacementsData | null;
     journey: PoJourney;
     // "Your next step" for the person looking at the page (App\Support\NextStepRule), or null when there is nothing for them to do.
     next_step: NextStep | null;
@@ -121,6 +125,7 @@ const TABS = [
     { key: 'documents', label: 'Documents' },
     { key: 'payments', label: 'Payments' },
     { key: 'termination', label: 'Termination' },
+    { key: 'replacements', label: 'Replacements' },
     { key: 'history', label: 'History' },
 ] as const;
 
@@ -256,7 +261,7 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
     // React state: which tab is open. Changing it re-draws the page without reloading it.
     // The Payments tab exists only when the server sent its data (the person may read DVs).
     // The Termination tab exists only when the server sent its data (step 8.1a).
-    const tabs = TABS.filter((t) => (t.key !== 'payments' || po.dv_payments !== null) && (t.key !== 'termination' || po.termination !== null));
+    const tabs = TABS.filter((t) => (t.key !== 'payments' || po.dv_payments !== null) && (t.key !== 'termination' || po.termination !== null) && (t.key !== 'replacements' || po.replacements !== null));
     const openTermination = po.termination?.open ?? null;
     const [tab, setTab] = useState<TabKey>(() => (tabs.some((t) => t.key === requestedTab) ? (requestedTab as TabKey) : 'details'));
     const tabLabels = Object.fromEntries(TABS.map((t) => [t.key, t.label]));
@@ -452,6 +457,9 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
 
                 {/* Step 8.1a: Flow A, the Recommendation to Terminate, its verification and the approving authority's decision. */}
                 {tab === 'termination' && po.termination && <PoTerminationPanel poId={po.id} poNumber={po.po_number} data={po.termination} />}
+
+                {/* Step 8.2a: Flow B, delivered items to be replaced, the advance notice and its letter. */}
+                {tab === 'replacements' && po.replacements && <PoReplacementsPanel poId={po.id} poNumber={po.po_number} data={po.replacements} />}
 
                 {tab === 'history' && <PoHistoryList entries={po.history} />}
             </div>
