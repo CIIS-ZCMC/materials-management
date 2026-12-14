@@ -40,6 +40,7 @@ class DelayController extends Controller
             'canOpenPo' => (bool) $request->user()?->can('po.view'),
             // Step 8.3b: the Reopen button on a locked row (the Form Request and the Service still check everything).
             'canReopen' => (bool) $request->user()?->can('po.reopen') && (bool) $request->user()?->can('po.view'),
+            'canRequest' => (bool) $request->user()?->can('delay.request-termination') && (bool) $request->user()?->can('po.view'),
             'reopenDays' => max(1, (int) config('mms.delivery.reopen_days', 7)),
         ]);
     }

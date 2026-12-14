@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Repositories\TerminationRequestRepository;
+use App\Models\TerminationRequest;
 use App\Enums\DeliveryProgress;
 use App\Enums\DeliveryTiming;
 use App\Models\PoAccessReopen;
@@ -98,8 +100,16 @@ class DelayService
         // One query: which of these POs have a reopen that still counts.
         $reopened = PoAccessReopen::activePoIds($ids);
 
+        $open = TerminationRequest::query()
+            ->whereIn('purchase_order_id', $ids)
+            ->tap(fn ($q) => TerminationRequestRepository::whereOpen($q))
+            ->pluck('purchase_order_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        $afterGrace = (bool) config('mms.termination.request_after_grace', true);
+
         return $candidates
-            ->map(function ($row) use ($progress, $today, $grace, $reopened) {
+            ->map(function ($row) use ($progress, $today, $grace, $reopened, $open, $afterGrace) {
                 $poProgress = $progress[(int) $row->id] ?? DeliveryProgress::NotDelivered;
                 $result = PoTiming::compute((string) $row->due_date, $poProgress, $today, $grace);
                 $badge = PoTiming::badge($result);
@@ -119,6 +129,7 @@ class DelayService
                     'badge' => $badge,
                     'locked' => DeliveryRule::isLocked($badge['value'] === DeliveryTiming::PastGrace->value, in_array((int) $row->id, $reopened, true)),
                     'reopened' => in_array((int) $row->id, $reopened, true),
+                    'can_request' => (! $afterGrace || $badge['value'] === DeliveryTiming::PastGrace->value) && ! in_array((int) $row->id, $open, true),
                     'progress' => ['value' => $poProgress->value, 'label' => $poProgress->label()],
                 ];
             })

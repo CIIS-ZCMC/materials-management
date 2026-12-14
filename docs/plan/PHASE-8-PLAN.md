@@ -249,7 +249,7 @@ Give paste blocks as in the project rules.
 
 ### 8.3c "Request Notice to Terminate" (Flow C starts Flow A)
 
-**Status: not started.** No migration, no permission (uses `delay.request-termination`).
+**Status: DONE 2026-12-14** (CONTEXT.md decision 71). No migration, no permission (uses `delay.request-termination`).
 **Dependencies:** 8.1a, 8.1b, 8.3a (8.3b is helpful, not required).
 
 **Attach:** the 8.1a and 8.1b service, rule and policy files, `PoTiming`, the Delays page files, `NextStepRule.php`, `purchase-orders/show.tsx`, `config/mms.php`.

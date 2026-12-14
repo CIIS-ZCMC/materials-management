@@ -10,6 +10,7 @@ import PoPaymentsPanel from '@/components/purchase-orders/po-payments-panel';
 import type { PoPaymentsData } from '@/components/purchase-orders/po-payments-panel';
 import PoPaymentActions from '@/components/payment-reviews/po-payment-actions';
 import type { PoPaymentData } from '@/components/payment-reviews/payment-shared';
+import RequestTerminationDialog from '@/components/purchase-orders/request-termination-dialog';
 import AccessLockBanner from '@/components/purchase-orders/access-lock-banner';
 import type { PoAccess } from '@/components/purchase-orders/access-lock-banner';
 import NextStepBanner from '@/components/purchase-orders/next-step-banner';
@@ -94,6 +95,7 @@ type PurchaseOrder = {
     extension: { allowed: boolean; reason: string | null; max_days: number; counting: string };
     // Step 8.3b: the grace-period lock and the reopen (derived on the server).
     access: PoAccess;
+    delay_request: { days_late: number; due_date: string } | null;
     review: { can_verify: boolean; can_escalate: boolean; can_send_back: boolean; reason: string | null; send_back_reason: string | null };
     escalation: { reason: string | null; by: string | null; at: string } | null;
     history: HistoryEntry[];
@@ -307,6 +309,11 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
 
                 {/* Step 8.3b: locked after the grace period (with the Reopen button for the Head of MMS), or the reopen that is counting. */}
                 <AccessLockBanner access={po.access} poId={po.id} poNumber={po.po_number} />
+                {po.delay_request && (
+                    <div>
+                        <RequestTerminationDialog poId={po.id} poNumber={po.po_number} daysLate={po.delay_request.days_late} dueDate={po.delay_request.due_date} />
+                    </div>
+                )}
 
                 {/* What this person should do next (or who has the PO now). The server decides; the target tab gets a dot below. */}
                 <NextStepBanner step={po.next_step} currentTab={tab} tabLabels={tabLabels} onOpenTab={(key) => setTab(key as TabKey)} />

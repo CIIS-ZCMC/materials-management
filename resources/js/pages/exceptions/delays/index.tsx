@@ -4,6 +4,7 @@ import Heading from '@/components/heading';
 import LiveSearchInput from '@/components/live-search-input';
 import PageTabs from '@/components/page-tabs';
 import PaginationBar, { type PaginationMeta } from '@/components/pagination-bar';
+import RequestTerminationDialog from '@/components/purchase-orders/request-termination-dialog';
 import ReopenAccessDialog from '@/components/purchase-orders/reopen-access-dialog';
 import OverdueBadgeSlot, { type PoTimingBadge } from '@/components/purchase-orders/overdue-badge-slot';
 import ResponsiveList, { type ListColumn } from '@/components/responsive-list';
@@ -26,6 +27,7 @@ type DelayRow = {
     badge: PoTimingBadge;
     locked: boolean; // step 8.3b: past grace and no reopen counting
     reopened: boolean; // step 8.3b: a reopen is counting now
+    can_request: boolean; // step 8.3c
     progress: { value: string; label: string };
 };
 
@@ -36,10 +38,11 @@ type Props = {
     grace: { days: number | null; provisional: boolean };
     canOpenPo: boolean;
     canReopen: boolean; // po.reopen (and po.view)
+    canRequest: boolean; // delay.request-termination (and po.view)
     reopenDays: number;
 };
 
-export default function DelaysIndex({ delays, counts, filters, grace, canOpenPo, canReopen, reopenDays }: Props) {
+export default function DelaysIndex({ delays, counts, filters, grace, canOpenPo, canReopen, canRequest, reopenDays }: Props) {
     // Live search (debounced, server-side). The filter tab travels with every search, so typing never loses it.
     const search = useLiveSearch({
         url: '/exceptions/delays',
@@ -141,6 +144,7 @@ export default function DelaysIndex({ delays, counts, filters, grace, canOpenPo,
                             ? (r) => (
                                   <span className="inline-flex flex-wrap items-center gap-2">
                                       {canReopen && r.locked && <ReopenAccessDialog poId={r.id} poNumber={r.po_number} days={reopenDays} returnTo="delays" />}
+                                      {canRequest && r.can_request && <RequestTerminationDialog poId={r.id} poNumber={r.po_number} daysLate={r.days_late} dueDate={r.due_date} />}
                                       <Button asChild size="sm" variant="outline">
                                           <Link href={`/purchase-orders/${r.id}`}>View PO</Link>
                                       </Button>

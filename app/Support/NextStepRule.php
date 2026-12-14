@@ -206,6 +206,22 @@ final class NextStepRule
         return self::lockedSteps($f);
     }
 
+    /** Step 8.3c: offered in place of the waiting-for-delivery steps; other work (documents, property, DV) comes first. */
+    private static function requestOr(array $f, ?array $step): ?array
+    {
+        $replaceable = ['update_items', 'record_delivery', 'waiting_delivery', 'waiting_more'];
+
+        if (! self::on($f, 'can_request_termination') || ($step !== null && ! in_array($step['key'], $replaceable, true))) {
+            return $step;
+        }
+
+        return self::action(
+            'request_termination',
+            'Request a Notice to Terminate',
+            'This PO is past its grace period and not fully delivered. Press Request Notice to Terminate above, or wait if the delivery is on its way.',
+        );
+    }
+
     /**
      * Step 8.3b: while the PO is locked after the grace period the Head of MMS (po.reopen) is asked to reopen it, and the people who
      * would record a delivery or enter delivered quantities are told it is locked. Documents are never locked, so a document step
@@ -216,7 +232,7 @@ final class NextStepRule
     private static function lockedSteps(array $f): ?array
     {
         if (! self::on($f, 'access_locked')) {
-            return self::deliverySteps($f);
+            return self::requestOr($f, self::deliverySteps($f));
         }
 
         if (self::on($f, 'can_reopen_access')) {
@@ -228,6 +244,11 @@ final class NextStepRule
         }
 
         $step = self::deliverySteps($f);
+        $request = self::requestOr($f, $step);
+
+        if ($request !== $step) {
+            return $request;
+        }
 
         if ($step === null || in_array($step['key'], ['update_items', 'record_delivery', 'waiting_delivery', 'waiting_more'], true)) {
             $involved = self::on($f, 'can_encode') || self::on($f, 'can_update_items') || self::on($f, 'is_reviewer') || self::on($f, 'can_upload_delivery_docs');

@@ -679,6 +679,9 @@ return [
             'cancelled' => 'Cancel (withdrawn by ZCMC)',
             'terminated' => 'Terminate (supplier default)',
         ],
+        // Step 8.3c (PROVISIONAL, C6 / M5): a request that starts from a delay.
+        'delay_needs_approval' => filter_var(env('MMS_TERMINATION_DELAY_NEEDS_APPROVAL', true), FILTER_VALIDATE_BOOLEAN),
+        'request_after_grace' => filter_var(env('MMS_TERMINATION_REQUEST_AFTER_GRACE', true), FILTER_VALIDATE_BOOLEAN),
         'reason_min' => 5,
         'reason_max' => 1000,
         // Step 8.1b (PROVISIONAL, T2/T7): a request may be finalized (Cancelled or Terminated) only when an active

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\TerminationRule;
+use App\Http\Requests\RequestTerminationFromDelayRequest;
 use App\Http\Requests\DecideTerminationRequestRequest;
 use App\Http\Requests\FinalizeTerminationRequestRequest;
 use App\Http\Requests\SendTerminationToLegalRequest;
@@ -36,6 +38,13 @@ class TerminationRequestController extends Controller
         return $this->back($purchaseOrder, 'Recommendation to Terminate recorded. Verify it next.');
     }
 
+    public function storeFromDelay(RequestTerminationFromDelayRequest $request, PurchaseOrder $purchaseOrder): RedirectResponse
+    {
+        $this->service->raiseFromDelay($purchaseOrder, $request->user(), $request->validated('reason'));
+
+        return $this->back($purchaseOrder, 'Request Notice to Terminate recorded. Verify it next.');
+    }
+
     public function verify(VerifyTerminationRequestRequest $request, PurchaseOrder $purchaseOrder, TerminationRequest $terminationRequest): RedirectResponse
     {
         $this->belongs($purchaseOrder, $terminationRequest);
@@ -47,7 +56,11 @@ class TerminationRequestController extends Controller
     public function sendForApproval(SendTerminationForApprovalRequest $request, PurchaseOrder $purchaseOrder, TerminationRequest $terminationRequest): RedirectResponse
     {
         $this->belongs($purchaseOrder, $terminationRequest);
-        $this->service->sendForApproval($purchaseOrder, $terminationRequest, $request->user());
+        $sent = $this->service->sendForApproval($purchaseOrder, $terminationRequest, $request->user());
+
+        if (TerminationRule::skipsApproval($sent)) {
+            return $this->back($purchaseOrder, "PO {$purchaseOrder->po_number} is now For termination (approval skipped by config). Send it to Legal next.");
+        }
 
         return $this->back($purchaseOrder, "PO {$purchaseOrder->po_number} is now waiting for the approving authority.");
     }

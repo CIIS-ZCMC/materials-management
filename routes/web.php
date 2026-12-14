@@ -70,6 +70,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('purchase-orders.termination.')
         ->group(function () {
             Route::post('/', 'store')->whereNumber('purchaseOrder')->name('store');
+            Route::post('from-delay', 'storeFromDelay')->whereNumber('purchaseOrder')->name('from-delay');
             Route::post('{terminationRequest}/verify', 'verify')->whereNumber(['purchaseOrder', 'terminationRequest'])->name('verify');
             Route::post('{terminationRequest}/send-for-approval', 'sendForApproval')->whereNumber(['purchaseOrder', 'terminationRequest'])->name('send-for-approval');
             Route::post('{terminationRequest}/decision', 'decide')->whereNumber(['purchaseOrder', 'terminationRequest'])->name('decision');

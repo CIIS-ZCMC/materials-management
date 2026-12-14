@@ -74,6 +74,8 @@ PO list badge (`OverdueBadgeSlot`), the PO page badge and the Delays page use th
 
 **7.3a (2026-12-07) added no step to `NextStepRule`.** 7.3b (BUILT 2026-12-08) adds four: Messenger records the handover (DV For Finance processing, no handover yet), Finance confirms receipt, Cashier marks the payment disbursed, DV Processor reopens a returned DV. Facts come from the controller that already builds the PO page. Note for pass 2 (DV & Finance pages): since the 7.3a menu fix, Messenger and Finance land on the DV list, not on the queue page, so a banner there belongs on the DV list and the DV page.
 
+**8.3c (BUILT 2026-12-14) adds one:** `request_termination` (fact `can_request_termination`), shown instead of the waiting-for-delivery steps on a late PO past grace; hidden while a reopen counts.
+
 **PROVISIONAL.** The wording of each step per role is a first proposal. Review it with MMS users.
 
 ## 9.1d What's new (built 2026-12-09)

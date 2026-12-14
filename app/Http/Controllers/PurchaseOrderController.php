@@ -402,6 +402,7 @@ class PurchaseOrderController extends Controller
             'extension' => $this->extensionInfo($po),
             // Step 8.3b: the grace-period lock and the reopen (derived, App\Support\DeliveryRule::graceLockReason).
             'access' => $this->accessInfo($po),
+            'delay_request' => $this->terminations->delayOffer($po, request()->user()),
             'review' => $this->reviewInfo($po),
             'escalation' => $po->status === PurchaseOrderStatus::Escalated ? $this->history->latestEscalation($po) : null,
             'history' => $this->history->forPurchaseOrder($po),
@@ -571,6 +572,8 @@ class PurchaseOrderController extends Controller
             'can_initiate_termination' => TerminationRule::canInitiate($user),
             'can_decide_termination' => TerminationRule::canDecide($user),
             // Step 8.3b: Flow C. The PO is locked after the grace period; po.reopen holders get the reopen step, the others a waiting text.
+            // Step 8.3c: not suggested while a reopen is counting (the button stays).
+            'can_request_termination' => $data['delay_request'] !== null && empty($data['access']['reopened_until']),
             'access_locked' => (bool) $data['access']['locked'],
             'can_reopen_access' => (bool) $data['access']['can_reopen'],
         ]);

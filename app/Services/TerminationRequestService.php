@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\PoTiming;
 use App\Contracts\PurchaseOrderRepositoryInterface;
 use App\Contracts\TerminationRequestRepositoryInterface;
 use App\Enums\PoDocumentStatus;
@@ -47,15 +48,16 @@ class TerminationRequestService
     ) {}
 
     /** @param  array<string, mixed>  $data  validated: requester_name, requester_office, requested_on, reason, support_note, proposed_kind */
-    public function raise(PurchaseOrder $purchaseOrder, User $actor, array $data): TerminationRequest
+    public function raise(PurchaseOrder $purchaseOrder, User $actor, array $data, string $origin = 'manual'): TerminationRequest
     {
-        return DB::transaction(function () use ($purchaseOrder, $actor, $data) {
+        return DB::transaction(function () use ($purchaseOrder, $actor, $data, $origin) {
             $po = $this->orders->findLocked($purchaseOrder->id);
-            self::refuse(TerminationRule::raiseBlockReason($po, $this->requests->openFor($po->id)));
+            $open = $this->requests->openFor($po->id);
+            self::refuse($origin === 'delay' ? TerminationRule::delayBlockReason($po, $open) : TerminationRule::raiseBlockReason($po, $open));
 
             $request = $this->requests->create([
                 'purchase_order_id' => $po->id,
-                'origin' => 'manual',
+                'origin' => $origin,
                 'proposed_kind' => $data['proposed_kind'] ?? null,
                 'requester_name' => trim((string) $data['requester_name']),
                 'requester_office' => filled($data['requester_office'] ?? null) ? trim((string) $data['requester_office']) : null,
@@ -78,6 +80,30 @@ class TerminationRequestService
 
             return $request;
         });
+    }
+
+    /** Step 8.3c: Flow C starts Flow A. The requester is the person who presses the button. */
+    public function raiseFromDelay(PurchaseOrder $purchaseOrder, User $actor, string $reason): TerminationRequest
+    {
+        return $this->raise($purchaseOrder, $actor, [
+            'requester_name' => $actor->name,
+            'requester_office' => 'Materials Management Section',
+            'requested_on' => now(DisplayTime::timezone())->toDateString(),
+            'reason' => $reason,
+            'proposed_kind' => 'terminated',
+        ], 'delay');
+    }
+
+    /** @return array{days_late: int, due_date: string}|null what the button needs, or null when it must not show */
+    public function delayOffer(PurchaseOrder $po, ?User $user): ?array
+    {
+        if (! $user?->can('delay.request-termination') || TerminationRule::delayBlockReason($po, $this->requests->openFor($po->id)) !== null) {
+            return null;
+        }
+
+        $due = $po->due_date->toDateString();
+
+        return ['days_late' => PoTiming::compute($due, null, PoTiming::today(), PoTiming::graceDays())['days_late'], 'due_date' => $due];
     }
 
     /** @param  array<string, mixed>  $data  validated: verification_note */
@@ -121,10 +147,23 @@ class TerminationRequestService
                 log: 'po',
             );
 
+            // Step 8.3c: delay_needs_approval = false. The PO still passes both statuses; no authority is recorded.
+            if (TerminationRule::skipsApproval($request)) {
+                $note = 'Approval skipped by config (termination.delay_needs_approval is false).';
+                $request->forceFill([
+                    'decision' => 'approved',
+                    'decided_on' => now(DisplayTime::timezone())->toDateString(),
+                    'decision_note' => $note,
+                    'decided_at' => now(),
+                    'decided_by' => $actor->id,
+                ])->save();
+                StatusTransition::apply($po, 'status', PurchaseOrderStatus::ForTermination, reason: $note, extra: ['termination_request_id' => $request->id], log: 'po');
+            }
+
             return $request;
         });
 
-        TerminationSentForApproval::dispatch($request);
+        TerminationRule::skipsApproval($request) ? TerminationDecided::dispatch($request) : TerminationSentForApproval::dispatch($request);
 
         return $request;
     }
@@ -481,6 +520,10 @@ class TerminationRequestService
 
     private static function authorityLabel(TerminationRequest $r): string
     {
+        if ($r->authority === null) {
+            return 'No authority (approval skipped by config)';
+        }
+
         if ($r->authority === 'other') {
             return $r->authority_other ?: 'Other';
         }

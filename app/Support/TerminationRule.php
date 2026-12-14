@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Enums\DeliveryProgress;
+use App\Enums\DeliveryTiming;
 use App\Enums\PoDocumentStatus;
 use App\Enums\PoDocumentType;
 use App\Enums\PurchaseOrderStatus;
@@ -85,6 +87,33 @@ final class TerminationRule
         }
 
         return null;
+    }
+
+    /** Step 8.3c (Flow C): the normal raise rules, plus the PO must be late (past grace unless the switch is off). */
+    public static function delayBlockReason(PurchaseOrder $po, ?TerminationRequest $open): ?string
+    {
+        if ($reason = self::raiseBlockReason($po, $open)) {
+            return $reason;
+        }
+
+        $progress = DeliveryTotals::progressFor([(int) $po->id])[(int) $po->id] ?? DeliveryProgress::NotDelivered;
+        $badge = PoTiming::badge(PoTiming::compute($po->due_date?->toDateString(), $progress, PoTiming::today(), PoTiming::graceDays()));
+
+        if ($badge === null) {
+            return 'This PO is not overdue.';
+        }
+
+        if (config('mms.termination.request_after_grace', true) && $badge['value'] !== DeliveryTiming::PastGrace->value) {
+            return 'The grace period of this PO has not ended yet.';
+        }
+
+        return null;
+    }
+
+    /** Step 8.3c: a request from a delay skips the approval when the config switch says so. */
+    public static function skipsApproval(TerminationRequest $r): bool
+    {
+        return $r->origin === 'delay' && ! config('mms.termination.delay_needs_approval', true);
     }
 
     public static function verifyBlockReason(TerminationRequest $r, PurchaseOrder $po): ?string
