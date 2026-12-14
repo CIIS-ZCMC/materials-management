@@ -5,6 +5,7 @@ namespace App\Policies;
 use App\Enums\PurchaseOrderStatus;
 use App\Models\PurchaseOrder;
 use App\Models\User;
+use App\Support\DeliveryRule;
 use App\Support\ExtensionRule;
 use App\Support\PoDocumentRule;
 use App\Support\PoEditRule;
@@ -33,6 +34,7 @@ use Illuminate\Auth\Access\Response;
  * po.view          opens the consolidated PDF (a draft's only for people who handle the files)
  * po.view          also prints the standard PO from the system (step 4.6, printOrder): any status, but only a PO made in
  *                  this system; a BizBox PO is refused (PoPrintRule). No separate permission.
+ * po.reopen      Head of MMS: reopen a PO locked after the grace period (step 8.3b), only while DeliveryRule::reopenBlockReason allows it
  * Auto-discovered: App\Models\PurchaseOrder -> App\Policies\PurchaseOrderPolicy.
  */
 class PurchaseOrderPolicy
@@ -249,5 +251,17 @@ class PurchaseOrderPolicy
         }
 
         return Response::deny();
+    }
+
+    /** Step 8.3b: returns a Response so a PO that is not locked gives a clear message with the 403. */
+    public function reopenAccess(User $actor, PurchaseOrder $purchaseOrder): Response
+    {
+        if (! $actor->can('po.reopen')) {
+            return Response::deny();
+        }
+
+        $reason = DeliveryRule::reopenBlockReason($purchaseOrder);
+
+        return $reason === null ? Response::allow() : Response::deny($reason);
     }
 }

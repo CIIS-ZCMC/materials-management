@@ -12,6 +12,7 @@ use App\Enums\PurchaseOrderSource;
 use App\Enums\PurchaseOrderStatus;
 use App\Http\Requests\EscalatePurchaseOrderRequest;
 use App\Http\Requests\RecordExtensionRequest;
+use App\Http\Requests\ReopenPoAccessRequest;
 use App\Http\Requests\SavePurchaseOrderRequest;
 use App\Http\Requests\SendBackPurchaseOrderRequest;
 use App\Http\Requests\VerifyPurchaseOrderRequest;
@@ -29,6 +30,7 @@ use App\Services\DisbursementVoucherService;
 use App\Services\PaymentReviewService;
 use App\Services\PoConsolidatedPdfService;
 use App\Services\PoDocumentService;
+use App\Services\PoAccessReopenService;
 use App\Services\PoExtensionService;
 use App\Services\PoHistoryService;
 use App\Services\PoReviewService;
@@ -42,7 +44,9 @@ use App\Support\NextStepRule;
 use App\Support\PaymentReadinessRule;
 use App\Support\PoDocumentChecklist;
 use App\Support\PoDocumentRule;
+use App\Support\DeliveryRule;
 use App\Support\PoTiming;
+use App\Models\PoAccessReopen;
 use App\Support\PropertyDocumentRule;
 use App\Support\ScheduleSplit;
 use App\Support\TerminationRule;
@@ -68,6 +72,7 @@ class PurchaseOrderController extends Controller
         private readonly PaymentReviewService $payments,
         private readonly DisbursementVoucherService $vouchers,
         private readonly TerminationRequestService $terminations,
+        private readonly PoAccessReopenService $reopens,
     ) {}
 
     public function index(Request $request): Response
@@ -198,6 +203,22 @@ class PurchaseOrderController extends Controller
             $purchaseOrder,
             "Extension recorded for PO {$purchaseOrder->po_number}. New due date: {$extension->new_due_date->toDateString()}.",
         );
+    }
+
+    /**
+     * Step 8.3b: the Head of MMS reopens a PO locked after the grace period. The Form Request checks po.reopen (403); the Service
+     * checks that the PO is really locked under the row lock (error "form"). Pressed on the Delays page, it goes back there.
+     */
+    public function reopenAccess(ReopenPoAccessRequest $request, PurchaseOrder $purchaseOrder): RedirectResponse
+    {
+        $reopen = $this->reopens->reopen($purchaseOrder, $request->user(), $request->validated());
+        $message = "PO {$purchaseOrder->po_number} reopened for deliveries until {$reopen->valid_until->toDateString()}.";
+
+        if ($request->validated('return_to') === 'delays') {
+            return redirect()->route('exceptions.delays.index')->with('success', $message);
+        }
+
+        return $this->saved($purchaseOrder, $message);
     }
 
     /**
@@ -379,6 +400,8 @@ class PurchaseOrderController extends Controller
             ])->values(),
             'edit' => $this->editInfo($po),
             'extension' => $this->extensionInfo($po),
+            // Step 8.3b: the grace-period lock and the reopen (derived, App\Support\DeliveryRule::graceLockReason).
+            'access' => $this->accessInfo($po),
             'review' => $this->reviewInfo($po),
             'escalation' => $po->status === PurchaseOrderStatus::Escalated ? $this->history->latestEscalation($po) : null,
             'history' => $this->history->forPurchaseOrder($po),
@@ -463,6 +486,29 @@ class PurchaseOrderController extends Controller
     }
 
     /**
+     * Step 8.3b: the grace-period lock of a verified, open PO and the reopen that may be counting now. All DERIVED: nothing here is a
+     * column of the PO. `reason` is the sentence the Policy and the Service give when a delivery is refused.
+     *
+     * @return array{locked: bool, reason: string|null, can_reopen: bool, reopen_days: int, reopened_until: string|null, reopened_by: string|null, reopened_reason: string|null}
+     */
+    private function accessInfo(PurchaseOrder $po): array
+    {
+        $applies = PoTiming::appliesTo($po->status, $po->isClosed());
+        $locked = $applies && DeliveryRule::graceLockReason($po) !== null;
+        $active = $applies ? PoAccessReopen::activeFor($po->id)?->load('reopener') : null;
+
+        return [
+            'locked' => $locked,
+            'reason' => $locked ? DeliveryRule::GRACE_LOCKED : null,
+            'can_reopen' => $locked && (request()->user()?->can('po.reopen') ?? false),
+            'reopen_days' => max(1, (int) config('mms.delivery.reopen_days', 7)),
+            'reopened_until' => $active?->valid_until->toDateString(),
+            'reopened_by' => $active?->reopener?->name,
+            'reopened_reason' => $active?->reason,
+        ];
+    }
+
+    /**
      * What this person should do next on this PO, or null. The facts come from data the page already has (the permission flags of
      * the buttons and the journey), so the banner can never disagree with the buttons. One extra count (deliveries still waiting for
      * their documents) is read only for a verified PO and only for people who handle deliveries.
@@ -524,6 +570,9 @@ class PurchaseOrderController extends Controller
             'termination_has_notice' => (bool) ($data['termination']['open']['has_notice'] ?? false),
             'can_initiate_termination' => TerminationRule::canInitiate($user),
             'can_decide_termination' => TerminationRule::canDecide($user),
+            // Step 8.3b: Flow C. The PO is locked after the grace period; po.reopen holders get the reopen step, the others a waiting text.
+            'access_locked' => (bool) $data['access']['locked'],
+            'can_reopen_access' => (bool) $data['access']['can_reopen'],
         ]);
     }
 

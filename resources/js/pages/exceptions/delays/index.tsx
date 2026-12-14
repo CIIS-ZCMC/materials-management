@@ -1,8 +1,10 @@
 import { Head, Link } from '@inertiajs/react';
+import { Lock } from 'lucide-react';
 import Heading from '@/components/heading';
 import LiveSearchInput from '@/components/live-search-input';
 import PageTabs from '@/components/page-tabs';
 import PaginationBar, { type PaginationMeta } from '@/components/pagination-bar';
+import ReopenAccessDialog from '@/components/purchase-orders/reopen-access-dialog';
 import OverdueBadgeSlot, { type PoTimingBadge } from '@/components/purchase-orders/overdue-badge-slot';
 import ResponsiveList, { type ListColumn } from '@/components/responsive-list';
 import { Badge } from '@/components/ui/badge';
@@ -11,7 +13,7 @@ import { useLiveSearch } from '@/hooks/use-live-search';
 import { index } from '@/routes/exceptions/delays';
 
 // Step 8.3a: the Delays page (Flow C). The server (DelayService + App\Support\PoTiming) decides which POs are late and by how
-// many days; this page only draws them. No action buttons yet (8.3b adds the reopen, 8.3c "Request Notice to Terminate").
+// many days; this page only draws them. The Head of MMS can reopen a locked PO here (8.3b); 8.3c adds "Request Notice to Terminate".
 
 type DelayRow = {
     id: number;
@@ -22,6 +24,8 @@ type DelayRow = {
     days_late: number;
     timing: string;
     badge: PoTimingBadge;
+    locked: boolean; // step 8.3b: past grace and no reopen counting
+    reopened: boolean; // step 8.3b: a reopen is counting now
     progress: { value: string; label: string };
 };
 
@@ -31,9 +35,11 @@ type Props = {
     filters: { search: string; filter: '' | 'overdue' | 'past_grace' };
     grace: { days: number | null; provisional: boolean };
     canOpenPo: boolean;
+    canReopen: boolean; // po.reopen (and po.view)
+    reopenDays: number;
 };
 
-export default function DelaysIndex({ delays, counts, filters, grace, canOpenPo }: Props) {
+export default function DelaysIndex({ delays, counts, filters, grace, canOpenPo, canReopen, reopenDays }: Props) {
     // Live search (debounced, server-side). The filter tab travels with every search, so typing never loses it.
     const search = useLiveSearch({
         url: '/exceptions/delays',
@@ -58,7 +64,21 @@ export default function DelaysIndex({ delays, counts, filters, grace, canOpenPo 
             key: 'timing',
             header: 'Late by',
             card: 'badge',
-            cell: (r) => <OverdueBadgeSlot timing={r.badge} className="ml-0" />,
+            cell: (r) => (
+                <span className="inline-flex flex-wrap items-center gap-1">
+                    <OverdueBadgeSlot timing={r.badge} className="ml-0" />
+                    {r.locked && (
+                        <Badge variant="secondary" className="whitespace-nowrap" title="No new delivery or delivered quantity until the Head of MMS reopens it">
+                            <Lock className="size-3" /> Locked
+                        </Badge>
+                    )}
+                    {r.reopened && (
+                        <Badge variant="outline" className="whitespace-nowrap" title="Reopened by the Head of MMS">
+                            Reopened
+                        </Badge>
+                    )}
+                </span>
+            ),
         },
         { key: 'due_date', header: 'Due date', card: 'summary', className: 'tabular-nums', cell: (r) => r.due_date, cardCell: (r) => `Due ${r.due_date}` },
         {
@@ -119,9 +139,12 @@ export default function DelaysIndex({ delays, counts, filters, grace, canOpenPo 
                     renderActions={
                         canOpenPo
                             ? (r) => (
-                                  <Button asChild size="sm" variant="outline">
-                                      <Link href={`/purchase-orders/${r.id}`}>View PO</Link>
-                                  </Button>
+                                  <span className="inline-flex flex-wrap items-center gap-2">
+                                      {canReopen && r.locked && <ReopenAccessDialog poId={r.id} poNumber={r.po_number} days={reopenDays} returnTo="delays" />}
+                                      <Button asChild size="sm" variant="outline">
+                                          <Link href={`/purchase-orders/${r.id}`}>View PO</Link>
+                                      </Button>
+                                  </span>
                               )
                             : undefined
                     }

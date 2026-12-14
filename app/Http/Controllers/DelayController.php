@@ -38,6 +38,9 @@ class DelayController extends Controller
             'filters' => $filters,
             'grace' => ['days' => $data['grace_days'], 'provisional' => $data['grace_provisional']],
             'canOpenPo' => (bool) $request->user()?->can('po.view'),
+            // Step 8.3b: the Reopen button on a locked row (the Form Request and the Service still check everything).
+            'canReopen' => (bool) $request->user()?->can('po.reopen') && (bool) $request->user()?->can('po.view'),
+            'reopenDays' => max(1, (int) config('mms.delivery.reopen_days', 7)),
         ]);
     }
 }

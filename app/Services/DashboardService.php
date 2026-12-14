@@ -7,8 +7,10 @@ use App\Enums\DeliveryTiming;
 use App\Enums\DvStatus;
 use App\Enums\PurchaseOrderStatus;
 use App\Models\DisbursementVoucher;
+use App\Models\PoAccessReopen;
 use App\Models\User;
 use App\Repositories\DashboardRepository;
+use App\Support\DeliveryRule;
 use App\Support\DeliveryTotals;
 use App\Support\Money;
 use App\Support\PoTiming;
@@ -170,6 +172,8 @@ class DashboardService
     {
         $top = $overdueRows->take((int) config('dashboard.top_rows', 8));
         $names = $this->repository->supplierNames($top->pluck('supplier_id')->unique()->values()->all());
+        // Step 8.3b: "Locked" on a row = DeliveryRule::isLocked (past grace and no reopen counting). One query for the shown rows.
+        $reopened = PoAccessReopen::activePoIds($top->pluck('id')->map(fn ($id) => (int) $id)->all());
 
         return [
             'total' => $overdueRows->count(),
@@ -184,6 +188,7 @@ class DashboardService
                 'due_date' => $po['due_date'],
                 'days_late' => $po['days_late'],
                 'past_grace' => $po['past_grace'],
+                'locked' => DeliveryRule::isLocked($po['past_grace'], in_array((int) $po['id'], $reopened, true)),
                 'progress' => $po['progress']->label(),
             ])->values()->all(),
         ];

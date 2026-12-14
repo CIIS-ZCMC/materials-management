@@ -28,6 +28,7 @@ namespace App\Support;
  *   dv_handovers (how many handovers are recorded), dv_return_reason (Finance's remark on a returned DV)
  *   (step 8.1a, Flow A) termination_stage (stage of the OPEN termination request: received|verified|for_approval|approved|null),
  *   can_initiate_termination (cancel.initiate), can_decide_termination (TerminationRule::canDecide, cancel.finalize)
+ *   (step 8.3b, Flow C) access_locked (the PO is locked after the grace period), can_reopen_access (po.reopen)
  *   (step 8.1b) termination_stage also with_legal; termination_has_notice (an active Notice of Termination is on the open request)
  *
  * THE ORDER OF THE WORK (the flow strip of the PO page): delivery -> delivery documents complete -> delivered quantities updated
@@ -202,7 +203,41 @@ final class NextStepRule
             );
         }
 
-        return self::deliverySteps($f);
+        return self::lockedSteps($f);
+    }
+
+    /**
+     * Step 8.3b: while the PO is locked after the grace period the Head of MMS (po.reopen) is asked to reopen it, and the people who
+     * would record a delivery or enter delivered quantities are told it is locked. Documents are never locked, so a document step
+     * (upload, mark complete) still shows as usual.
+     *
+     * @param  array<string, mixed>  $f
+     */
+    private static function lockedSteps(array $f): ?array
+    {
+        if (! self::on($f, 'access_locked')) {
+            return self::deliverySteps($f);
+        }
+
+        if (self::on($f, 'can_reopen_access')) {
+            return self::action(
+                'reopen_access',
+                'Reopen this PO',
+                'This PO is past its grace period and not fully delivered, so it refuses new deliveries. Press Reopen PO in the box above and give a reason to let MMS record deliveries again.',
+            );
+        }
+
+        $step = self::deliverySteps($f);
+
+        if ($step === null || in_array($step['key'], ['update_items', 'record_delivery', 'waiting_delivery', 'waiting_more'], true)) {
+            $involved = self::on($f, 'can_encode') || self::on($f, 'can_update_items') || self::on($f, 'is_reviewer') || self::on($f, 'can_upload_delivery_docs');
+
+            return $involved
+                ? self::wait('po_locked', 'Locked after the grace period', 'This PO is past its grace period and not fully delivered, so no new delivery or delivered quantity can be recorded. The Head of MMS can reopen it.')
+                : $step;
+        }
+
+        return $step;
     }
 
     /**

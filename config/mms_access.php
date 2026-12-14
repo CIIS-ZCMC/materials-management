@@ -75,6 +75,7 @@ return [
         // Flow C: delay monitoring
         'delay.view',                 // see day count and overdue indicator
         'delay.request-termination',  // request a Notice to Terminate after the grace period
+        'po.reopen',                  // Head of MMS: reopen a PO whose access closed after the grace period (step 8.3b)
 
         // Admin and reporting
         'users.manage',               // create, edit, deactivate users
@@ -128,6 +129,7 @@ return [
             'audit.view',
             'dv.override-incomplete',
             'documents.view-originals',
+            'po.reopen',
         ],
 
         'Finance' => [
@@ -217,7 +219,7 @@ return [
             'replacement.pullout-form',
             'replacement.receive',
         ],
-        'delays' => ['delay.view', 'delay.request-termination'],
+        'delays' => ['delay.view', 'delay.request-termination', 'po.reopen'],
         'reports' => ['reports.view'],
         'users' => ['users.manage', 'roles.manage'],
         'audit-log' => ['audit.view'],

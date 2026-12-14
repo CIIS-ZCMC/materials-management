@@ -16,7 +16,7 @@ Written without PHP in the writing session: run the tests first (see STEP-9.1-NO
 | Widget | Status | Who sees it | Data source | Filled by |
 |---|---|---|---|---|
 | Open POs (stat card) + Open POs by status + Verified POs by delivery progress | BUILT | `po.view` | `purchase_orders`, `DeliveryTotals::progressFor()` | 9.1 |
-| Overdue POs (list + stat card) | BUILT | `delay.view` | verified, open POs; due date; `DeliveryTotals` | 9.1; since 8.3a the days and the past-grace split come from `PoTiming` (grace 7, provisional) |
+| Overdue POs (list + stat card) | BUILT | `delay.view` | verified, open POs; due date; `DeliveryTotals` | 9.1; since 8.3a the days and the past-grace split come from `PoTiming` (grace 7, provisional); since 8.3b a row says "Locked" where `DeliveryRule::isLocked` applies |
 | Deliveries today + per-day chart | BUILT | `po.view` | `deliveries` (not voided), `date_received` | 9.1 |
 | Top low-performing suppliers | BUILT (provisional measure) | section `suppliers` | overdue POs per supplier | 9.1 (refine with 8.x) |
 | Property documentation pending | BUILT | section `property-documents` | `delivery_items`, `property_decisions`, `property_documents`, `PropertyBand::documents()` | 9.1 |
@@ -34,6 +34,8 @@ Written without PHP in the writing session: run the tests first (see STEP-9.1-NO
 > repository method in `DashboardRepository`, a private method and a key in `DashboardService::build()` (null when
 > the user lacks the permission), a type in `dashboard-types.ts`, a component in `dashboard-widgets.tsx`, and a test
 > in `DashboardTest`. Do not change the access rule of the dashboard page itself.
+
+DONE in 8.3b (2026-12-14): the overdue list rows say "Locked" for a PO past grace with no reopen counting (same function as the PO page, no new widget, no change to `DashboardTest`; `tests/TestCase.php` turns the lock off for every test).
 
 DONE in 8.3a (2026-12-11): `App\Support\PoTiming` holds the overdue logic (moved out of `DashboardService`), and the
 PO list badge (`OverdueBadgeSlot`), the PO page badge and the Delays page use the same function (CONTEXT.md decision 67).

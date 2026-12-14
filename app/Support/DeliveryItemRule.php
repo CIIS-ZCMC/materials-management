@@ -92,6 +92,11 @@ final class DeliveryItemRule
             return 'Delivered items can be updated only for a verified PO. This PO is "'.$po->status->label().'".';
         }
 
+        // Step 8.3b: the same helper as DeliveryRule, so the Policy and the Service agree.
+        if ($reason = DeliveryRule::graceLockReason($po)) {
+            return $reason;
+        }
+
         if ($delivery->status !== DeliveryStatus::Complete) {
             return 'Mark the documents of this delivery complete before updating its delivered items. Items already entered stay counted.';
         }

@@ -89,7 +89,7 @@ export function OverdueWidget({ data }: { data: NonNullable<DashboardWidgets['ov
                                     </div>
                                 </div>
                                 <Badge variant={row.past_grace ? 'destructive' : 'secondary'} className="shrink-0">
-                                    {row.days_late}d late{row.past_grace ? ' · past grace' : ''}
+                                    {row.days_late}d late{row.locked ? ' · Locked' : row.past_grace ? ' · past grace' : ''}
                                 </Badge>
                             </div>
                         );

@@ -178,6 +178,13 @@ return [
         // Step 8.3a: true while the grace value is not confirmed by MMS (the dashboard says "provisional").
         'grace_provisional' => (bool) env('MMS_GRACE_PROVISIONAL', true),
 
+        // Step 8.3b (Flow C): after the grace period a PO that is not fully delivered refuses new deliveries and new delivered
+        // quantities until the Head of MMS reopens it (App\Support\DeliveryRule::graceLockReason). false = nothing is ever locked.
+        'lock_after_grace' => (bool) env('MMS_LOCK_AFTER_GRACE', true),
+
+        // Step 8.3b: how many calendar days a reopen lasts (valid_until = today + this). PROVISIONAL until MMS confirms (M8).
+        'reopen_days' => (int) env('MMS_REOPEN_DAYS', 7),
+
         // "calendar" or "working". Provisional until MMS confirms.
         'term_counting' => env('MMS_DELIVERY_TERM_COUNTING', 'calendar'),
 
@@ -823,6 +830,7 @@ return [
             'termination_withdrawn' => 'Termination request withdrawn',
             'termination_sent_to_legal' => 'Termination request sent to Legal',
             'po_reopened' => 'PO open again',
+            'po_access_reopened' => 'PO access reopened',
             'dv_printed' => 'DV printed',
             'transmittal_printed' => 'IAR transmittal printed',
             'dv_sent_to_finance' => 'DV sent to Finance processing',

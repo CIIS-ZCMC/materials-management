@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Enums\DeliveryProgress;
 use App\Enums\DeliveryTiming;
+use App\Models\PoAccessReopen;
 use App\Repositories\DelayRepository;
+use App\Support\DeliveryRule;
 use App\Support\DeliveryTotals;
 use App\Support\PoTiming;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -19,7 +21,8 @@ use Illuminate\Support\Collection;
  *
  * Queries: one for the candidates and two for their delivery progress (DeliveryTotals::progressFor), whatever the number of rows.
  * The days late are derived, so filtering, counting, sorting and paging happen here in PHP; the late POs are a small set.
- * No action buttons yet: 8.3b adds the reopen, 8.3c "Request Notice to Terminate".
+ * Step 8.3b: each row says whether the PO is locked after the grace period (DeliveryRule::isLocked, the same rule as the PO page);
+ * the reopen button itself is drawn by the page for people with po.reopen. 8.3c adds "Request Notice to Terminate".
  */
 class DelayService
 {
@@ -90,10 +93,13 @@ class DelayService
             return collect();
         }
 
-        $progress = DeliveryTotals::progressFor($candidates->pluck('id')->map(fn ($id) => (int) $id)->all());
+        $ids = $candidates->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $progress = DeliveryTotals::progressFor($ids);
+        // One query: which of these POs have a reopen that still counts.
+        $reopened = PoAccessReopen::activePoIds($ids);
 
         return $candidates
-            ->map(function ($row) use ($progress, $today, $grace) {
+            ->map(function ($row) use ($progress, $today, $grace, $reopened) {
                 $poProgress = $progress[(int) $row->id] ?? DeliveryProgress::NotDelivered;
                 $result = PoTiming::compute((string) $row->due_date, $poProgress, $today, $grace);
                 $badge = PoTiming::badge($result);
@@ -111,6 +117,8 @@ class DelayService
                     'days_late' => $badge['days_late'],
                     'timing' => $badge['value'],
                     'badge' => $badge,
+                    'locked' => DeliveryRule::isLocked($badge['value'] === DeliveryTiming::PastGrace->value, in_array((int) $row->id, $reopened, true)),
+                    'reopened' => in_array((int) $row->id, $reopened, true),
                     'progress' => ['value' => $poProgress->value, 'label' => $poProgress->label()],
                 ];
             })

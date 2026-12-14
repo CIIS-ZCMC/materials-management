@@ -9,6 +9,7 @@ export type OverdueRow = {
     due_date: string | null;
     days_late: number;
     past_grace: boolean;
+    locked: boolean; // step 8.3b: past grace and no reopen counting
     progress: string;
 };
 

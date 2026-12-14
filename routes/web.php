@@ -55,6 +55,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('{purchaseOrder}/edit', 'edit')->whereNumber('purchaseOrder')->name('edit');
             Route::put('{purchaseOrder}', 'update')->whereNumber('purchaseOrder')->name('update');
             Route::post('{purchaseOrder}/extensions', 'storeExtension')->whereNumber('purchaseOrder')->name('extensions.store');
+            Route::post('{purchaseOrder}/reopen-access', 'reopenAccess')->whereNumber('purchaseOrder')->name('reopen-access');
             Route::post('{purchaseOrder}/verify', 'verify')->whereNumber('purchaseOrder')->name('verify');
             Route::post('{purchaseOrder}/escalate', 'escalate')->whereNumber('purchaseOrder')->name('escalate');
             Route::post('{purchaseOrder}/send-back', 'sendBack')->whereNumber('purchaseOrder')->name('send-back');
