@@ -69,6 +69,9 @@ final class PaymentReadinessRule
 
     public const AMOUNT_CHECK = 'amount_check';
 
+    /** Step 8.2b (PHASE-8-PLAN R6): a delivered item of the review is still waiting to be replaced by the supplier. */
+    public const OPEN_REPLACEMENTS = 'open_replacements';
+
     /** @var list<string> */
     public const KNOWN_CHECKS = [
         self::DELIVERY_DOCUMENTS,
@@ -77,6 +80,7 @@ final class PaymentReadinessRule
         self::PO_STATE,
         self::NO_VOIDED,
         self::PROPERTY_DOCS,
+        self::OPEN_REPLACEMENTS,
         self::AMOUNT_CHECK,
     ];
 
@@ -408,9 +412,10 @@ final class PaymentReadinessRule
                 self::DELIVERY_DOCUMENTS => self::deliveryDocuments($live),
                 self::SUPPLIER_CHECKLIST => self::supplierChecklist($review),
                 self::HAS_QUANTITIES => self::hasQuantities($live, $items),
-                self::PO_STATE => self::poState($po),
+                self::PO_STATE => self::poState($po, $review),
                 self::NO_VOIDED => self::noVoided($all),
                 self::PROPERTY_DOCS => self::propertyDocs($items),
+                self::OPEN_REPLACEMENTS => self::openReplacements($live, $items),
                 self::AMOUNT_CHECK => self::amountCheck($live),
             };
 
@@ -576,9 +581,11 @@ final class PaymentReadinessRule
     }
 
     /** @return array{subjects: list<int|string>, reason: string|null} */
-    private static function poState(PurchaseOrder $po): array
+    private static function poState(PurchaseOrder $po, PaymentReview $review): array
     {
-        if ($po->isClosed()) {
+        // A PO closes when its last delivery is paid. A review that has its own (not voided) DV is finished, not blocked,
+        // so a closed PO only fails this check for a review that never got a DV.
+        if ($po->isClosed() && DvRule::activeNumberForReview($review->id) === null) {
             return ['subjects' => [$po->id], 'reason' => 'The PO is closed.'];
         }
 
@@ -629,6 +636,48 @@ final class PaymentReadinessRule
             'subjects' => array_map('intval', array_keys($pending)),
             'reason' => count($pending).' delivered '.(count($pending) === 1 ? 'line still needs' : 'lines still need').' an equipment decision or a PAR / Sub-PAR / ICS: '
                 .implode('; ', $names).($more > 0 ? " and {$more} more" : '').'.',
+        ];
+    }
+
+    /**
+     * Step 8.2b (R6): a delivered row of the review that is "For replacement" on a request that is not withdrawn. WAIVABLE, so the MMS
+     * Head can still let the payment go (PHASE-8-PLAN M11: whether a rejected item is paid is not decided yet). The subjects are the
+     * delivered-row ids, so an override covers only the rows that waited when it was recorded. Replaced or withdrawn items pass.
+     *
+     * @return array{subjects: list<int|string>, reason: string|null}
+     */
+    private static function openReplacements($live, $items): array
+    {
+        $ids = $items->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        if ($ids === []) {
+            return ['subjects' => [], 'reason' => null];
+        }
+
+        $held = DB::table('replacement_items as ri')
+            ->join('replacement_requests as rr', 'rr.id', '=', 'ri.replacement_request_id')
+            ->whereIn('ri.delivery_item_id', $ids)
+            ->where('ri.status', 'for_replacement')
+            ->whereNull('rr.withdrawn_at')
+            ->pluck('ri.delivery_item_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $iar = $live->pluck('iar_number', 'id');
+        $names = $items->filter(fn (DeliveryItem $item) => in_array((int) $item->id, $held, true))
+            ->map(fn (DeliveryItem $item) => ($item->poItem?->description ?? "line #{$item->id}").' (IAR '.($iar[$item->delivery_id] ?? '?').')')
+            ->values()
+            ->all();
+
+        $shown = array_slice($names, 0, 3);
+        $more = count($names) - count($shown);
+
+        return [
+            'subjects' => $held,
+            'reason' => count($held).' delivered '.(count($held) === 1 ? 'item is' : 'items are').' still waiting to be replaced by the supplier: '
+                .implode('; ', $shown).($more > 0 ? " and {$more} more" : '').'.',
         ];
     }
 

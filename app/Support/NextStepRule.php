@@ -32,6 +32,8 @@ namespace App\Support;
  *   (step 8.1b) termination_stage also with_legal; termination_has_notice (an active Notice of Termination is on the open request)
  *   (step 8.2a, Flow B) can_notify_replacement (replacement.notify), replacement_needs_notice (open replacement requests that still wait for
  *   the advance notice), replacement_needs_letter (notice requested, no active Advance Notice Letter yet)
+ *   (step 8.2b) can_pull_out_replacement (replacement.pullout-form), can_receive_replacement (replacement.receive), replacement_needs_pull_out,
+ *   replacement_needs_retrieved, replacement_needs_received (open requests waiting at that step)
  *
  * THE ORDER OF THE WORK (the flow strip of the PO page): delivery -> delivery documents complete -> delivered quantities updated
  * (PO Reviewer) -> property documents (Inventory Team) -> payment review -> DV (draft, send) -> handover (Messenger) -> receipt and payment (Finance). So "Start a payment review" is only suggested when no
@@ -297,18 +299,16 @@ final class NextStepRule
     }
 
     /**
-     * Step 8.2a: Flow B. A replacement.notify holder is asked to request the advance notice, then to upload the Advance Notice Letter.
-     * Only for a verified PO (like the termination steps); on other statuses the Replacements tab still shows the work.
+     * Steps 8.2a and 8.2b: Flow B. replacement.notify holders are asked to request the advance notice, then to upload the Advance
+     * Notice Letter; replacement.pullout-form holders to complete the Pull-Out Form; replacement.receive holders to record that the
+     * supplier retrieved the item, then that the replacement arrived. Only for a verified PO (like the termination steps); on other
+     * statuses the Replacements tab still shows the work.
      *
      * @param  array<string, mixed>  $f
      */
     private static function replacementSteps(array $f): ?array
     {
-        if (! self::on($f, 'can_notify_replacement')) {
-            return null;
-        }
-
-        if ((int) ($f['replacement_needs_notice'] ?? 0) > 0) {
+        if (self::on($f, 'can_notify_replacement') && (int) ($f['replacement_needs_notice'] ?? 0) > 0) {
             return self::action(
                 'request_advance_notice',
                 'Request the advance notice for the replacement',
@@ -317,11 +317,38 @@ final class NextStepRule
             );
         }
 
-        if ((int) ($f['replacement_needs_letter'] ?? 0) > 0) {
+        if (self::on($f, 'can_notify_replacement') && (int) ($f['replacement_needs_letter'] ?? 0) > 0) {
             return self::action(
                 'upload_advance_letter',
                 'Upload the Advance Notice Letter',
                 'The advance notice was requested. Upload the Advance Notice Letter from OMCC on the Replacements tab.',
+                tab: 'replacements',
+            );
+        }
+
+        if (self::on($f, 'can_pull_out_replacement') && (int) ($f['replacement_needs_pull_out'] ?? 0) > 0) {
+            return self::action(
+                'complete_pull_out',
+                'Complete the Pull-Out Form',
+                'The advance notice was requested. Complete the Pull-Out Form on the Replacements tab, print it and have it signed.',
+                tab: 'replacements',
+            );
+        }
+
+        if (self::on($f, 'can_receive_replacement') && (int) ($f['replacement_needs_retrieved'] ?? 0) > 0) {
+            return self::action(
+                'record_retrieved',
+                'Record that the supplier retrieved the item',
+                'Once the supplier takes the item back, record the date on the Replacements tab.',
+                tab: 'replacements',
+            );
+        }
+
+        if (self::on($f, 'can_receive_replacement') && (int) ($f['replacement_needs_received'] ?? 0) > 0) {
+            return self::action(
+                'record_received',
+                'Record the replacement received',
+                'The supplier has the item. When the replacement arrives, record the date and remarks on the Replacements tab.',
                 tab: 'replacements',
             );
         }

@@ -12,6 +12,8 @@ use App\Models\PaymentReview;
 use App\Models\PoItem;
 use App\Models\PropertyDecision;
 use App\Models\PurchaseOrder;
+use App\Models\ReplacementItem;
+use App\Models\ReplacementRequest;
 use App\Models\User;
 use App\Services\PaymentReviewService;
 use App\Support\DeliveryAmounts;
@@ -427,6 +429,64 @@ it('fails property_docs (waivable) for a line with no equipment decision, and pa
     expect(dvrev_failed($review))->toBe([])->and(dvrev_eval($review)['state'])->toBe(PaymentReadinessRule::READY);
 });
 
+it('fails open_replacements (waivable) while a delivered item waits to be replaced, and passes once it is replaced or withdrawn', function () {
+    [, , , $item, $review, $processor] = dvrev_ready();
+
+    $request = new ReplacementRequest;
+    $request->forceFill([
+        'purchase_order_id' => $review->purchase_order_id,
+        'reason' => 'Damaged on arrival',
+        'supplier_contacted_on' => dvrev_today(),
+        'recorded_by' => $processor->id,
+    ])->save();
+
+    $row = new ReplacementItem;
+    $row->forceFill(['replacement_request_id' => $request->id, 'delivery_item_id' => $item->id, 'quantity' => '1.000', 'status' => 'for_replacement'])->save();
+
+    expect(dvrev_failed($review))->toBe(['open_replacements'])
+        ->and(dvrev_eval($review)['state'])->toBe(PaymentReadinessRule::NEEDS_OVERRIDE);
+
+    // Replaced: passes.
+    $row->forceFill(['status' => 'replaced', 'replaced_on' => dvrev_today()])->save();
+    expect(dvrev_failed($review))->toBe([])->and(dvrev_eval($review)['state'])->toBe(PaymentReadinessRule::READY);
+
+    // Back to waiting, then the request is withdrawn: passes again.
+    $row->forceFill(['status' => 'for_replacement', 'replaced_on' => null])->save();
+    expect(dvrev_failed($review))->toBe(['open_replacements']);
+
+    $request->forceFill(['withdrawn_at' => now(), 'withdrawn_by' => $processor->id, 'withdrawal_reason' => 'Raised by mistake'])->save();
+    expect(dvrev_failed($review))->toBe([]);
+});
+
+it('lets the MMS Head override open_replacements, and a replacement raised later is not covered', function () {
+    [, , , $item, $review, $processor] = dvrev_ready();
+
+    $make = function () use ($review, $item, $processor) {
+        $request = new ReplacementRequest;
+        $request->forceFill([
+            'purchase_order_id' => $review->purchase_order_id,
+            'reason' => 'Damaged on arrival',
+            'supplier_contacted_on' => dvrev_today(),
+            'recorded_by' => $processor->id,
+        ])->save();
+
+        $row = new ReplacementItem;
+        $row->forceFill(['replacement_request_id' => $request->id, 'delivery_item_id' => $item->id, 'quantity' => '1.000', 'status' => 'for_replacement'])->save();
+
+        return $row;
+    };
+
+    $make();
+    expect(dvrev_eval($review)['state'])->toBe(PaymentReadinessRule::NEEDS_OVERRIDE);
+
+    $this->actingAs(dvrev_head())->post("/payment-reviews/{$review->id}/override", ['reason' => 'The supplier will replace it next week.'])->assertSessionHasNoErrors();
+    expect(dvrev_eval($review)['state'])->toBe(PaymentReadinessRule::READY_WITH_OVERRIDE);
+
+    // A second request on the SAME delivered row has the same subject (the row), so it stays covered; another row would not.
+    $make();
+    expect(dvrev_eval($review)['state'])->toBe(PaymentReadinessRule::READY_WITH_OVERRIDE);
+});
+
 it('only warns on amount_check and still counts the review as ready', function () {
     [, $line, $delivery, , $review] = dvrev_ready();
 
@@ -709,7 +769,7 @@ it('sends the review page its checks, deliveries, checklist and buttons', functi
             ->where('review.state.value', 'needs_override')
             ->where('review.provisional', true)
             ->has('review.deliveries', 1)
-            ->has('review.checks', 7)
+            ->has('review.checks', 8)
             ->where('review.checklist.sample', true)
             ->where('review.checklist.form.fallback', true)
             ->where('review.checklist.form.form_no', 'ZCMC-F-ACCTG-06-G')

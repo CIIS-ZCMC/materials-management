@@ -159,6 +159,9 @@ class PurchaseOrderSeeder extends Seeder
     /** Step 8.2a: how many verified POs got a delivery scenario so far. */
     private int $verifiedSeen = 0;
 
+    /** Step 8.2b: how many replacement requests were seeded (they take the stages in turn). */
+    private int $replacementSeen = 0;
+
     /** Step 8.2a: how many deliveries were seeded, for the message at the end. */
     private int $deliveriesMade = 0;
 
@@ -730,8 +733,10 @@ class PurchaseOrderSeeder extends Seeder
     }
 
     /**
-     * Step 8.2a (Flow B): a replacement request on a delivered row, to see the Replacements tab at work. Every other one has
-     * the advance notice requested, and every fourth of those also has its letter. Written directly because this is seed data.
+     * Step 8.2a and 8.2b (Flow B): a replacement request on a delivered row, to see the Replacements tab at work. The requests take
+     * these stages in turn: waiting for the notice, notice requested, notice with its letter, Pull-Out Form completed, retrieved by
+     * the supplier, and received (its item replaced). Dates are kept in order and never in the future. Written directly because this
+     * is seed data; real changes go through ReplacementRequestService.
      *
      * @param  list<DeliveryItem>  $rows
      */
@@ -741,10 +746,14 @@ class PurchaseOrderSeeder extends Seeder
             return;
         }
 
+        $variant = $this->replacementSeen++ % 6;
         $row = $rows[0];
         $contacted = $deliveredOn->copy()->addDay()->min(Carbon::today());
-        $noticed = $n % 2 === 0;
         $at = $contacted->copy()->setTime(10, fake()->numberBetween(0, 59));
+        $noticeAt = $variant >= 1 ? $at->copy()->addDay()->min(now()) : null;
+        $pullOutAt = $variant >= 3 ? $noticeAt->copy()->min(now()) : null;
+        $retrievedOn = $variant >= 4 ? $pullOutAt->copy()->addDay()->min(Carbon::today()) : null;
+        $receivedOn = $variant >= 5 ? $retrievedOn->copy()->addDay()->min(Carbon::today()) : null;
 
         $request = new ReplacementRequest;
         $request->forceFill([
@@ -753,8 +762,13 @@ class PurchaseOrderSeeder extends Seeder
             'supplier_contacted_on' => $contacted->toDateString(),
             'supplier_contact_note' => fake()->randomElement(['Called the sales office.', 'Sent an email to the supplier.', null]),
             'recorded_by' => $this->reviewer->id,
-            'advance_notice_requested_at' => $noticed ? $at->copy()->addDay()->min(now()) : null,
-            'advance_notice_requested_by' => $noticed ? $this->reviewer->id : null,
+            'advance_notice_requested_at' => $noticeAt,
+            'advance_notice_requested_by' => $noticeAt ? $this->reviewer->id : null,
+            'pull_out_completed_at' => $pullOutAt,
+            'pull_out_completed_by' => $pullOutAt ? $this->reviewer->id : null,
+            'supplier_retrieved_on' => $retrievedOn?->toDateString(),
+            'received_on' => $receivedOn?->toDateString(),
+            'remarks' => $receivedOn ? 'Replacement checked and accepted by the end-user.' : null,
             'rule_provisional' => true,
             'created_at' => $at,
             'updated_at' => $at,
@@ -766,12 +780,13 @@ class PurchaseOrderSeeder extends Seeder
             'delivery_item_id' => $row->id,
             'quantity' => number_format(min(1, (float) $row->quantity), 3, '.', ''),
             'remarks' => fake()->randomElement(['Crushed packaging', 'Wrong lot number', null]),
-            'status' => 'for_replacement',
+            'status' => $receivedOn ? 'replaced' : 'for_replacement',
+            'replaced_on' => $receivedOn?->toDateString(),
             'created_at' => $at,
             'updated_at' => $at,
         ])->save();
 
-        if ($noticed && $n % 4 === 0) {
+        if ($variant === 2) {
             $this->makeReplacementLetter($po, $request, $at);
         }
     }
@@ -882,4 +897,4 @@ class PurchaseOrderSeeder extends Seeder
 
         return $extraDays > 0 ? DueDate::extend($due, $extraDays) : $due;
     }
-}
+}

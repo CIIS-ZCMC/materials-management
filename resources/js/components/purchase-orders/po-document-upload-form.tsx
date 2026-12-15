@@ -146,24 +146,32 @@ export default function PoDocumentUploadForm({ poId, postUrl, types, accept, max
                 return (
                     <div key={row.id} className="space-y-3 rounded-lg border bg-muted/30 p-3">
                         <div className="flex flex-wrap items-end gap-2">
-                            <div className="min-w-48 flex-1 space-y-1.5">
-                                <Label htmlFor={`po-doc-type-${row.id}`}>Document type</Label>
-                                <select
-                                    id={`po-doc-type-${row.id}`}
-                                    value={row.type}
-                                    disabled={lockedType !== null || processing}
-                                    onChange={(e) => setRows((current) => current.map((r) => (r.id === row.id ? { ...r, type: e.target.value } : r)))}
-                                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                                >
-                                    <option value="">Choose a type...</option>
-                                    {types.map((type) => (
-                                        <option key={type.key} value={type.key} disabled={chosenElsewhere.includes(type.key)}>
-                                            {type.label}
-                                            {chosenElsewhere.includes(type.key) ? ' (chosen in another row)' : ''}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
+                            {lockedType ? (
+                                // The type is fixed by where the form was opened, so it is shown as text, not as a dropdown.
+                                <div className="min-w-48 flex-1 space-y-1.5">
+                                    <p className="text-sm font-medium">Document type</p>
+                                    <p className="py-2 text-sm">{labelOf(lockedType)}</p>
+                                </div>
+                            ) : (
+                                <div className="min-w-48 flex-1 space-y-1.5">
+                                    <Label htmlFor={`po-doc-type-${row.id}`}>Document type</Label>
+                                    <select
+                                        id={`po-doc-type-${row.id}`}
+                                        value={row.type}
+                                        disabled={processing}
+                                        onChange={(e) => setRows((current) => current.map((r) => (r.id === row.id ? { ...r, type: e.target.value } : r)))}
+                                        className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                                    >
+                                        <option value="">Choose a type...</option>
+                                        {types.map((type) => (
+                                            <option key={type.key} value={type.key} disabled={chosenElsewhere.includes(type.key)}>
+                                                {type.label}
+                                                {chosenElsewhere.includes(type.key) ? ' (chosen in another row)' : ''}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
                             <Button type="button" variant="outline" disabled={processing} onClick={() => inputs.current[row.id]?.click()}>
                                 <FolderOpen className="size-4" /> Choose files
                             </Button>

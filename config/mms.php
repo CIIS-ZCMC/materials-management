@@ -374,6 +374,8 @@ return [
     |                                        since step 8.1b) and not closed
     |                    no_voided           no delivery of the review was voided
     |                    property_docs       every delivered line has its equipment decision and PAR / Sub-PAR / ICS (step 6.2)
+    |                    open_replacements   a delivered item of the review is still waiting to be replaced by the supplier (step 8.2b, R6;
+    |                                        waivable because M11 is open: is a rejected item paid? Delete this line to switch the check off)
     |                    amount_check        typed Amount against quantity x price (step 6.1d), information only
     | supplier_checklist  one list per MODE OF PROCUREMENT (the PO's `mode_of_procurement` text, matched through `mode_map`),
     |                  read from the ZCMC "Checklist for Alternative Procurement" forms (Payment column), `sample` true until the
@@ -515,6 +517,7 @@ return [
             ['key' => 'po_state', 'label' => 'PO payable (verified, cancelled or terminated) and open', 'severity' => 'block'],
             ['key' => 'no_voided', 'label' => 'No voided delivery', 'severity' => 'block'],
             ['key' => 'property_docs', 'label' => 'Equipment decisions and PAR / ICS done', 'severity' => 'waivable'],
+            ['key' => 'open_replacements', 'label' => 'No delivered item waiting to be replaced', 'severity' => 'waivable'],
             ['key' => 'amount_check', 'label' => 'Typed Amount matches quantity x price', 'severity' => 'warn'],
         ],
 
@@ -704,6 +707,26 @@ return [
         'reinspection_required' => false,
         'reason_min' => 5,
         'reason_max' => 1000,
+
+        // Step 8.2b. false = the Pull-Out Form step is skipped: "Supplier retrieved" can be recorded right after the advance
+        // notice. MMS has no such form today (M12), so the system prints a PROVISIONAL one; switch it off here if MMS does not want it.
+        'pull_out_required' => filter_var(env('MMS_REPLACEMENT_PULL_OUT_REQUIRED', true), FILTER_VALIDATE_BOOLEAN),
+
+        // The printed Pull-Out Form. Only what the system holds is printed; anything not listed here stays EMPTY (nothing is invented).
+        // form_number is empty until MMS gives the form a number. provisional_mark prints a small "provisional format" line under the
+        // title and in the footer: set it to false once MMS approves the layout.
+        'print' => [
+            'paper' => env('MMS_REPLACEMENT_PRINT_PAPER', 'a4'),
+            'entity_name' => 'ZAMBOANGA CITY MEDICAL CENTER',
+            'title' => 'PULL-OUT FORM',
+            'form_number' => '',
+            'provisional_mark' => filter_var(env('MMS_REPLACEMENT_PRINT_PROVISIONAL', true), FILTER_VALIDATE_BOOLEAN),
+            'provisional_text' => 'Provisional format, to be confirmed by MMS',
+            'statement' => 'The items listed above were released to the supplier\'s representative to be replaced.',
+            'released_by' => ['name' => '', 'title' => 'Materials Management Section'],
+            'noted_by' => ['name' => '', 'title' => ''],
+            'max_rows' => 14,
+        ],
     ],
 
     'audit' => [

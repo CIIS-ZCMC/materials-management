@@ -45,6 +45,11 @@ class ReplacementRequest extends Model
         return $this->belongsTo(User::class, 'advance_notice_requested_by');
     }
 
+    public function pullOutCompleter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'pull_out_completed_by');
+    }
+
     public function withdrawer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'withdrawn_by');

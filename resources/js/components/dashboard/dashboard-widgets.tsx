@@ -375,6 +375,59 @@ export function PaymentPipelineWidget({ data }: { data: NonNullable<DashboardWid
     );
 }
 
+// Step 8.2b: open replacement requests (Flow B), oldest first. The numbers and stages come from the server.
+export function ReplacementQueueWidget({ data }: { data: NonNullable<DashboardWidgets['replacement_queue']> }) {
+    const cells = [
+        { key: 'open', label: 'Waiting for notice', value: data.open, tone: 'bg-amber-500/10' },
+        { key: 'notice_requested', label: 'Notice requested', value: data.notice_requested, tone: 'bg-orange-500/10' },
+        { key: 'pull_out', label: 'Pull-Out Form done', value: data.pull_out, tone: 'bg-sky-500/10' },
+        { key: 'retrieved', label: 'With the supplier', value: data.retrieved, tone: 'bg-violet-500/10' },
+    ];
+
+    return (
+        <WidgetCard title="Open replacement requests" description="Delivered items the supplier still has to replace">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {cells.map(({ key, label, value, tone }) => (
+                    <div key={key} className={cn('rounded-lg p-3', tone)}>
+                        <div className="text-2xl font-semibold tabular-nums">{value}</div>
+                        <p className="text-xs text-muted-foreground">{label}</p>
+                    </div>
+                ))}
+            </div>
+            {data.rows.length === 0 ? (
+                <EmptyNote positive>No open replacement requests.</EmptyNote>
+            ) : (
+                <ul className="mt-3 divide-y">
+                    {data.rows.map((row) => {
+                        const body = (
+                            <div className="flex items-center gap-3 px-1 py-2">
+                                <div className="min-w-0 flex-1">
+                                    <p className="truncate font-mono text-sm font-medium">{row.po_number}</p>
+                                    <p className="truncate text-xs text-muted-foreground">{row.supplier}</p>
+                                </div>
+                                <Badge variant="secondary">{row.stage_label}</Badge>
+                            </div>
+                        );
+
+                        return (
+                            <li key={row.id}>
+                                {data.can_open ? (
+                                    <Link href={`/purchase-orders/${row.po_id}?tab=replacements`} className="block rounded-md hover:bg-muted/50">
+                                        {body}
+                                    </Link>
+                                ) : (
+                                    body
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+            {data.total > data.rows.length && <p className="mt-2 text-xs text-muted-foreground">Showing the oldest {data.rows.length} of {data.total}.</p>}
+        </WidgetCard>
+    );
+}
+
 // Step 8.1b: open termination requests (Flow A), oldest first. The numbers and stages come from the server.
 export function TerminationQueueWidget({ data }: { data: NonNullable<DashboardWidgets['termination_queue']> }) {
     const cells = [

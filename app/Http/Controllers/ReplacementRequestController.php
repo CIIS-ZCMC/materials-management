@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\CompletePullOutRequest;
+use App\Http\Requests\RecordReceivedRequest;
+use App\Http\Requests\RecordRetrievedRequest;
 use App\Http\Requests\RequestReplacementNoticeRequest;
 use App\Http\Requests\StoreReplacementRequestRequest;
 use App\Http\Requests\UploadReplacementDocumentRequest;
@@ -45,6 +48,30 @@ class ReplacementRequestController extends Controller
         $this->service->withdraw($purchaseOrder, $replacementRequest, $request->user(), $request->validated());
 
         return $this->back($purchaseOrder, 'Replacement request withdrawn.');
+    }
+
+    public function completePullOut(CompletePullOutRequest $request, PurchaseOrder $purchaseOrder, ReplacementRequest $replacementRequest): RedirectResponse
+    {
+        $this->belongs($purchaseOrder, $replacementRequest);
+        $this->service->completePullOut($purchaseOrder, $replacementRequest, $request->user());
+
+        return $this->back($purchaseOrder, 'Pull-Out Form completed. Print it, have it signed, then record that the supplier retrieved the item.');
+    }
+
+    public function recordRetrieved(RecordRetrievedRequest $request, PurchaseOrder $purchaseOrder, ReplacementRequest $replacementRequest): RedirectResponse
+    {
+        $this->belongs($purchaseOrder, $replacementRequest);
+        $this->service->recordRetrieved($purchaseOrder, $replacementRequest, $request->user(), $request->validated());
+
+        return $this->back($purchaseOrder, 'Recorded: the supplier retrieved the item. Record the replacement when it arrives.');
+    }
+
+    public function recordReceived(RecordReceivedRequest $request, PurchaseOrder $purchaseOrder, ReplacementRequest $replacementRequest): RedirectResponse
+    {
+        $this->belongs($purchaseOrder, $replacementRequest);
+        $this->service->recordReceived($purchaseOrder, $replacementRequest, $request->user(), $request->validated());
+
+        return $this->back($purchaseOrder, 'Replacement received. The items are now marked as replaced.');
     }
 
     public function storeDocuments(UploadReplacementDocumentRequest $request, PurchaseOrder $purchaseOrder, ReplacementRequest $replacementRequest): RedirectResponse

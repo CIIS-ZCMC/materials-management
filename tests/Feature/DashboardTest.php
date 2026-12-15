@@ -120,11 +120,17 @@ class DashboardTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('widgets.placeholders', []));
 
+        // Step 8.2b: the replacement widget is real now, so it is no longer a placeholder: the section holder gets the widget,
+        // everybody else gets null.
         $this->actingAs($this->dash_user(['replacement.initiate']))
             ->get('/dashboard')
             ->assertInertia(fn (Assert $page) => $page
-                ->has('widgets.placeholders', 1)
-                ->where('widgets.placeholders.0.key', 'open_replacements'));
+                ->where('widgets.placeholders', [])
+                ->whereNot('widgets.replacement_queue', null));
+
+        $this->actingAs($this->dash_user(['dv.prepare']))
+            ->get('/dashboard')
+            ->assertInertia(fn (Assert $page) => $page->where('widgets.replacement_queue', null));
     }
 
     public function test_the_dv_widgets_are_for_the_dv_finance_section_only(): void

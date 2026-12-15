@@ -47,6 +47,13 @@ class UploadReplacementDocumentRequest extends UploadDeliveryDocumentRequest
 
             if (! PoDocumentChecklist::isReplacementType($type->value)) {
                 $fail("{$type->label()} documents cannot be added to a replacement request. Choose a type from the list.");
+
+                return;
+            }
+
+            // The letter needs replacement.notify, the signed Pull-Out Form needs replacement.pullout-form.
+            if (! ReplacementRule::canUploadType($this->user(), $type->value)) {
+                $fail("You do not have permission to add {$type->label()} files.");
             }
         };
     }

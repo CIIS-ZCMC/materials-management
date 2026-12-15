@@ -585,6 +585,12 @@ class PurchaseOrderController extends Controller
             'can_notify_replacement' => ReplacementRule::canNotify($user),
             'replacement_needs_notice' => (int) ($data['replacements']['summary']['needs_notice'] ?? 0),
             'replacement_needs_letter' => (int) ($data['replacements']['summary']['needs_letter'] ?? 0),
+            // Step 8.2b: the Pull-Out Form, retrieved and received steps.
+            'can_pull_out_replacement' => ReplacementRule::canPullOut($user),
+            'can_receive_replacement' => ReplacementRule::canReceive($user),
+            'replacement_needs_pull_out' => (int) ($data['replacements']['summary']['needs_pull_out'] ?? 0),
+            'replacement_needs_retrieved' => (int) ($data['replacements']['summary']['needs_retrieved'] ?? 0),
+            'replacement_needs_received' => (int) ($data['replacements']['summary']['needs_received'] ?? 0),
         ]);
     }
 

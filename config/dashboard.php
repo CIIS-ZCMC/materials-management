@@ -15,7 +15,7 @@
 | feed_rows           step 9.1d: how many entries the "What's new" card lists
 | placeholders        cards for widgets whose step is NOT built yet. When a step builds its widget, DELETE its entry
 |                     here and add the real widget in DashboardService + dashboard-widgets.tsx.
-|                     (8.1b removed termination_queue; 7.3b removed dv_status, finance_returns and po_dv_summary: they are real widgets now.)
+|                     (8.2b removed open_replacements: it is the real widget replacement_queue now; 8.1b removed termination_queue; 7.3b removed dv_status, finance_returns and po_dv_summary: they are real widgets now.)
 |                     "section" is the menu section whose users will see the card (Gate "section.<name>").
 */
 
@@ -33,14 +33,6 @@ return [
 
     'feed_rows' => 10,
 
-    'placeholders' => [
-        [
-            'key' => 'open_replacements',
-            'title' => 'Open replacement requests',
-            'description' => 'Items marked For Replacement that are not yet received back from the supplier.',
-            'step' => '8.2',
-            'section' => 'replacements',
-        ],
-    ],
+    'placeholders' => [],
 
 ];

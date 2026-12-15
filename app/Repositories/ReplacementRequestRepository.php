@@ -13,7 +13,7 @@ class ReplacementRequestRepository implements ReplacementRequestRepositoryInterf
         return ReplacementRequest::query()
             ->where('purchase_order_id', $poId)
             ->with([
-                'recorder:id,name', 'noticeRequester:id,name', 'withdrawer:id,name',
+                'recorder:id,name', 'noticeRequester:id,name', 'pullOutCompleter:id,name', 'withdrawer:id,name',
                 'items.deliveryItem.delivery:id,iar_number,status,date_received',
                 'items.deliveryItem.poItem:id,description',
                 'documents.uploader:id,name',

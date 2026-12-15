@@ -1,5 +1,5 @@
 import { router, useForm } from '@inertiajs/react';
-import { Eye, FileText, PackageX, Send, Undo2, X } from 'lucide-react';
+import { ClipboardCheck, Eye, FileText, PackageCheck, PackageX, Printer, Send, Truck, Undo2, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import ConfirmDialog from '@/components/admin/confirm-dialog';
@@ -14,6 +14,8 @@ import { Label } from '@/components/ui/label';
 // Step 8.2a (Flow B): the Replacements tab of the PO page. The server (ReplacementRequestService::panel) sends the requests and
 // what this person may press; this file only draws them. The server checks everything again (ReplacementRule).
 // A replacement request never changes the delivered quantity or the payment (R3).
+// Step 8.2b adds: complete and print the (provisional) Pull-Out Form, upload its signed copy, record that the supplier retrieved the
+// item, and record the replacement received.
 
 export type ReplacementDocument = {
     id: number;
@@ -52,12 +54,24 @@ export type ReplacementRow = {
     withdrawn_at: string | null;
     withdrawal_reason: string | null;
     has_letter: boolean;
+    pull_out_completed_by: string | null;
+    pull_out_completed_at: string | null;
+    supplier_retrieved_on: string | null;
+    received_on: string | null;
+    received_remarks: string | null;
+    min_retrieved_on: string | null;
+    min_received_on: string | null;
     items: ReplacementItemRow[];
     documents: ReplacementDocument[];
     can_request_notice: boolean;
-    can_upload_letter: boolean;
+    // The file types this person may add right now (the letter and/or the signed Pull-Out Form).
+    uploadable_types: { key: string; label: string }[];
     can_void_document: boolean;
     can_withdraw: boolean;
+    can_complete_pull_out: boolean;
+    can_record_retrieved: boolean;
+    can_record_received: boolean;
+    print_url: string | null;
 };
 
 export type ReplacementLine = { id: number; iar_number: string; description: string; delivered_on: string; delivered: string; reserved: string; available: string };
@@ -68,7 +82,8 @@ export type ReplacementsData = {
     lines: ReplacementLine[];
     open: ReplacementRow[];
     past: ReplacementRow[];
-    summary: { open: number; needs_notice: number; needs_letter: number };
+    summary: { open: number; needs_notice: number; needs_letter: number; needs_pull_out: number; needs_retrieved: number; needs_received: number };
+    pull_out_required: boolean;
     reason_min: number;
     reason_max: number;
     today: string;
@@ -294,6 +309,133 @@ function NoticeButton({ url, poNumber }: { url: string; poNumber: string }) {
     );
 }
 
+// "Complete the Pull-Out Form": a confirmation, then the form can be printed.
+function PullOutButton({ url }: { url: string }) {
+    const [open, setOpen] = useState(false);
+    const [processing, setProcessing] = useState(false);
+
+    function send() {
+        setProcessing(true);
+        router.post(
+            url,
+            {},
+            {
+                preserveScroll: true,
+                onError: (errors) => toast.error(errors.form ?? Object.values(errors)[0] ?? 'The Pull-Out Form could not be completed.'),
+                onFinish: () => {
+                    setProcessing(false);
+                    setOpen(false);
+                },
+            },
+        );
+    }
+
+    return (
+        <>
+            <Button size="sm" onClick={() => setOpen(true)}>
+                <ClipboardCheck className="size-4" /> Complete Pull-Out Form
+            </Button>
+            <ConfirmDialog
+                open={open}
+                onOpenChange={setOpen}
+                title="Complete the Pull-Out Form?"
+                description="This records that the form was prepared. You can then print it, have it signed by the supplier's representative and upload the signed copy."
+                confirmLabel="Complete form"
+                processing={processing}
+                onConfirm={send}
+            />
+        </>
+    );
+}
+
+// A date (and, for "received", remarks) in a small dialog: "Supplier retrieved" and "Replacement received".
+function DateButton({
+    url,
+    field,
+    label,
+    title,
+    description,
+    min,
+    max,
+    withRemarks = false,
+    icon,
+}: {
+    url: string;
+    field: string;
+    label: string;
+    title: string;
+    description: string;
+    min: string | null;
+    max: string;
+    withRemarks?: boolean;
+    icon: 'truck' | 'package';
+}) {
+    const [open, setOpen] = useState(false);
+    const form = useForm({ date: max, remarks: '' });
+    const errors = form.errors as Record<string, string | undefined>;
+    const Icon = icon === 'truck' ? Truck : PackageCheck;
+
+    function submit(event: FormEvent) {
+        event.preventDefault();
+        form.transform((d) => ({ [field]: d.date, ...(withRemarks ? { remarks: d.remarks } : {}) }));
+        form.post(url, {
+            preserveScroll: true,
+            onSuccess: () => {
+                form.reset();
+                setOpen(false);
+            },
+        });
+    }
+
+    return (
+        <>
+            <Button size="sm" onClick={() => setOpen(true)}>
+                <Icon className="size-4" /> {label}
+            </Button>
+            <Dialog
+                open={open}
+                onOpenChange={(next) => {
+                    setOpen(next);
+
+                    if (!next) {
+                        form.clearErrors();
+                    }
+                }}
+            >
+                <DialogContent>
+                    <form onSubmit={submit} className="space-y-4">
+                        <DialogHeader>
+                            <DialogTitle>{title}</DialogTitle>
+                            <DialogDescription>{description}</DialogDescription>
+                        </DialogHeader>
+                        <FormError message={errors.form} />
+                        <div className="grid gap-2">
+                            <Label htmlFor={`rep-${field}`}>Date</Label>
+                            <Input id={`rep-${field}`} type="date" min={min ?? undefined} max={max} value={form.data.date} onChange={(e) => form.setData('date', e.target.value)} required />
+                            <InputError message={errors[field]} />
+                        </div>
+                        {withRemarks && (
+                            <div className="grid gap-2">
+                                <Label htmlFor={`rep-${field}-remarks`}>Remarks (optional)</Label>
+                                <textarea id={`rep-${field}-remarks`} rows={3} maxLength={1000} className={TEXTAREA} value={form.data.remarks} onChange={(e) => form.setData('remarks', e.target.value)} />
+                                <InputError message={errors.remarks} />
+                            </div>
+                        )}
+                        <DialogFooter>
+                            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                                Cancel
+                            </Button>
+                            <Button type="submit" disabled={form.processing}>
+                                Save
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+}
+
 function Documents({ base, r, data }: { base: string; r: ReplacementRow; data: ReplacementsData }) {
     const [voiding, setVoiding] = useState<ReplacementDocument | null>(null);
     const [previewId, setPreviewId] = useState<number | null>(null);
@@ -318,8 +460,8 @@ function Documents({ base, r, data }: { base: string; r: ReplacementRow; data: R
     return (
         <section className="space-y-3">
             <h4 className="flex items-center gap-2 text-sm font-medium">
-                <FileText className="size-4" /> Advance Notice Letter
-                {r.stage.value !== 'withdrawn' && !r.has_letter && <Badge variant="outline">Not uploaded</Badge>}
+                <FileText className="size-4" /> Letter and signed Pull-Out Form
+                {r.stage.value !== 'withdrawn' && r.stage.value !== 'received' && r.notice_requested_at && !r.has_letter && <Badge variant="outline">Letter not uploaded</Badge>}
             </h4>
 
             {r.documents.length === 0 ? (
@@ -375,12 +517,12 @@ function Documents({ base, r, data }: { base: string; r: ReplacementRow; data: R
                 </ul>
             )}
 
-            {r.can_upload_letter && !r.has_letter && (
+            {r.uploadable_types.map((type) => (
                 <PoDocumentUploadForm
-                    key={r.id}
+                    key={`${r.id}-${type.key}`}
                     postUrl={`${base}/documents`}
-                    types={data.document_types}
-                    lockedType="advance_notice_letter"
+                    types={[type]}
+                    lockedType={type.key}
                     accept={data.accept}
                     maxMb={data.max_file_mb}
                     maxFiles={data.max_files}
@@ -389,7 +531,7 @@ function Documents({ base, r, data }: { base: string; r: ReplacementRow; data: R
                     embedded
                     showOrderHint={false}
                 />
-            )}
+            ))}
             {r.stage.value === 'open' && <p className="text-xs text-muted-foreground">The letter can be uploaded after the advance notice is requested.</p>}
 
             <Dialog
@@ -441,6 +583,39 @@ function RequestCard({ poId, poNumber, r, data }: { poId: number; poNumber: stri
                 </h3>
                 <div className="flex flex-wrap gap-2">
                     {r.can_request_notice && <NoticeButton url={`${base}/request-notice`} poNumber={poNumber} />}
+                    {r.can_complete_pull_out && <PullOutButton url={`${base}/pull-out`} />}
+                    {r.print_url && (
+                        <Button asChild size="sm" variant="outline">
+                            <a href={r.print_url} target="_blank" rel="noreferrer">
+                                <Printer className="size-4" /> Print Pull-Out Form
+                            </a>
+                        </Button>
+                    )}
+                    {r.can_record_retrieved && (
+                        <DateButton
+                            url={`${base}/retrieved`}
+                            field="retrieved_on"
+                            label="Supplier retrieved"
+                            title="The supplier retrieved the item"
+                            description="Enter the date the supplier took the item back."
+                            min={r.min_retrieved_on}
+                            max={data.today}
+                            icon="truck"
+                        />
+                    )}
+                    {r.can_record_received && (
+                        <DateButton
+                            url={`${base}/received`}
+                            field="received_on"
+                            label="Replacement received"
+                            title="The replacement was received"
+                            description="Enter the date the replacement arrived. The items of this request will be marked as replaced. Delivery and payment are not changed."
+                            min={r.min_received_on}
+                            max={data.today}
+                            withRemarks
+                            icon="package"
+                        />
+                    )}
                     {r.can_withdraw && <WithdrawButton url={`${base}/withdraw`} />}
                 </div>
             </div>
@@ -467,6 +642,20 @@ function RequestCard({ poId, poNumber, r, data }: { poId: number; poNumber: stri
                     <dt className="text-xs text-muted-foreground">Advance notice</dt>
                     <dd className="mt-0.5">{r.notice_requested_at ? `Requested by ${r.notice_requested_by ?? '—'} · ${r.notice_requested_at}` : 'Not requested yet'}</dd>
                 </div>
+                <div>
+                    <dt className="text-xs text-muted-foreground">Pull-Out Form</dt>
+                    <dd className="mt-0.5">
+                        {!data.pull_out_required ? 'Not used (switched off)' : r.pull_out_completed_at ? `Completed by ${r.pull_out_completed_by ?? '—'} · ${r.pull_out_completed_at}` : 'Not completed yet'}
+                    </dd>
+                </div>
+                <div>
+                    <dt className="text-xs text-muted-foreground">Supplier retrieved the item</dt>
+                    <dd className="mt-0.5">{r.supplier_retrieved_on ?? 'Not yet'}</dd>
+                </div>
+                <div className="sm:col-span-2">
+                    <dt className="text-xs text-muted-foreground">Replacement received</dt>
+                    <dd className="mt-0.5 break-words">{r.received_on ? `${r.received_on}${r.received_remarks ? ` · ${r.received_remarks}` : ''}` : 'Not yet'}</dd>
+                </div>
                 {ended && (
                     <div className="sm:col-span-2">
                         <dt className="text-xs text-muted-foreground">Withdrawn</dt>
@@ -484,7 +673,7 @@ function RequestCard({ poId, poNumber, r, data }: { poId: number; poNumber: stri
                         <li key={i.id} className="rounded-md border px-3 py-2">
                             <p className="break-words">
                                 <span className="font-medium">{i.description ?? 'Item'}</span> · IAR {i.iar_number ?? '—'} · quantity {i.quantity}{' '}
-                                <Badge variant="outline">{ended ? 'Withdrawn' : i.status.label}</Badge>
+                                <Badge variant={i.status.value === 'replaced' ? 'default' : 'outline'}>{ended ? 'Withdrawn' : i.status.label}</Badge>
                             </p>
                             {i.remarks && <p className="text-xs text-muted-foreground">{i.remarks}</p>}
                             {i.source_voided && <p className="text-xs text-amber-700">The delivered row was voided after this request was made. Check it before going on.</p>}

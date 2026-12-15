@@ -341,6 +341,81 @@ class DashboardRepository
             ]);
     }
 
+    /**
+     * Step 8.2b: the OPEN replacement requests (not withdrawn, not received), counted by what is waiting. Same stages as
+     * ReplacementRule::stage() / ReplacementRepository::stageScope().
+     *
+     * @return array{total: int, open: int, notice_requested: int, pull_out: int, retrieved: int}
+     */
+    public function replacementQueueCounts(): array
+    {
+        $row = $this->openReplacements()
+            ->selectRaw('count(*) as total')
+            ->selectRaw('coalesce(sum(case when replacement_requests.advance_notice_requested_at is null then 1 else 0 end), 0) as waiting')
+            ->selectRaw('coalesce(sum(case when replacement_requests.advance_notice_requested_at is not null and replacement_requests.pull_out_completed_at is null and replacement_requests.supplier_retrieved_on is null then 1 else 0 end), 0) as notice')
+            ->selectRaw('coalesce(sum(case when replacement_requests.pull_out_completed_at is not null and replacement_requests.supplier_retrieved_on is null then 1 else 0 end), 0) as pull_out')
+            ->selectRaw('coalesce(sum(case when replacement_requests.supplier_retrieved_on is not null then 1 else 0 end), 0) as retrieved')
+            ->first();
+
+        return [
+            'total' => (int) ($row->total ?? 0),
+            'open' => (int) ($row->waiting ?? 0),
+            'notice_requested' => (int) ($row->notice ?? 0),
+            'pull_out' => (int) ($row->pull_out ?? 0),
+            'retrieved' => (int) ($row->retrieved ?? 0),
+        ];
+    }
+
+    /** @return Collection<int, \stdClass> the open requests, oldest first, with the PO, the supplier and the date columns the stage is read from */
+    public function replacementQueueRows(int $limit): Collection
+    {
+        return $this->openReplacements()
+            ->join('purchase_orders', 'purchase_orders.id', '=', 'replacement_requests.purchase_order_id')
+            ->leftJoin('suppliers', 'suppliers.id', '=', 'purchase_orders.supplier_id')
+            ->orderBy('replacement_requests.id')
+            ->limit($limit)
+            ->get([
+                'replacement_requests.id',
+                'replacement_requests.purchase_order_id',
+                'purchase_orders.po_number',
+                'suppliers.name as supplier',
+                'replacement_requests.supplier_contacted_on',
+                'replacement_requests.advance_notice_requested_at',
+                'replacement_requests.pull_out_completed_at',
+                'replacement_requests.supplier_retrieved_on',
+            ]);
+    }
+
+    /** Step 8.2b "What's new": replacement requests raised after $since. */
+    public function recentReplacementCount(Carbon $since): int
+    {
+        return DB::table('replacement_requests')->where('created_at', '>=', $since)->count();
+    }
+
+    /** @return Collection<int, \stdClass> id, purchase_order_id, po_number, created_at */
+    public function recentReplacements(Carbon $since, int $limit): Collection
+    {
+        return DB::table('replacement_requests')
+            ->join('purchase_orders', 'purchase_orders.id', '=', 'replacement_requests.purchase_order_id')
+            ->where('replacement_requests.created_at', '>=', $since)
+            ->orderByDesc('replacement_requests.created_at')
+            ->orderByDesc('replacement_requests.id')
+            ->limit($limit)
+            ->get([
+                'replacement_requests.id',
+                'replacement_requests.purchase_order_id',
+                'purchase_orders.po_number',
+                'replacement_requests.created_at',
+            ]);
+    }
+
+    private function openReplacements(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('replacement_requests')
+            ->whereNull('replacement_requests.withdrawn_at')
+            ->whereNull('replacement_requests.received_on');
+    }
+
     private function openTerminations(): \Illuminate\Database\Query\Builder
     {
         return DB::table('termination_requests')

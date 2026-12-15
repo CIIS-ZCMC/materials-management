@@ -20,6 +20,8 @@ use App\Http\Controllers\PoPrintController;
 use App\Http\Controllers\PropertyDocumentController;
 use App\Http\Controllers\PropertyPrintController;
 use App\Http\Controllers\PurchaseOrderController;
+use App\Http\Controllers\ReplacementController;
+use App\Http\Controllers\ReplacementPrintController;
 use App\Http\Controllers\ReplacementRequestController;
 use App\Http\Controllers\TerminationRequestController;
 use App\Http\Controllers\SupplierController;
@@ -95,6 +97,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/', 'store')->whereNumber('purchaseOrder')->name('store');
             Route::post('{replacementRequest}/request-notice', 'requestNotice')->whereNumber(['purchaseOrder', 'replacementRequest'])->name('request-notice');
             Route::post('{replacementRequest}/withdraw', 'withdraw')->whereNumber(['purchaseOrder', 'replacementRequest'])->name('withdraw');
+            // Step 8.2b: Pull-Out Form (complete, print), supplier retrieved, replacement received.
+            Route::post('{replacementRequest}/pull-out', 'completePullOut')->whereNumber(['purchaseOrder', 'replacementRequest'])->name('pull-out');
+            Route::get('{replacementRequest}/pull-out-form', ReplacementPrintController::class)->whereNumber(['purchaseOrder', 'replacementRequest'])->name('print-pull-out');
+            Route::post('{replacementRequest}/retrieved', 'recordRetrieved')->whereNumber(['purchaseOrder', 'replacementRequest'])->name('retrieved');
+            Route::post('{replacementRequest}/received', 'recordReceived')->whereNumber(['purchaseOrder', 'replacementRequest'])->name('received');
             Route::post('{replacementRequest}/documents', 'storeDocuments')->whereNumber(['purchaseOrder', 'replacementRequest'])->name('documents.store');
             Route::post('{replacementRequest}/documents/{document}/void', 'voidDocument')->whereNumber(['purchaseOrder', 'replacementRequest', 'document'])->name('documents.void');
             Route::get('{replacementRequest}/documents/{document}/file', 'file')->whereNumber(['purchaseOrder', 'replacementRequest', 'document'])->name('documents.file');
@@ -315,7 +322,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->middleware('can:section.cancellations')
             ->name('cancellations.index');
 
-        Route::inertia('replacements', 'exceptions/replacements/index')
+        // Step 8.2b: the Replacements list (Flow B). Read-only; each row links to the PO's Replacements tab, where the actions are.
+        Route::get('replacements', [ReplacementController::class, 'index'])
             ->middleware('can:section.replacements')
             ->name('replacements.index');
 

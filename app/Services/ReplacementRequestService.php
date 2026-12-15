@@ -7,6 +7,8 @@ use App\Contracts\ReplacementRequestRepositoryInterface;
 use App\Enums\DeliveryItemStatus;
 use App\Enums\DeliveryStatus;
 use App\Enums\PoDocumentStatus;
+use App\Enums\ReplacementStage;
+use App\Enums\ReplacementStatus;
 use App\Events\ReplacementNoticeRequested;
 use App\Models\PoDocument;
 use App\Models\PurchaseOrder;
@@ -17,6 +19,7 @@ use App\Support\Audit;
 use App\Support\DisplayTime;
 use App\Support\PoDocumentChecklist;
 use App\Support\Quantity;
+use App\Support\StatusTransition;
 use App\Support\ReplacementRule;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -31,7 +34,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *
  * R3: this service never writes to delivery_items, deliveries, DVs or the PO status. Delivered totals and payment stay as they are.
  * The letter is a po_documents row with replacement_request_id (PoDocumentService), never merged into the combined PDF.
- * Step 8.2b adds: Pull-Out Form, supplier retrieved, received (the move to "replaced") and the list and dashboard.
+ * Step 8.2b adds: Pull-Out Form (complete, print through ReplacementPrintController, signed copy), supplier retrieved, and received:
+ * all open items of the request become "replaced" through StatusTransition (R3: delivered totals and payment still do not change).
+ * The Replacements list page and the dashboard widget read the same tables (ReplacementRepository, DashboardRepository).
  */
 class ReplacementRequestService
 {
@@ -145,8 +150,103 @@ class ReplacementRequestService
         });
     }
 
+    /** "Complete the Pull-Out Form": records the date and the person; the form is then printed from the system. */
+    public function completePullOut(PurchaseOrder $purchaseOrder, ReplacementRequest $replacementRequest, User $actor): ReplacementRequest
+    {
+        return DB::transaction(function () use ($purchaseOrder, $replacementRequest, $actor) {
+            [$po, $request] = $this->lock($purchaseOrder, $replacementRequest);
+            self::refuse(ReplacementRule::pullOutBlockReason($request, $po));
+
+            $request->forceFill(['pull_out_completed_at' => now(), 'pull_out_completed_by' => $actor->id])->save();
+
+            Audit::log(
+                'replacement_pull_out_completed',
+                $po,
+                "Pull-Out Form completed for replacement request #{$request->id} of PO {$po->auditLabel()}",
+                extra: ['replacement_request_id' => $request->id],
+                log: 'po',
+            );
+
+            return $request;
+        });
+    }
+
+    /** @param  array<string, mixed>  $data  validated: retrieved_on (Y-m-d) */
+    public function recordRetrieved(PurchaseOrder $purchaseOrder, ReplacementRequest $replacementRequest, User $actor, array $data): ReplacementRequest
+    {
+        return DB::transaction(function () use ($purchaseOrder, $replacementRequest, $data) {
+            [$po, $request] = $this->lock($purchaseOrder, $replacementRequest);
+            self::refuse(ReplacementRule::retrievedBlockReason($request, $po));
+
+            $date = (string) $data['retrieved_on'];
+
+            if ($error = ReplacementRule::retrievedDateError($request, $date)) {
+                throw ValidationException::withMessages(['retrieved_on' => $error]);
+            }
+
+            $request->forceFill(['supplier_retrieved_on' => $date])->save();
+
+            Audit::log(
+                'replacement_retrieved',
+                $po,
+                "The supplier retrieved the item for replacement request #{$request->id} of PO {$po->auditLabel()} on {$date}",
+                extra: ['replacement_request_id' => $request->id, 'retrieved_on' => $date],
+                log: 'po',
+            );
+
+            return $request;
+        });
+    }
+
     /**
-     * Adds the Advance Notice Letter (PoDocumentService checks the files and the rule under the locks).
+     * The replacement was received: every item still "For replacement" becomes "Replaced" (StatusTransition, with the date), and the
+     * request is finished. Nothing in delivery_items, deliveries or payment is touched (R3).
+     *
+     * @param  array<string, mixed>  $data  validated: received_on, remarks, and (only when config asks for it) inspected_on, inspection_remarks
+     */
+    public function recordReceived(PurchaseOrder $purchaseOrder, ReplacementRequest $replacementRequest, User $actor, array $data): ReplacementRequest
+    {
+        return DB::transaction(function () use ($purchaseOrder, $replacementRequest, $data) {
+            [$po, $request] = $this->lock($purchaseOrder, $replacementRequest);
+            self::refuse(ReplacementRule::receivedBlockReason($request, $po));
+
+            $date = (string) $data['received_on'];
+
+            if ($error = ReplacementRule::receivedDateError($request, $date)) {
+                throw ValidationException::withMessages(['received_on' => $error]);
+            }
+
+            $items = $request->items()->where('status', ReplacementStatus::ForReplacement->value)->lockForUpdate()->get();
+
+            foreach ($items as $item) {
+                StatusTransition::apply($item, 'status', ReplacementStatus::Replaced, extra: ['replacement_request_id' => $request->id], log: 'po');
+                $item->forceFill(['replaced_on' => $date])->save();
+            }
+
+            $fields = ['received_on' => $date, 'remarks' => filled($data['remarks'] ?? null) ? trim((string) $data['remarks']) : null];
+
+            if (config('mms.replacement.reinspection_required', false)) {
+                $fields['inspected_on'] = $data['inspected_on'] ?? null;
+                $fields['inspection_remarks'] = filled($data['inspection_remarks'] ?? null) ? trim((string) $data['inspection_remarks']) : null;
+            }
+
+            $request->forceFill($fields)->save();
+
+            Audit::log(
+                'replacement_received',
+                $po,
+                "Replacement received for request #{$request->id} of PO {$po->auditLabel()} on {$date} (".$items->count().' item'.($items->count() === 1 ? '' : 's').' replaced)',
+                reason: $request->remarks,
+                extra: ['replacement_request_id' => $request->id, 'received_on' => $date, 'items' => $items->count()],
+                log: 'po',
+            );
+
+            return $request;
+        });
+    }
+
+    /**
+     * Adds the Advance Notice Letter or the signed Pull-Out Form (PoDocumentService checks the files and the rule under the locks).
      *
      * @param  list<array{type: string, files: list<\Illuminate\Http\UploadedFile>}>  $groups
      * @return list<PoDocument>
@@ -190,6 +290,12 @@ class ReplacementRequestService
 
         $needsNotice = $open->filter(fn (ReplacementRequest $r) => $r->advance_notice_requested_at === null)->count();
         $needsLetter = $open->filter(fn (ReplacementRequest $r) => $r->advance_notice_requested_at !== null && ! self::hasActiveLetter($r))->count();
+        $needsPullOut = ReplacementRule::pullOutRequired()
+            ? $open->filter(fn (ReplacementRequest $r) => ReplacementRule::stage($r) === ReplacementStage::NoticeRequested)->count()
+            : 0;
+        $needsRetrieved = $open->filter(fn (ReplacementRequest $r) => ReplacementRule::stage($r) === ReplacementStage::PullOut
+            || (! ReplacementRule::pullOutRequired() && ReplacementRule::stage($r) === ReplacementStage::NoticeRequested))->count();
+        $needsReceived = $open->filter(fn (ReplacementRequest $r) => ReplacementRule::stage($r) === ReplacementStage::Retrieved)->count();
 
         return [
             'can_raise' => $raise?->allowed() ?? false,
@@ -215,7 +321,15 @@ class ReplacementRequestService
                 ->map(fn (ReplacementRequest $r) => $this->row($r, $po, null, $user))
                 ->values()
                 ->all(),
-            'summary' => ['open' => $open->count(), 'needs_notice' => $needsNotice, 'needs_letter' => $needsLetter],
+            'summary' => [
+                'open' => $open->count(),
+                'needs_notice' => $needsNotice,
+                'needs_letter' => $needsLetter,
+                'needs_pull_out' => $needsPullOut,
+                'needs_retrieved' => $needsRetrieved,
+                'needs_received' => $needsReceived,
+            ],
+            'pull_out_required' => ReplacementRule::pullOutRequired(),
             'reason_min' => (int) config('mms.replacement.reason_min', 5),
             'reason_max' => (int) config('mms.replacement.reason_max', 1000),
             'today' => now(DisplayTime::timezone())->toDateString(),
@@ -255,6 +369,13 @@ class ReplacementRequestService
             'withdrawn_at' => DisplayTime::format($r->withdrawn_at),
             'withdrawal_reason' => $r->withdrawal_reason,
             'has_letter' => self::hasActiveLetter($r),
+            'pull_out_completed_by' => $r->pullOutCompleter?->name,
+            'pull_out_completed_at' => DisplayTime::format($r->pull_out_completed_at),
+            'supplier_retrieved_on' => $r->supplier_retrieved_on?->toDateString(),
+            'received_on' => $r->received_on?->toDateString(),
+            'received_remarks' => $r->remarks,
+            'min_retrieved_on' => collect([ReplacementRule::dayOf($r->advance_notice_requested_at), ReplacementRule::dayOf($r->pull_out_completed_at)])->filter()->max(),
+            'min_received_on' => $r->supplier_retrieved_on?->toDateString(),
             'items' => $r->items->map(fn (ReplacementItem $item) => [
                 'id' => $item->id,
                 'iar_number' => $item->deliveryItem?->delivery?->iar_number,
@@ -270,7 +391,19 @@ class ReplacementRequestService
             ])->values()->all(),
             'documents' => $this->documentRows($r, $viewer ?? $user),
             'can_request_notice' => $can('requestNotice', ReplacementRule::canNotify($user)),
-            'can_upload_letter' => $can('uploadDocuments', ReplacementRule::canHandleFiles($user)),
+            // The file types this person may add to this request right now (letter and/or signed Pull-Out Form).
+            'uploadable_types' => $user === null ? [] : collect(PoDocumentChecklist::replacementTypes())
+                ->filter(fn (array $type) => ReplacementRule::canUploadType($user, $type['key'])
+                    && ReplacementRule::uploadBlockReason($r, $po, [$type['key']]) === null)
+                ->values()
+                ->all(),
+            'can_complete_pull_out' => $can('completePullOut', ReplacementRule::canPullOut($user)),
+            'can_record_retrieved' => $can('recordRetrieved', ReplacementRule::canReceive($user)),
+            'can_record_received' => $can('recordReceived', ReplacementRule::canReceive($user)),
+            // The printed form: for replacement.pullout-form holders, once the form is completed (also after the request is finished).
+            'print_url' => ($viewer ?? $user) !== null && Gate::forUser($viewer ?? $user)->inspect('printPullOut', [$r, $po])->allowed()
+                ? route('purchase-orders.replacements.print-pull-out', [$r->purchase_order_id, $r->id])
+                : null,
             'can_void_document' => $can('voidDocument', ReplacementRule::canHandleFiles($user)),
             'can_withdraw' => $can('withdraw', ReplacementRule::canInitiate($user)),
         ];

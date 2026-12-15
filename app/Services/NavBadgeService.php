@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Cache;
  *   property-documents   delivered lines entered in the window that still wait for the equipment decision
  *   dv-finance           DVs returned by Finance in the window that are still returned
  *   cancellations        termination requests raised in the window (step 8.1b)
+ *   replacements         replacement requests raised in the window (step 8.2b)
  */
 class NavBadgeService
 {
@@ -58,6 +59,10 @@ class NavBadgeService
 
         if ($user->can('section.cancellations')) {
             $counts['cancellations'] = $this->repository->recentTerminationCount($since);
+        }
+
+        if ($user->can('section.replacements')) {
+            $counts['replacements'] = $this->repository->recentReplacementCount($since);
         }
 
         return array_filter($counts);

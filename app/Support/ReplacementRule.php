@@ -13,6 +13,7 @@ use App\Models\PoDocument;
 use App\Models\PurchaseOrder;
 use App\Models\ReplacementRequest;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -31,12 +32,21 @@ use Illuminate\Support\Facades\DB;
  *   quantity                                         at most the delivered quantity of the ROW minus what is already "For replacement"
  *                                                    on it (open, not withdrawn requests); a replaced quantity is free again
  *   withdraw                                         before the supplier retrieves the item (stages Open, Notice requested, Pull-Out)
+ *   Step 8.2b (PROVISIONAL): Pull-Out Form (complete, print, upload the signed copy)   replacement.pullout-form
+ *                            supplier retrieved, replacement received                   replacement.receive
+ *   Pull-Out Form: after the advance notice; switched off by mms.replacement.pull_out_required = false (then "retrieved" follows the notice).
+ *   Retrieved: date from the notice (and the Pull-Out Form) to today. Received: date from the retrieved date to today; ALL open items of
+ *   the request become "replaced" together (ReplacementStatus), delivered totals and payment stay as they are (R3).
+ *   Withdraw: until the supplier retrieves the item (stages Open, Notice requested, Pull-Out).
  *   R3: nothing here changes delivered totals or payment. delivery_items is only READ.
  *   R5: re-inspection is NOT part of the flow (config mms.replacement.reinspection_required, false).
  */
 final class ReplacementRule
 {
     public const LETTER = 'advance_notice_letter';
+
+    /** Step 8.2b: the signed copy of the printed Pull-Out Form. */
+    public const PULL_OUT_COPY = 'pull_out_form';
 
     public static function canInitiate(?User $user): bool
     {
@@ -48,16 +58,44 @@ final class ReplacementRule
         return (bool) $user?->can('replacement.notify');
     }
 
-    /** May upload or void the letter. */
-    public static function canHandleFiles(?User $user): bool
+    /** Step 8.2b: complete, print and upload the signed copy of the Pull-Out Form. */
+    public static function canPullOut(?User $user): bool
     {
-        return self::canNotify($user);
+        return (bool) $user?->can('replacement.pullout-form');
     }
 
-    /** May open the letter. */
+    /** Step 8.2b: record that the supplier retrieved the item and that the replacement was received. */
+    public static function canReceive(?User $user): bool
+    {
+        return (bool) $user?->can('replacement.receive');
+    }
+
+    /** May upload or void a file of a request (the letter needs replacement.notify, the signed Pull-Out copy replacement.pullout-form). */
+    public static function canHandleFiles(?User $user): bool
+    {
+        return self::canNotify($user) || self::canPullOut($user);
+    }
+
+    /** May upload this type of file. */
+    public static function canUploadType(?User $user, string $typeKey): bool
+    {
+        return match ($typeKey) {
+            self::LETTER => self::canNotify($user),
+            self::PULL_OUT_COPY => self::canPullOut($user),
+            default => false,
+        };
+    }
+
+    /** May open the files of a request. */
     public static function canViewFiles(?User $user): bool
     {
-        return self::canInitiate($user) || self::canNotify($user) || (bool) $user?->can('documents.view-originals');
+        return self::canInitiate($user) || self::canNotify($user) || self::canPullOut($user) || self::canReceive($user)
+            || (bool) $user?->can('documents.view-originals');
+    }
+
+    public static function pullOutRequired(): bool
+    {
+        return (bool) config('mms.replacement.pull_out_required', true);
     }
 
     /** @return list<PurchaseOrderStatus> */
@@ -87,11 +125,23 @@ final class ReplacementRule
     /** True when the request has an ACTIVE Advance Notice Letter. */
     public static function hasLetter(ReplacementRequest $r): bool
     {
+        return self::hasActive($r, self::LETTER);
+    }
+
+    /** True when the request has an ACTIVE file of this type (letter or signed Pull-Out copy). */
+    public static function hasActive(ReplacementRequest $r, string $typeKey): bool
+    {
         return PoDocument::query()
             ->where('replacement_request_id', $r->getKey())
-            ->where('type', PoDocumentType::AdvanceNoticeLetter->value)
+            ->where('type', $typeKey)
             ->where('status', PoDocumentStatus::Active->value)
             ->exists();
+    }
+
+    /** A moment as a day in the display time zone ("2026-12-14"). */
+    public static function dayOf(?CarbonInterface $at): ?string
+    {
+        return $at?->copy()->setTimezone(DisplayTime::timezone())->toDateString();
     }
 
     // ---- raising a request ------------------------------------------------------------------------
@@ -257,8 +307,110 @@ final class ReplacementRule
     }
 
     /**
-     * The Advance Notice Letter: only after the advance notice was requested, and one active letter at a time
-     * (void the wrong one first).
+     * Step 8.2b: the Pull-Out Form is completed after the advance notice (config mms.replacement.pull_out_required = false switches it off).
+     */
+    public static function pullOutBlockReason(ReplacementRequest $r, PurchaseOrder $po): ?string
+    {
+        if ($reason = self::common($r, $po, 'changed')) {
+            return $reason;
+        }
+
+        if (! self::pullOutRequired()) {
+            return 'The Pull-Out Form step is switched off.';
+        }
+
+        if ($r->advance_notice_requested_at === null) {
+            return 'Request the advance notice first, then complete the Pull-Out Form.';
+        }
+
+        if ($r->pull_out_completed_at !== null) {
+            return 'The Pull-Out Form was already completed for this request.';
+        }
+
+        return null;
+    }
+
+    /** Printing the form: after it was completed, until the request is withdrawn. Not tied to the PO status. */
+    public static function printBlockReason(ReplacementRequest $r, PurchaseOrder $po): ?string
+    {
+        if ((int) $r->purchase_order_id !== (int) $po->id) {
+            return 'This replacement request belongs to another PO.';
+        }
+
+        if (self::stage($r) === ReplacementStage::Withdrawn) {
+            return 'This replacement request was withdrawn, so its Pull-Out Form cannot be printed.';
+        }
+
+        if ($r->pull_out_completed_at === null) {
+            return 'Complete the Pull-Out Form first, then print it.';
+        }
+
+        return null;
+    }
+
+    /** "Supplier retrieved": after the Pull-Out Form (or straight after the notice when the form step is off). */
+    public static function retrievedBlockReason(ReplacementRequest $r, PurchaseOrder $po): ?string
+    {
+        if ($reason = self::common($r, $po, 'changed')) {
+            return $reason;
+        }
+
+        $stage = self::stage($r);
+
+        if ($stage === ReplacementStage::Retrieved) {
+            return 'The supplier was already recorded as having retrieved the item.';
+        }
+
+        if ($stage === ReplacementStage::PullOut || ($stage === ReplacementStage::NoticeRequested && ! self::pullOutRequired())) {
+            return null;
+        }
+
+        return $stage === ReplacementStage::NoticeRequested
+            ? 'Complete the Pull-Out Form first, then record that the supplier retrieved the item.'
+            : 'Request the advance notice and complete the Pull-Out Form first.';
+    }
+
+    /** "Replacement received": only after the supplier retrieved the item. */
+    public static function receivedBlockReason(ReplacementRequest $r, PurchaseOrder $po): ?string
+    {
+        if ($reason = self::common($r, $po, 'changed')) {
+            return $reason;
+        }
+
+        return self::stage($r) === ReplacementStage::Retrieved
+            ? null
+            : 'Record that the supplier retrieved the item before recording the replacement received.';
+    }
+
+    /** The date the supplier retrieved the item: not in the future, not before the notice or the Pull-Out Form. */
+    public static function retrievedDateError(ReplacementRequest $r, string $date): ?string
+    {
+        if ($date > now(DisplayTime::timezone())->toDateString()) {
+            return 'The date cannot be in the future.';
+        }
+
+        $floor = collect([self::dayOf($r->advance_notice_requested_at), self::dayOf($r->pull_out_completed_at)])->filter()->max();
+
+        return $floor !== null && $date < $floor
+            ? "The supplier cannot retrieve the item before {$floor}, when the advance notice or the Pull-Out Form was recorded."
+            : null;
+    }
+
+    /** The date the replacement was received: not in the future, not before the supplier retrieved the item. */
+    public static function receivedDateError(ReplacementRequest $r, string $date): ?string
+    {
+        if ($date > now(DisplayTime::timezone())->toDateString()) {
+            return 'The date cannot be in the future.';
+        }
+
+        $floor = $r->supplier_retrieved_on?->toDateString();
+
+        return $floor !== null && $date < $floor ? "The replacement cannot be received before {$floor}, when the supplier retrieved the item." : null;
+    }
+
+    /**
+     * Uploads: the Advance Notice Letter needs the advance notice first; the signed Pull-Out copy needs the completed form; one
+     * active file of each type at a time (void the wrong one first).
      *
      * @param  list<string>  $typeKeys
      */
@@ -273,8 +425,18 @@ final class ReplacementRule
                 return 'Request the advance notice first, then upload the Advance Notice Letter.';
             }
 
-            if (self::hasLetter($r)) {
+            if (self::hasActive($r, self::LETTER)) {
                 return 'An Advance Notice Letter is already on file. Void it first if you need to upload another one.';
+            }
+        }
+
+        if (in_array(self::PULL_OUT_COPY, $typeKeys, true)) {
+            if ($r->pull_out_completed_at === null) {
+                return 'Complete the Pull-Out Form first, then upload its signed copy.';
+            }
+
+            if (self::hasActive($r, self::PULL_OUT_COPY)) {
+                return 'A signed Pull-Out Form is already on file. Void it first if you need to upload another one.';
             }
         }
 
