@@ -58,4 +58,17 @@ class ReplacementNextStepTest extends TestCase
         $this->assertNotSame('request_advance_notice', NextStepRule::resolve('verified', ['replacement_needs_notice' => 2])['key'] ?? null);
         $this->assertNull(NextStepRule::resolve('verified', ['can_notify_replacement' => true]));
     }
+
+    public function test_the_waiting_text_mentions_open_replacements_without_changing_the_step(): void
+    {
+        $base = ['can_encode' => true, 'progress' => 'partial', 'active_deliveries' => 1];
+
+        $plain = NextStepRule::resolve('verified', $base);
+        $with = NextStepRule::resolve('verified', $base + ['replacement_open' => 2]);
+
+        $this->assertSame('waiting_more', $plain['key']);
+        $this->assertSame('waiting_more', $with['key']);
+        $this->assertStringNotContainsString('replacement', $plain['message']);
+        $this->assertStringContainsString('2 replacements are in progress', $with['message']);
+    }
 }

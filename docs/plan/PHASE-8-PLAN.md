@@ -291,7 +291,7 @@ Give paste blocks as in the project rules.
 
 ### 8.2b Pull-Out Form, retrieved, received, list and dashboard
 
-**Status: not started. NEEDS the sample of the Pull-Out Form (question M12) before it starts: a blank or scanned copy with fake names, like the IAR and workbook samples.** One small migration only if 8.2a did not create the columns.
+**Status: DONE 2026-12-15** (full run 859 passed, 3 skipped; browser check by the user: working; CONTEXT.md decision 73). It did NOT wait for the sample: MMS has no Pull-Out Form (M12), so a PROVISIONAL one-page form was built (`PullOutForm.php`, config `replacement.print.*`, switch `MMS_REPLACEMENT_PULL_OUT_REQUIRED`). No migration. R6 was built as a waivable payment-review check (`open_replacements`). The print route is named `print-pull-out` (a `print` name clashed with a Wayfinder form helper). Added the same day: a count on the PO page Replacements tab and a replacement note in the "Waiting for the rest of the order" banner.
 **Dependencies:** 8.2a.
 
 **Attach:** the 8.2a files (updated), the Pull-Out Form sample, the print files of 6.3 and 7.2b (`PropertyPrintTest`, the print views and `config/mms.php` `property.print.*` as the pattern), `DashboardService.php`, `DashboardRepository.php`, `dashboard-types.ts`, `dashboard-widgets.tsx`, `config/dashboard.php`, `DashboardTest.php`, `NavBadgeService.php`, `DashboardWhatsNewTest.php`, `exceptions/replacements/index.tsx`.

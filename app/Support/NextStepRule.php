@@ -525,10 +525,17 @@ final class NextStepRule
         }
 
         if (($encoder || $staff) && ($f['progress'] ?? null) === 'partial') {
+            // A replacement never changes the delivered totals (R3), so the PO is still waiting for the rest of the order.
+            // When replacements are in progress, say so, so the Encoder is not left wondering.
+            $replacing = (int) ($f['replacement_open'] ?? 0);
+            $note = $replacing > 0
+                ? ($replacing === 1 ? ' 1 replacement is in progress (see the Replacements tab); it does not change what was delivered.' : " {$replacing} replacements are in progress (see the Replacements tab); they do not change what was delivered.")
+                : '';
+
             return self::wait(
                 'waiting_more',
                 'Waiting for the rest of the order',
-                'Part of the order has arrived. When more goods arrive, record the next delivery on the Deliveries tab.',
+                'Part of the order has arrived. When more goods arrive, record the next delivery on the Deliveries tab.'.$note,
             );
         }
 

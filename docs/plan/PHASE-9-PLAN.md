@@ -24,7 +24,7 @@ Written without PHP in the writing session: run the tests first (see STEP-9.1-NO
 | DV processing status | BUILT (7.3b, 2026-12-08) | section `dv-finance` | `DvStatus` counts, voided left out (`DashboardRepository::dvCountsByStatus()`); links to the DV list when `can_open` | 7.3b |
 | PO and DV summary | BUILT as `payment_pipeline` (7.3b): deliveries with no DV yet, on a DV not paid yet, paid all time, each with count and amount | section `dv-finance` | one query, `DashboardRepository::paymentPipeline()` | 7.3b |
 | Pending Finance returns | BUILT (7.3b): status = returned only, oldest first, days waiting, reason limited to 120 | section `dv-finance` | `DashboardRepository::returnedDvs()` | 7.3b |
-| Open replacement requests | PLACEHOLDER | section `replacements` | replacement records | **8.2** |
+| Open replacement requests | BUILT (8.2b, 2026-12-15) as `replacement_queue` | section `replacements` | `replacement_requests` not withdrawn and not received, by stage, oldest first (`DashboardRepository::replacementQueueCounts()` and `replacementQueueRows()`) | 8.2b |
 | Termination requests | PLACEHOLDER | section `cancellations` | POs `for_termination_approval` / `for_termination` | **8.1** |
 | Waiting for you (card) | PLANNED, pass 3 of 9.1c | every user, shown only when something is waiting | batch version of `NextStepRule`, counted per step | **9.1c pass 3** |
 | What's new (card + "+N new" pills + sidebar badges) | BUILT (9.1d, 2026-12-09) | `po.view` (POs, deliveries), section `dv-finance` (returned DVs), section `property-documents` (lines to decide); null for everyone else | `purchase_orders`, `deliveries`, `delivery_items`, `property_decisions`, `disbursement_vouchers`; window `dashboard.recent_hours` (48) | 9.1d |
@@ -74,7 +74,7 @@ PO list badge (`OverdueBadgeSlot`), the PO page badge and the Delays page use th
 
 **7.3a (2026-12-07) added no step to `NextStepRule`.** 7.3b (BUILT 2026-12-08) adds four: Messenger records the handover (DV For Finance processing, no handover yet), Finance confirms receipt, Cashier marks the payment disbursed, DV Processor reopens a returned DV. Facts come from the controller that already builds the PO page. Note for pass 2 (DV & Finance pages): since the 7.3a menu fix, Messenger and Finance land on the DV list, not on the queue page, so a banner there belongs on the DV list and the DV page.
 
-**8.2a (BUILT 2026-12-15) adds two:** `request_advance_notice` and `upload_advance_letter` (facts `can_notify_replacement`, `replacement_needs_notice`, `replacement_needs_letter`), for `replacement.notify` holders on a verified PO, after the termination steps. The widget "Open replacement requests" is still a placeholder (8.2b).
+**8.2a (BUILT 2026-12-15) adds two:** `request_advance_notice` and `upload_advance_letter` (facts `can_notify_replacement`, `replacement_needs_notice`, `replacement_needs_letter`), for `replacement.notify` holders on a verified PO, after the termination steps. 8.2b (BUILT 2026-12-15) adds `complete_pull_out`, `record_retrieved` and `record_received`, and the widget "Open replacement requests" is real; the placeholders list in `config/dashboard.php` is now empty.
 
 **8.3c (BUILT 2026-12-14) adds one:** `request_termination` (fact `can_request_termination`), shown instead of the waiting-for-delivery steps on a late PO past grace; hidden while a reopen counts.
 

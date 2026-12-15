@@ -360,6 +360,8 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                         label: t.label,
                         active: tab === t.key,
                         attention: po.next_step?.tone === 'action' && po.next_step.tab === t.key && tab !== t.key,
+                        // Open replacement requests show as a number on the Replacements tab, for everyone who can see the tab.
+                        count: t.key === 'replacements' && (po.replacements?.summary.open ?? 0) > 0 ? po.replacements!.summary.open : undefined,
                         onClick: () => setTab(t.key),
                     }))} />
 

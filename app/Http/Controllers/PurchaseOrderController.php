@@ -591,6 +591,7 @@ class PurchaseOrderController extends Controller
             'replacement_needs_pull_out' => (int) ($data['replacements']['summary']['needs_pull_out'] ?? 0),
             'replacement_needs_retrieved' => (int) ($data['replacements']['summary']['needs_retrieved'] ?? 0),
             'replacement_needs_received' => (int) ($data['replacements']['summary']['needs_received'] ?? 0),
+            'replacement_open' => (int) ($data['replacements']['summary']['open'] ?? 0),
         ]);
     }
 
