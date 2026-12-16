@@ -121,7 +121,7 @@ export default function FinanceCard({ id, can, reasons, status, finance }: Props
                         </p>
                         <div>
                             <Label htmlFor="handed_at">Date and time</Label>
-                            <Input id="handed_at" type="datetime-local" value={handover.handed_at} onChange={(e) => setHandover({ ...handover, handed_at: e.target.value })} />
+                            <Input id="handed_at" type="datetime-local" max={nowLocal()} value={handover.handed_at} onChange={(e) => setHandover({ ...handover, handed_at: e.target.value })} />
                             <Err text={errors.handed_at} />
                         </div>
                         <div>
@@ -141,7 +141,7 @@ export default function FinanceCard({ id, can, reasons, status, finance }: Props
                                     <option value="photo">Photo</option>
                                 </select>
                             )}
-                            <Input id="proof" type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => setProof(e.target.files?.[0] ?? null)} />
+                            <Input id="proof" type="file" accept=".pdf,.jpg,.jpeg,.png" capture={finance.photo_enabled && handover.proof_kind === 'photo' ? 'environment' : undefined} onChange={(e) => setProof(e.target.files?.[0] ?? null)} />
                             <Err text={errors.proof} />
                         </div>
                         <Button

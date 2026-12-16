@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { todayLocal } from '@/lib/dates';
 
 export type SupplierOption = { id: number; name: string; is_active: boolean };
 export type DueDateRules = { term: 'calendar' | 'working'; extension: 'calendar' | 'working' };
@@ -504,7 +505,7 @@ export default function PoForm({ mode, supplierOptions, dueDateRules, procuremen
 
                     <div className="grid gap-2">
                         <Label htmlFor="po_date">PO date</Label>
-                        <input id="po_date" type="date" className={control} value={form.data.po_date} onChange={(e) => form.setData('po_date', e.target.value)} required />
+                        <input id="po_date" type="date" className={control} max={todayLocal()} value={form.data.po_date} onChange={(e) => form.setData('po_date', e.target.value)} required />
                         <InputError message={errors.po_date} />
                     </div>
 
@@ -513,6 +514,7 @@ export default function PoForm({ mode, supplierOptions, dueDateRules, procuremen
                         <input
                             id="emailed_date"
                             type="date"
+                            max={todayLocal()}
                             className={control}
                             value={form.data.emailed_date}
                             onChange={(e) => form.setData('emailed_date', e.target.value)}
@@ -883,4 +885,4 @@ export default function PoForm({ mode, supplierOptions, dueDateRules, procuremen
             />
         </form>
     );
-}
+}

@@ -47,12 +47,19 @@ class DeliveryItemController extends Controller
     {
         Gate::authorize('updateItems', $delivery);
 
-        $saved = $this->service->record($delivery, (array) $request->validated('lines'), $request->user());
+        $saved = $this->service->record(
+            $delivery,
+            (array) $request->validated('lines', []),
+            $request->user(),
+            filter_var($request->validated('all_lines_entered', false), FILTER_VALIDATE_BOOLEAN),
+            $request->validated('amount_remark'),
+        );
         $count = count($saved);
 
+        // Step 6.4: a save with no lines only stores the remark on the amount.
         return redirect()
             ->to('/deliveries/'.$delivery->id)
-            ->with('success', $count === 1 ? 'Delivered item saved.' : "{$count} delivered items saved.");
+            ->with('success', $count === 0 ? 'Amount remark saved.' : ($count === 1 ? 'Delivered item saved.' : "{$count} delivered items saved."));
     }
 
     public function void(VoidDeliveryItemRequest $request, Delivery $delivery, DeliveryItem $item): RedirectResponse

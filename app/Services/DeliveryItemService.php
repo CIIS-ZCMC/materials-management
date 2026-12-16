@@ -18,6 +18,7 @@ use App\Support\DeliveryAmounts;
 use App\Support\DeliveryItemRule;
 use App\Support\DeliveryTotals;
 use App\Support\DisplayTime;
+use App\Support\Money;
 use App\Support\Quantity;
 use App\Support\StatusTransition;
 use Illuminate\Support\Facades\DB;
@@ -52,17 +53,33 @@ class DeliveryItemService
      * Step 6.1b: no date per line (the date is the delivery's date received), and a line that already has an active
      * quantity on this IAR says so (entered_here), so the form shows it as taken.
      *
-     * @return array{date_received: string, progress: array{value: string, label: string}, lines: list<array<string, mixed>>}
+     * Step 6.4: the form also works out the value of the delivery while the person types. It needs the unit price of each line
+     * (unit_price_cents), the typed Amount, the value of the rows already active on this IAR and the tolerance: the same numbers
+     * and rounding as DeliveryAmounts uses on save. Only people who may open this page (updateItems) get them.
+     *
+     * @return array{date_received: string, progress: array{value: string, label: string}, amount: array<string, mixed>, lines: list<array<string, mixed>>}
      */
     public function sheet(Delivery $delivery): array
     {
         $delivery->loadMissing('purchaseOrder');
         $po = $delivery->purchaseOrder;
 
+        $prices = PoItem::query()->where('purchase_order_id', $po->id)->pluck('unit_price', 'id');
+        $lines = array_map(
+            fn (array $line): array => $line + ['unit_price_cents' => Money::cents($prices->get($line['po_item_id']) ?? 0)],
+            $this->lines($po, only: $delivery, withRows: false),
+        );
+
         return [
             'date_received' => $delivery->date_received->toDateString(),
             'progress' => $this->progress($po->id),
-            'lines' => $this->lines($po, only: $delivery, withRows: false),
+            'amount' => [
+                'typed_cents' => (int) $delivery->amount_cents,
+                'entered_value_cents' => DeliveryAmounts::deliveryValueCents($delivery->id),
+                'tolerance_cents' => DeliveryAmounts::toleranceCents(),
+                'remark' => $delivery->amount_remark,
+            ],
+            'lines' => $lines,
         ];
     }
 
@@ -272,16 +289,22 @@ class DeliveryItemService
      * delivery (step 6.1b): a line that already has an ACTIVE row in this delivery is refused. The row's date is the
      * delivery's date received (its own checks, step 5.2: not in the future, not before the PO date, same year as the IAR number).
      *
+     * Step 6.4: with $allLinesEntered (the Reviewer says these are all the items of this IAR) the value of the delivery (rows already
+     * active + these lines) is compared with the typed Amount under the same locks. Beyond the tolerance a remark of 5 to 500
+     * characters is REQUIRED (error on "amount_remark") and is stored in deliveries.amount_remark; when the value matches, an
+     * old remark is cleared. Without the tick the remark is ignored and the stored one stays. With the tick the lines may be
+     * empty (a remark for lines entered earlier). The typed Amount is never changed.
+     *
      * @param  list<array<string, mixed>>  $lines  po_item_id, quantity, over_delivery, over_delivery_reason
      * @return list<DeliveryItem>
      *
      * @throws ValidationException
      */
-    public function record(Delivery $delivery, array $lines, User $actor): array
+    public function record(Delivery $delivery, array $lines, User $actor, bool $allLinesEntered = false, ?string $remark = null): array
     {
-        $input = $this->normalize($lines);
+        $input = $this->normalize($lines, $allLinesEntered);
 
-        return DB::transaction(function () use ($delivery, $input, $actor): array {
+        return DB::transaction(function () use ($delivery, $input, $actor, $allLinesEntered, $remark): array {
             [$po, $row] = $this->lock($delivery);
 
             if ($reason = DeliveryItemRule::addBlockReason($row)) {
@@ -298,7 +321,7 @@ class DeliveryItemService
                 ->keyBy('id');
 
             // Read under the PO lock, so two people cannot both pass the over-delivery check at the same moment.
-            $before = DeliveryTotals::deliveredByLine($ids);
+            $before = $ids === [] ? [] : DeliveryTotals::deliveredByLine($ids);
 
             // One quantity per PO line per delivery (step 6.1b), read under the same locks. A voided row does not count.
             $activeIds = DeliveryItemRule::activeLineIds($row);
@@ -346,6 +369,13 @@ class DeliveryItemService
                 $plans[] = ['poItem' => $poItem, 'line' => $line, 'over' => $over, 'after' => $afterK, 'ordered' => $orderedK, 'unit' => $unit];
             }
 
+            // Step 6.4: the amount check and the remark, with the same locks and the same arithmetic as the browser.
+            $remarkPlan = $this->amountRemarkPlan($row, $plans, $allLinesEntered, $remark);
+
+            if ($remarkPlan['error'] !== null) {
+                $errors[$remarkPlan['key']] = $remarkPlan['error'];
+            }
+
             if ($errors !== []) {
                 throw ValidationException::withMessages($errors);
             }
@@ -383,18 +413,95 @@ class DeliveryItemService
                 }
             }
 
-            Audit::log(
-                event: 'delivery_items_recorded',
-                subject: $row,
-                description: "Recorded delivered items on delivery {$row->iar_number} (PO {$po->po_number}): ".count($saved).' line(s)'.($overTexts !== [] ? ', '.count($overTexts).' over-delivery' : ''),
-                new: ['delivered_items' => implode('; ', $texts)],
-                extra: ['purchase_order_id' => $po->id, 'over_delivery' => $overTexts],
-                causer: $actor,
-                log: 'delivery',
-            );
+            // Step 6.4: store, replace or clear the remark on the amount. Only this column is written; amount_cents is never touched.
+            if ($remarkPlan['change']) {
+                $row->forceFill(['amount_remark' => $remarkPlan['remark']])->save();
+            }
+
+            // ONE audit entry per save, same event as before: the remark is a field of it (an old remark is shown as the old value).
+            if ($saved !== [] || $remarkPlan['change']) {
+                $new = $saved !== [] ? ['delivered_items' => implode('; ', $texts)] : [];
+                $old = [];
+
+                if ($remarkPlan['change']) {
+                    $new['amount_remark'] = $remarkPlan['remark'] ?? '(cleared: the value now matches the invoice amount)';
+
+                    if ($remarkPlan['old'] !== null) {
+                        $old['amount_remark'] = $remarkPlan['old'];
+                    }
+                }
+
+                $extra = ['purchase_order_id' => $po->id, 'over_delivery' => $overTexts];
+
+                if ($remarkPlan['difference'] !== null) {
+                    $extra['amount_difference'] = 'Typed Amount '.($remarkPlan['difference'] > 0 ? 'higher' : 'lower').' than the value of the delivered items by '.Money::php(abs($remarkPlan['difference']));
+                }
+
+                Audit::log(
+                    event: 'delivery_items_recorded',
+                    subject: $row,
+                    description: $saved !== []
+                        ? "Recorded delivered items on delivery {$row->iar_number} (PO {$po->po_number}): ".count($saved).' line(s)'.($overTexts !== [] ? ', '.count($overTexts).' over-delivery' : '').($remarkPlan['change'] ? ', amount remark '.($remarkPlan['remark'] === null ? 'cleared' : 'saved') : '')
+                        : "Saved the amount remark on delivery {$row->iar_number} (PO {$po->po_number})",
+                    old: $old,
+                    new: $new,
+                    extra: $extra,
+                    causer: $actor,
+                    log: 'delivery',
+                );
+            }
 
             return $saved;
         });
+    }
+
+    /**
+     * Step 6.4: what to do with the remark on the amount in this save. Pure reading under the locks; nothing is written here.
+     * Not ticked: the remark is ignored and the stored one stays. Ticked: value = rows already active + the lines of this save
+     * (each row rounded half up, as DeliveryAmounts does); beyond the tolerance a remark of 5 to 500 characters is required,
+     * within it an old remark is cleared. A ticked save with nothing to save (no lines and a value that matches) is refused.
+     *
+     * @param  list<array<string, mixed>>  $plans  the checked lines of this save
+     * @return array{error: string|null, key: string, change: bool, remark: string|null, old: string|null, difference: int|null}
+     */
+    private function amountRemarkPlan(Delivery $row, array $plans, bool $allLinesEntered, ?string $remark): array
+    {
+        $none = ['error' => null, 'key' => 'amount_remark', 'change' => false, 'remark' => null, 'old' => null, 'difference' => null];
+
+        if (! $allLinesEntered) {
+            return $none;
+        }
+
+        $nothing = ['error' => 'Choose at least one PO line to update.', 'key' => 'lines'] + $none;
+        $entered = DeliveryAmounts::deliveryValueCents($row->id);
+
+        if ($plans === [] && $entered === null) {
+            return $nothing;
+        }
+
+        $value = $entered ?? 0;
+
+        foreach ($plans as $plan) {
+            $value += DeliveryAmounts::valueCents(Quantity::decimal($plan['line']['quantity']), $plan['poItem']->unit_price);
+        }
+
+        $amount = (int) $row->amount_cents;
+        $old = $row->amount_remark !== null && trim((string) $row->amount_remark) !== '' ? (string) $row->amount_remark : null;
+        $compare = DeliveryAmounts::compare($amount, $value);
+
+        if ($compare['state'] !== DeliveryAmounts::DIFFERS) {
+            // The value matches the invoice amount: no remark is needed, an old one is cleared (the audit entry keeps it).
+            return $plans === [] ? $nothing : ['change' => $old !== null, 'old' => $old] + $none;
+        }
+
+        $text = trim((string) $remark);
+        $length = mb_strlen($text);
+
+        if ($length < DeliveryAmounts::REMARK_MIN || $length > DeliveryAmounts::REMARK_MAX) {
+            return ['error' => DeliveryAmounts::remarkRequiredMessage($amount, $value)] + $none;
+        }
+
+        return ['change' => $text !== $old, 'remark' => $text, 'old' => $old, 'difference' => $compare['difference_cents']] + $none;
     }
 
     /**
@@ -515,9 +622,14 @@ class DeliveryItemService
      *
      * @throws ValidationException
      */
-    private function normalize(array $lines): array
+    private function normalize(array $lines, bool $allowEmpty = false): array
     {
         $lines = array_values($lines);
+
+        // Step 6.4: with "all items entered" ticked a save may carry no lines (only a remark); amountRemarkPlan() refuses a save with nothing in it.
+        if ($lines === [] && $allowEmpty) {
+            return [];
+        }
 
         if ($lines === []) {
             throw ValidationException::withMessages(['lines' => 'Choose at least one PO line to update.']);

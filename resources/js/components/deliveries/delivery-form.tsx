@@ -130,6 +130,7 @@ export default function DeliveryForm({ mode, purchaseOrder, options, delivery }:
                         value={data.amount}
                         onChange={(e) => setData('amount', e.target.value)}
                     />
+                    <p className="text-xs text-muted-foreground">Type the total on the supplier's invoice. It is checked against the delivered items later; a difference does not stop you.</p>
                     <InputError message={errors.amount} />
                 </div>
 

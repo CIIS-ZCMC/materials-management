@@ -696,7 +696,10 @@ final class PaymentReadinessRule
             $result = DeliveryAmounts::compare((int) $delivery->amount_cents, $value);
 
             if ($result['state'] === DeliveryAmounts::DIFFERS) {
-                $bad[$delivery->id] = "IAR {$delivery->iar_number} (typed Amount ".Money::format((int) $delivery->amount_cents).' against quantities worth '.Money::format($value).')';
+                // Step 6.4: the Reviewer's remark on the amount (if any) is shown too; information only.
+                $remark = trim((string) $delivery->amount_remark);
+                $bad[$delivery->id] = "IAR {$delivery->iar_number} (typed Amount ".Money::format((int) $delivery->amount_cents).' against quantities worth '.Money::format($value)
+                    .($remark !== '' ? '; remark: '.mb_strimwidth($remark, 0, 120, '...') : '').')';
             }
         }
 

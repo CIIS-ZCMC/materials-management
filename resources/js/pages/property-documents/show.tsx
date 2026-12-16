@@ -80,7 +80,8 @@ type Props = {
 
 type VoidTarget = { kind: 'decision' | 'document'; id: number; label: string };
 
-const yesNo = (value: boolean) => (value ? 'Equipment' : 'Not equipment');
+const EQUIPMENT_LABEL = 'Equipment / Semi-Expandable Property';
+const yesNo = (value: boolean) => (value ? EQUIPMENT_LABEL : 'Not equipment');
 
 export default function PropertyDocumentShow(props: Props) {
     const { item, rule, decision, history, documents, missing, can, preview, next_step } = props;
@@ -301,7 +302,7 @@ function DecisionForm({
     return (
         <form onSubmit={submit} className="space-y-4 rounded-md border p-4">
             <fieldset className="space-y-2">
-                <legend className="text-sm font-medium">Is this line equipment?</legend>
+                <legend className="text-sm font-medium">Is this line equipment or semi-expandable property?</legend>
                 {[true, false].map((value) => (
                     <label key={String(value)} className="flex items-center gap-2 text-sm">
                         <input
@@ -310,7 +311,7 @@ function DecisionForm({
                             checked={form.data.is_equipment === value}
                             onChange={() => form.setData('is_equipment', value)}
                         />
-                        {value ? 'Equipment' : 'Not equipment'}
+                        {value ? EQUIPMENT_LABEL : 'Not equipment'}
                         {value === defaultEquipment && <span className="text-muted-foreground">(what the category says)</span>}
                     </label>
                 ))}

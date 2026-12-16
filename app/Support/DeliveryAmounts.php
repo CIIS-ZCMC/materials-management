@@ -21,6 +21,10 @@ use Illuminate\Support\Facades\DB;
  * The tolerance is config('mms.delivery.amount_tolerance_cents') (env MMS_AMOUNT_TOLERANCE_CENTS), default 0 = exact to
  * the centavo. It is provisional: MMS has not said what the Amount is (the supplier's invoice total?) or whether it must
  * equal quantity x price. A voided row and a voided delivery never count.
+ *
+ * Step 6.4: when the PO Reviewer says "these are all the items of this IAR" and the value still differs beyond the
+ * tolerance, a remark of REMARK_MIN to REMARK_MAX characters is required (stored in deliveries.amount_remark, never
+ * changes the Amount). remarkRequiredMessage() is the one sentence for the server and the browser.
  */
 final class DeliveryAmounts
 {
@@ -29,6 +33,11 @@ final class DeliveryAmounts
     public const MATCHES = 'matches';
 
     public const DIFFERS = 'differs';
+
+    /** Step 6.4: length of the remark on the amount, in characters. */
+    public const REMARK_MIN = 5;
+
+    public const REMARK_MAX = 500;
 
     /** The allowed difference in centavos (never negative). */
     public static function toleranceCents(): int
@@ -93,9 +102,20 @@ final class DeliveryAmounts
     }
 
     /**
+     * Step 6.4: the sentence shown when a remark is required. The browser builds the same sentence (delivery-amount-live.ts).
+     * Money::php gives "PHP 1,250.50", like the browser's formatPhp.
+     */
+    public static function remarkRequiredMessage(int $amountCents, int $valueCents): string
+    {
+        return 'The value of the delivered items ('.Money::php($valueCents).') differs from the invoice amount ('.Money::php($amountCents).') by '
+            .Money::php(abs($amountCents - $valueCents)).'. Write a remark of '.self::REMARK_MIN.' to '.self::REMARK_MAX
+            .' characters to save these lines as all the items of this IAR.';
+    }
+
+    /**
      * What the delivery page shows next to the typed Amount.
      *
-     * @return array{amount: string, value: string|null, difference: string|null, direction: string|null, state: string}
+     * @return array{amount: string, value: string|null, difference: string|null, direction: string|null, state: string, remark: string|null}
      *         difference is always positive text; direction says whether the TYPED Amount is "higher" or "lower" than the value.
      *         Both are null unless the state is "differs".
      */
@@ -112,6 +132,8 @@ final class DeliveryAmounts
             'difference' => $differs ? Money::format(abs((int) $result['difference_cents'])) : null,
             'direction' => $differs ? ((int) $result['difference_cents'] > 0 ? 'higher' : 'lower') : null,
             'state' => $result['state'],
+            // Step 6.4: the Reviewer's remark on the amount (null when none).
+            'remark' => $delivery->amount_remark !== null && trim((string) $delivery->amount_remark) !== '' ? (string) $delivery->amount_remark : null,
         ];
     }
 

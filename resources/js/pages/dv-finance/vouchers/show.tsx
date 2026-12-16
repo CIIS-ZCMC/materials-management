@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
+import { todayLocal } from '@/lib/dates';
 
 // Step 7.2: one Disbursement Voucher. Everything (amounts, the amount due, the buttons and the reasons) is worked out by the server
 // (DvAmountRule, DvRule, DisbursementVoucherPolicy). While the DV is a Draft the form can be edited and saved; every save is audited.
@@ -191,6 +192,34 @@ export default function VoucherShow({ voucher: v, next_step }: { voucher: Vouche
             },
         );
 
+    // Ticking "With retention" adds the suggested retention row (a percentage of the gross) and unticking removes it, so the
+    // total deductions and the amount due follow at once. Every other row stays as typed. The server checks again on Save.
+    const toggleRetention = (checked: boolean) => {
+        setWithRetention(checked);
+
+        if (!checked) {
+            setRows((current) => current.filter((r) => r.kind !== 'retention'));
+
+            return;
+        }
+
+        if (rows.some((r) => r.kind === 'retention')) {
+            return;
+        }
+
+        const query = new URLSearchParams({ gross: f.gross, tax_type: f.tax_type, supply_type: f.supply_type, with_retention: '1' });
+
+        fetch(`/dv-finance/preview?${query}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+            .then((response) => (response.ok ? response.json() : null))
+            .then((data: { deductions: Deduction[] } | null) => {
+                const added = (data?.deductions ?? []).filter((r) => r.kind === 'retention');
+
+                if (added.length > 0) {
+                    setRows((current) => (current.some((r) => r.kind === 'retention') ? current : [...added, ...current]));
+                }
+            });
+    };
+
     const firstError = errors.form ?? Object.values(errors)[0];
 
     const steps: FlowStep[] = [
@@ -266,7 +295,7 @@ export default function VoucherShow({ voucher: v, next_step }: { voucher: Vouche
                                 <Group title="Payment">
                                     <div className="grid gap-4 md:grid-cols-2">
                                         <Field label="DV date" id="dv_date" error={errors.dv_date}>
-                                            <Input id="dv_date" type="date" disabled={!editable} value={f.dv_date} onChange={(e) => set('dv_date', e.target.value)} />
+                                            <Input id="dv_date" type="date" max={todayLocal()} disabled={!editable} value={f.dv_date} onChange={(e) => set('dv_date', e.target.value)} />
                                         </Field>
                                         <Field label="Fund cluster" id="fund_cluster" error={errors.fund_cluster}>
                                             <Input id="fund_cluster" disabled={!editable} value={f.fund_cluster} onChange={(e) => set('fund_cluster', e.target.value)} />
@@ -396,7 +425,7 @@ export default function VoucherShow({ voucher: v, next_step }: { voucher: Vouche
                                                 <RefreshCw className="size-4" /> Re-suggest rows
                                             </Button>
                                             <label className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm">
-                                                <input type="checkbox" checked={withRetention} onChange={(e) => setWithRetention(e.target.checked)} /> With retention
+                                                <input type="checkbox" checked={withRetention} onChange={(e) => toggleRetention(e.target.checked)} /> With retention
                                             </label>
                                         </div>
                                     )}
@@ -507,6 +536,17 @@ export default function VoucherShow({ voucher: v, next_step }: { voucher: Vouche
                                         </div>
                                     )}
                                     {!v.can.send && v.reasons.send && v.status.value === 'draft' && <p className="text-xs text-muted-foreground">{v.reasons.send}</p>}
+                                    {/* Who does the handover: the Messenger, on this page, after the DV is sent. */}
+                                    {(v.status.value === 'draft' || v.status.value === 'returned') && (
+                                        <p className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">
+                                            Next after sending: the <span className="font-medium text-foreground">Messenger</span> hands the printed DV package to Finance and records the handover here (who received it, plus a signed copy).
+                                        </p>
+                                    )}
+                                    {v.status.value === 'for_finance_processing' && v.finance.handovers.length === 0 && (
+                                        <p className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">
+                                            Waiting for the <span className="font-medium text-foreground">Messenger</span> to hand the package to Finance and record the handover on this page. Only users with the Messenger job see that form.
+                                        </p>
+                                    )}
                                     {v.coa_email_pending && <p className="text-xs text-muted-foreground">Pending: email the DV files and the transmittal to COA (no email is sent yet).</p>}
                                 </div>
                             </SectionCard>

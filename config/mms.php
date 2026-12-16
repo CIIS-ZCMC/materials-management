@@ -800,6 +800,7 @@ return [
             'inspectors' => 'Inspectors',
             'end_user' => 'End-user',
             'delivered_items' => 'Delivered items',
+            'amount_remark' => 'Amount remark',
             'over_delivery' => 'Over-delivery',
             'item' => 'Item',
             'quantity' => 'Quantity',

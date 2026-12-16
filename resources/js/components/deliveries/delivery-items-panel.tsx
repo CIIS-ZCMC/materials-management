@@ -1,6 +1,7 @@
 import { Link, router } from '@inertiajs/react';
 import { Plus, Truck } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { fromServer, LABEL_CLASS, lineLabel } from '@/components/deliveries/delivery-amount-live';
 import DeliveryLineHistory from '@/components/deliveries/delivery-line-history';
 import { FULLY_DELIVERED_NOTE } from '@/components/deliveries/delivery-types';
 import type { DeliveryItemEntry, DeliveryItemsPanelData, DeliveryLine } from '@/components/deliveries/delivery-types';
@@ -19,6 +20,8 @@ import { Label } from '@/components/ui/label';
 // Step 6.1b: one IAR = one delivery. More items arrive with a NEW delivery (a new IAR), recorded from the PO page.
 // Step 6.1c: when EVERY PO line already has a quantity on this IAR the Update button gives way to a note.
 // Step 6.1e: when the PO is fully delivered "Record another delivery" is an OUTLINE button with a note.
+// Step 6.4: a "Line status" label per PO line (Not yet delivered / Partially delivered / Fully delivered / Exceeds ordered), worked out from
+// the stored totals the server sent (all deliveries together), with the same function the quantity page uses while typing.
 // Layout: one card with a summary strip, a notice, the PO lines and the history as separate titled blocks.
 type Props = { deliveryId: number; poId: number; iarNumber: string; items: DeliveryItemsPanelData };
 
@@ -42,6 +45,19 @@ export const lineColumns: ListColumn<DeliveryLine>[] = [
             ) : (
                 l.undelivered
             ),
+    },
+    {
+        key: 'status',
+        header: 'Line status',
+        cell: (l) => {
+            const label = lineLabel(fromServer(l.ordered), fromServer(l.delivered));
+
+            return (
+                <Badge variant="outline" className={LABEL_CLASS[label.tone]}>
+                    {label.text}
+                </Badge>
+            );
+        },
     },
 ];
 

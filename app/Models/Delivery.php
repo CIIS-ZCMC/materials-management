@@ -25,6 +25,7 @@ use Illuminate\Support\Carbon;
  * @property string $iar_number
  * @property string $fund_cluster
  * @property int $amount_cents
+ * @property string|null $amount_remark
  * @property Carbon $date_received
  * @property string|null $void_reason
  * @property int|null $voided_by

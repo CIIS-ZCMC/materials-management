@@ -90,17 +90,32 @@ export default function UserForm({ mode, user, access, canManageAccess }: Props)
     const requiredFor = (preset: AccessOptions['presets'][number]) =>
         preset.permissions.filter((p) => !rolePermissions.has(p));
 
-    const applyPreset = (preset: AccessOptions['presets'][number]) => {
-        form.setData('permissions', requiredFor(preset));
-    };
-
+    // Step 6.4: a job is ACTIVE when the person holds all of its permissions (so two jobs can be active together).
     const isPresetActive = (preset: AccessOptions['presets'][number]) => {
         const required = requiredFor(preset);
 
-        return (
-            required.length > 0 &&
-            required.length === direct.size &&
-            required.every((p) => direct.has(p))
+        return required.length > 0 && required.every((p) => direct.has(p));
+    };
+
+    // A click ADDS the job's permissions; a second click removes them, except those another active job still needs.
+    const togglePreset = (preset: AccessOptions['presets'][number]) => {
+        const required = requiredFor(preset);
+
+        if (!isPresetActive(preset)) {
+            form.setData('permissions', [...new Set([...form.data.permissions, ...required])]);
+
+            return;
+        }
+
+        const stillNeeded = new Set(
+            access.presets
+                .filter((other) => other.key !== preset.key && isPresetActive(other))
+                .flatMap(requiredFor),
+        );
+
+        form.setData(
+            'permissions',
+            form.data.permissions.filter((p) => !required.includes(p) || stillNeeded.has(p)),
         );
     };
 
@@ -243,7 +258,7 @@ export default function UserForm({ mode, user, access, canManageAccess }: Props)
                                             type="button"
                                             size="sm"
                                             variant={isPresetActive(preset) ? 'default' : 'outline'}
-                                            onClick={() => applyPreset(preset)}
+                                            onClick={() => togglePreset(preset)}
                                         >
                                             {preset.label}
                                         </Button>
@@ -258,8 +273,9 @@ export default function UserForm({ mode, user, access, canManageAccess }: Props)
                                     </Button>
                                 </div>
                                 <p className="text-xs text-muted-foreground">
-                                    A preset replaces the current direct permissions. Adjust them
-                                    below afterwards.
+                                    A job button adds that job's permissions; click it again to
+                                    remove them. Jobs can be combined (for example Encoder and PO
+                                    Reviewer). Adjust the permissions below afterwards.
                                 </p>
                             </div>
                         )}

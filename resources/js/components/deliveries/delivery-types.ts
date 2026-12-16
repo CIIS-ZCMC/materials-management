@@ -97,6 +97,7 @@ export type AmountCheck = {
     difference: string | null;
     direction: 'higher' | 'lower' | null;
     state: 'none' | 'matches' | 'differs';
+    remark: string | null; // step 6.4: the PO Reviewer's remark on the amount
 };
 
 // The delivered-items panel of the delivery page.
@@ -113,10 +114,21 @@ export type DeliveryItemsPanelData = {
 
 // What the update form receives.
 // Step 6.1b: no date per line; every row takes the delivery's date received.
+// Step 6.4: the numbers the quantity page needs to work out the value of the delivery while the person types (same figures as the server).
+export type SheetLine = DeliveryLine & { unit_price_cents: number };
+
+export type SheetAmount = {
+    typed_cents: number; // the typed Amount (the invoice figure)
+    entered_value_cents: number | null; // value of the rows already active on this IAR (null = none yet)
+    tolerance_cents: number;
+    remark: string | null; // the remark stored now, if any
+};
+
 export type ItemSheet = {
     date_received: string;
     progress: ItemProgress;
-    lines: DeliveryLine[];
+    amount: SheetAmount;
+    lines: SheetLine[];
 };
 
 // Step 6.1b: one delivery (one IAR) of the PO with its quantities. running_total = the line's total after this row (null for a voided row

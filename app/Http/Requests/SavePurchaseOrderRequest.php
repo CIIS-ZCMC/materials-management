@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\Item;
 use App\Models\PurchaseOrder;
+use App\Support\DisplayTime;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -46,8 +47,8 @@ class SavePurchaseOrderRequest extends FormRequest
                 Rule::unique('purchase_orders', 'po_number')->ignore($po?->id),
             ],
             'supplier_id' => ['required', 'integer', $supplier],
-            'po_date' => ['required', 'date_format:Y-m-d'],
-            'emailed_date' => ['nullable', 'date_format:Y-m-d'],
+            'po_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.now(DisplayTime::timezone())->toDateString()],
+            'emailed_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.now(DisplayTime::timezone())->toDateString()],
             'delivery_term_days' => ['nullable', 'integer', 'min:0', 'max:365'],
 
             // Printed on the PO forms (step 4.5). All optional.
@@ -163,6 +164,8 @@ class SavePurchaseOrderRequest extends FormRequest
     {
         return [
             'po_number.regex' => 'Use letters, digits and - / . _ only, with no spaces.',
+            'po_date.before_or_equal' => 'The PO date cannot be in the future.',
+            'emailed_date.before_or_equal' => 'The emailed date cannot be in the future.',
             'po_number.unique' => 'A purchase order with this number already exists.',
             'supplier_id.exists' => 'Choose an active supplier.',
             'mode_of_procurement.in' => 'Choose a mode of procurement from the list.',
@@ -220,4 +223,4 @@ class SavePurchaseOrderRequest extends FormRequest
 
         return $po instanceof PurchaseOrder ? $po : null;
     }
-}
+}

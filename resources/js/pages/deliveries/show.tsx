@@ -48,6 +48,12 @@ function AmountCheckNote({ check }: { check: AmountCheck }) {
                     This is only a check; nothing is blocked.
                 </p>
             )}
+            {check.remark && (
+                <p className="mt-1">
+                    <span className="text-muted-foreground">Remark on the amount (PO Reviewer): </span>
+                    <span className="break-words">{check.remark}</span>
+                </p>
+            )}
         </Notice>
     );
 }

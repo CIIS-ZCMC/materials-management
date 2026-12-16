@@ -160,8 +160,9 @@ class MmsAccess
     }
 
     /**
-     * Job label for an MMS Staff user: the largest preset whose permissions
-     * (beyond the base role) are all among the user's direct permissions.
+     * Job label for an MMS Staff user: EVERY preset whose permissions (beyond the base role) are all among the
+     * user's direct permissions, in config order, joined with " + " (step 6.4: one person may hold two jobs,
+     * for example "PO Reviewer + Encoder"). One job gives the plain label, none gives null.
      *
      * @param  list<string>  $direct
      * @param  list<array{label: string, permissions: list<string>}>  $presets
@@ -169,8 +170,7 @@ class MmsAccess
      */
     public static function jobLabel(array $direct, array $presets, array $basePermissions): ?string
     {
-        $best = null;
-        $bestCount = 0;
+        $labels = [];
 
         foreach ($presets as $preset) {
             $required = array_values(array_diff($preset['permissions'], $basePermissions));
@@ -179,13 +179,10 @@ class MmsAccess
                 continue;
             }
 
-            if (count($required) > $bestCount) {
-                $best = $preset['label'];
-                $bestCount = count($required);
-            }
+            $labels[] = $preset['label'];
         }
 
-        return $best;
+        return $labels === [] ? null : implode(' + ', $labels);
     }
 
     public static function label(string $name): string

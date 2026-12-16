@@ -146,6 +146,9 @@ export default function PoDocumentUploadForm({ poId, postUrl, types, accept, max
                 return (
                     <div key={row.id} className="space-y-3 rounded-lg border bg-muted/30 p-3">
                         <div className="flex flex-wrap items-end gap-2">
+                            <Button type="button" variant="outline" className="self-end" disabled={processing} onClick={() => inputs.current[row.id]?.click()}>
+                                <FolderOpen className="size-4" /> Choose files
+                            </Button>
                             {lockedType ? (
                                 // The type is fixed by where the form was opened, so it is shown as text, not as a dropdown.
                                 <div className="min-w-48 flex-1 space-y-1.5">
@@ -172,9 +175,6 @@ export default function PoDocumentUploadForm({ poId, postUrl, types, accept, max
                                     </select>
                                 </div>
                             )}
-                            <Button type="button" variant="outline" disabled={processing} onClick={() => inputs.current[row.id]?.click()}>
-                                <FolderOpen className="size-4" /> Choose files
-                            </Button>
                             {rows.length > 1 && !lockedType && (
                                 <Button
                                     type="button"

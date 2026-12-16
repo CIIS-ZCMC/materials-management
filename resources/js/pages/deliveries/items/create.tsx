@@ -1,8 +1,21 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
+import ConfirmDialog from '@/components/admin/confirm-dialog';
+import {
+    fromServer,
+    LABEL_CLASS,
+    lineLabel,
+    REMARK_MAX,
+    REMARK_MIN,
+    remarkRequiredMessage,
+    show,
+    toThousandths,
+    valueCents,
+} from '@/components/deliveries/delivery-amount-live';
 import type { ItemSheet } from '@/components/deliveries/delivery-types';
 import Heading from '@/components/heading';
+import { formatPhp } from '@/components/purchase-orders/po-format';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -11,10 +24,16 @@ import { Label } from '@/components/ui/label';
 // and save them all at once (one save, all or nothing). The numbers on the right of each line are worked out
 // in your browser while you type, so you can see the running total before saving; the server works them out again on save.
 //
+// Step 6.4: each ticked line shows a label while you type (Exceeds ordered / Fully delivered / Partially delivered), and the page
+// checks the value of the delivered items against the typed Amount (the invoice figure). That is a CHECK: the Amount is never
+// changed here. Tick "These are all the items on this IAR" when everything on the paper IAR is entered; if the value still
+// differs from the Amount beyond the tolerance, a remark is required and you confirm before saving. The server checks it again.
+//
 // React state (useState) in this page:
 //   entries  what is typed for every line: ticked or not, quantity, over-delivery tick and its reason
 //   picked   the ids of the lines sent in the last save (the server reports errors by position, "lines.0.quantity")
 //   errors   the server's messages, busy: a request is running
+//   allLines, remark, confirmOpen   the "all items entered" tick, the remark on the amount, the confirmation dialog
 type Props = {
     delivery: { id: number; iar_number: string; date_received: string; purchase_order: { id: number; po_number: string; supplier: string | null } };
     sheet: ItemSheet;
@@ -28,26 +47,8 @@ const TAKEN_MESSAGE = 'This line already has a quantity on this IAR. Void it and
 
 const INPUT = 'w-full rounded-md border bg-background px-3 py-2 text-sm tabular-nums';
 
-// Quantities are compared as whole thousandths, like the server does (so 0.1 + 0.2 is exactly 0.3).
-function toThousandths(text: string): number | null {
-    const value = text.trim();
-
-    if (!/^\d{1,9}(\.\d{1,3})?$/.test(value)) {
-        return null;
-    }
-
-    const thousandths = Math.round(parseFloat(value) * 1000);
-
-    return thousandths >= 1 ? thousandths : null;
-}
-
-function fromServer(text: string): number {
-    return Math.round(parseFloat(text) * 1000);
-}
-
-function show(thousandths: number): string {
-    return (thousandths / 1000).toFixed(3).replace(/\.?0+$/, '');
-}
+// Quantities are compared as whole thousandths, like the server does (so 0.1 + 0.2 is exactly 0.3):
+// toThousandths, fromServer, show and valueCents live in delivery-amount-live.ts.
 
 export default function DeliveryItemsCreate({ delivery, sheet }: Props) {
     const [entries, setEntries] = useState<Record<number, Entry>>(() => {
@@ -62,6 +63,9 @@ export default function DeliveryItemsCreate({ delivery, sheet }: Props) {
     const [picked, setPicked] = useState<number[]>([]);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [busy, setBusy] = useState(false);
+    const [allLines, setAllLines] = useState(false);
+    const [remark, setRemark] = useState(sheet.amount.remark ?? '');
+    const [confirmOpen, setConfirmOpen] = useState(false);
 
     // Step 6.1c: every line already has a quantity on this IAR, so nothing can be saved here (the server would refuse it too).
     const allTaken = sheet.lines.length > 0 && sheet.lines.every((line) => line.entered_here !== null);
@@ -89,24 +93,55 @@ export default function DeliveryItemsCreate({ delivery, sheet }: Props) {
         return { now, before, orderedK, after, over: now !== null && after > orderedK, undelivered: Math.max(0, orderedK - after) };
     }
 
-    const canSave =
-        !busy &&
-        chosen.length > 0 &&
-        chosen.every((line) => {
-            const entry = entries[line.po_item_id];
-            const f = figures(line.po_item_id, line.ordered, line.delivered);
+    const linesValid = chosen.every((line) => {
+        const entry = entries[line.po_item_id];
+        const f = figures(line.po_item_id, line.ordered, line.delivered);
 
-            return f.now !== null && (!f.over || (entry.over && entry.reason.trim().length >= 5));
-        });
+        return f.now !== null && (!f.over || (entry.over && entry.reason.trim().length >= 5));
+    });
 
+    // Step 6.4: value of the delivery = rows already active on this IAR + the lines being typed (same rounding as the server).
+    const typedCents = sheet.amount.typed_cents;
+    const enteredCents = sheet.amount.entered_value_cents;
+    const typingCents = chosen.reduce((sum, line) => {
+        const now = figures(line.po_item_id, line.ordered, line.delivered).now;
+
+        return now === null ? sum : sum + valueCents(now, line.unit_price_cents);
+    }, 0);
+    const hasValue = enteredCents !== null || chosen.some((line) => figures(line.po_item_id, line.ordered, line.delivered).now !== null);
+    const liveValue = (enteredCents ?? 0) + typingCents;
+    const difference = typedCents - liveValue;
+    const beyond = hasValue && Math.abs(difference) > sheet.amount.tolerance_cents;
+    const remarkRequired = allLines && beyond;
+    const remarkText = remark.trim();
+    const remarkOk = remarkText.length >= REMARK_MIN && remarkText.length <= REMARK_MAX;
+    // No new line, but the lines entered earlier still differ from the invoice amount: a remark alone can be saved.
+    const remarkOnly = chosen.length === 0 && allLines && enteredCents !== null && beyond;
+
+    const canSave = !busy && (chosen.length > 0 || remarkOnly) && linesValid && (!remarkRequired || remarkOk);
+
+    // Asks for the confirmation first when a remark is going to be saved; otherwise saves at once.
     function save() {
+        if (remarkRequired) {
+            setConfirmOpen(true);
+
+            return;
+        }
+
+        send();
+    }
+
+    function send() {
         const ids = chosen.map((line) => line.po_item_id);
 
+        setConfirmOpen(false);
         setPicked(ids);
 
         router.post(
             `/deliveries/${delivery.id}/items`,
             {
+                all_lines_entered: allLines,
+                amount_remark: remarkRequired ? remarkText : '',
                 lines: chosen.map((line) => {
                     const entry = entries[line.po_item_id];
                     const f = figures(line.po_item_id, line.ordered, line.delivered);
@@ -166,8 +201,11 @@ export default function DeliveryItemsCreate({ delivery, sheet }: Props) {
 
                 {allTaken && (
                     <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
-                        <p className="font-medium">Every PO line already has a quantity on this IAR, so there is nothing to save here.</p>
-                        <p className="mt-1 text-muted-foreground">To correct a quantity, go back, void it and enter it again. For more items, record a new delivery with a new IAR.</p>
+                        <p className="font-medium">Every PO line already has a quantity on this IAR, so there are no lines to save here.</p>
+                        <p className="mt-1 text-muted-foreground">
+                            To correct a quantity, go back, void it and enter it again. For more items, record a new delivery with a new IAR. You can still add a remark on the
+                            amount below.
+                        </p>
                     </div>
                 )}
 
@@ -197,6 +235,11 @@ export default function DeliveryItemsCreate({ delivery, sheet }: Props) {
                                         <span className="block font-medium break-words">{line.description}</span>
                                         {line.unit && <span className="block text-xs text-muted-foreground">Unit: {line.unit}</span>}
                                     </label>
+                                    {entry.selected && !taken && f.now !== null && (
+                                        <Badge variant="outline" className={`ml-auto shrink-0 ${LABEL_CLASS[lineLabel(f.orderedK, f.after).tone]}`}>
+                                            {lineLabel(f.orderedK, f.after).text}
+                                        </Badge>
+                                    )}
                                 </div>
 
                                 {taken && (
@@ -289,9 +332,77 @@ export default function DeliveryItemsCreate({ delivery, sheet }: Props) {
                     })}
                 </div>
 
+                <div className="space-y-3 rounded-md border p-3">
+                    <p className="text-sm font-medium">Check against the invoice amount</p>
+
+                    <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+                        <div>
+                            <dt className="text-xs text-muted-foreground">Invoice amount (typed)</dt>
+                            <dd className="font-medium tabular-nums">{formatPhp(typedCents / 100)}</dd>
+                        </div>
+                        <div>
+                            <dt className="text-xs text-muted-foreground">Value of the delivered items</dt>
+                            <dd className="font-medium tabular-nums">{hasValue ? formatPhp(liveValue / 100) : '—'}</dd>
+                        </div>
+                        <div>
+                            <dt className="text-xs text-muted-foreground">Difference</dt>
+                            <dd className="font-medium tabular-nums">
+                                {hasValue ? `${formatPhp(Math.abs(difference) / 100)}${difference > 0 ? ' (invoice higher)' : difference < 0 ? ' (invoice lower)' : ''}` : '—'}
+                            </dd>
+                        </div>
+                    </dl>
+
+                    {!hasValue && <p className="text-sm text-muted-foreground">Tick a line and type a quantity to see the value.</p>}
+                    {hasValue && !beyond && (
+                        <p className="text-sm text-muted-foreground">Matches the invoice amount{difference !== 0 ? ' (within the allowed difference)' : ''}.</p>
+                    )}
+                    {hasValue && beyond && !allLines && (
+                        <p className="text-sm text-amber-700 dark:text-amber-400">
+                            The value differs from the invoice amount. Items may still be missing, so this is only a warning.
+                        </p>
+                    )}
+
+                    <label className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" className="size-4" checked={allLines} onChange={(e) => setAllLines(e.target.checked)} />
+                        These are all the items on this IAR
+                    </label>
+                    <p className="text-xs text-muted-foreground">
+                        Tick this when every item on the paper IAR has been entered. If the value still differs from the invoice amount, you must write a remark.
+                    </p>
+
+                    {remarkRequired && (
+                        <div className="space-y-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
+                            <p className="text-sm font-medium">{remarkRequiredMessage(typedCents, liveValue)}</p>
+                            <Label htmlFor="amount-remark">Remark on the amount ({REMARK_MIN} to {REMARK_MAX} characters)</Label>
+                            <textarea
+                                id="amount-remark"
+                                value={remark}
+                                onChange={(e) => setRemark(e.target.value)}
+                                maxLength={REMARK_MAX}
+                                rows={3}
+                                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                            />
+                            {errors.amount_remark && <p className="text-sm text-destructive">{errors.amount_remark}</p>}
+                        </div>
+                    )}
+                    {allLines && hasValue && !beyond && sheet.amount.remark && (
+                        <p className="text-sm text-muted-foreground">The remark stored now will be cleared, because the value matches the invoice amount.</p>
+                    )}
+                </div>
+
+                <ConfirmDialog
+                    open={confirmOpen}
+                    onOpenChange={setConfirmOpen}
+                    title="Save with a different amount?"
+                    description={`The delivered value differs from the invoice amount by ${formatPhp(Math.abs(difference) / 100)}. Save with this remark? "${remarkText}"`}
+                    confirmLabel="Save with remark"
+                    processing={busy}
+                    onConfirm={send}
+                />
+
                 <div className="flex flex-wrap items-center gap-2">
                     <Button type="button" disabled={!canSave} onClick={save}>
-                        {busy ? 'Saving...' : chosen.length > 1 ? `Save ${chosen.length} lines` : 'Save'}
+                        {busy ? 'Saving...' : chosen.length === 0 && remarkOnly ? 'Save remark' : chosen.length > 1 ? `Save ${chosen.length} lines` : 'Save'}
                     </Button>
                     <Button asChild type="button" variant="ghost">
                         <Link href={`/deliveries/${delivery.id}`}>Cancel</Link>
