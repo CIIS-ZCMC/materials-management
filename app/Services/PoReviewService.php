@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Step 3.6: verify, escalate and send back. One method per action, each in ONE
+ * Step 3.6 (renamed in 4.8a): verify, escalate() = "Send back to Procurement", sendBack() = "Submit to Reviewer" again. One method per action, each in ONE
  * transaction: lock the PO row, check PoReviewRule, then StatusTransition::apply()
  * (which re-checks the enum rules and writes the audit entry in log "po" with the
  * reason). The event is dispatched after the commit, so a listener never sees a
@@ -54,20 +54,21 @@ class PoReviewService
     /**
      * uploaded to escalated. The remarks are the audit reason.
      *
+     * @param  list<string>  $needs  what needs correcting: "details", "documents", both or none (step 4.8a-2)
      * @throws ValidationException when the PO may not be escalated (error key "form")
      */
-    public function escalate(PurchaseOrder $purchaseOrder, User $actor, string $remarks): PurchaseOrder
+    public function escalate(PurchaseOrder $purchaseOrder, User $actor, string $remarks, array $needs = []): PurchaseOrder
     {
         $remarks = trim($remarks);
 
-        $po = DB::transaction(function () use ($purchaseOrder, $remarks) {
+        $po = DB::transaction(function () use ($purchaseOrder, $remarks, $needs) {
             $po = $this->orders->findLocked($purchaseOrder->id);
 
             if (($reason = PoReviewRule::escalateBlockReason($po)) !== null) {
                 throw ValidationException::withMessages(['form' => $reason]);
             }
 
-            StatusTransition::apply($po, 'status', PurchaseOrderStatus::Escalated, reason: $remarks, log: 'po');
+            StatusTransition::apply($po, 'status', PurchaseOrderStatus::Escalated, reason: $remarks, extra: $needs === [] ? [] : ['needs' => array_values($needs)], log: 'po');
 
             return $po;
         });
@@ -83,9 +84,9 @@ class PoReviewService
      *
      * @throws ValidationException when the PO may not be sent back (error key "form")
      */
-    public function sendBack(PurchaseOrder $purchaseOrder, User $actor, string $note): PurchaseOrder
+    public function sendBack(PurchaseOrder $purchaseOrder, User $actor, ?string $note = null): PurchaseOrder
     {
-        $note = trim($note);
+        $note = trim((string) $note) ?: (string) config('mms.review.resubmit_default_note', 'Corrected and resubmitted');
 
         $po = DB::transaction(function () use ($purchaseOrder, $note) {
             $po = $this->orders->findLocked($purchaseOrder->id);

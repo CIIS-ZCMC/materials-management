@@ -97,7 +97,7 @@ final class PoDocumentRule
         }
 
         return 'Documents can no longer be added to a PO that is "'.strtolower($po->status->label()).'". '
-            .'Only draft, uploaded and escalated POs accept new documents.';
+            .'Only draft, uploaded and returned POs accept new documents.';
     }
 
     /** A real delete: draft only. After that a wrong document is voided with a reason (step 4.3). */

@@ -34,11 +34,11 @@ final class PoReviewRule
     public static function sendBackBlockReason(PurchaseOrder $po): ?string
     {
         if ($po->status !== PurchaseOrderStatus::Escalated) {
-            return "Only escalated POs can be sent back to the Reviewer. This PO is {$po->status->label()}.";
+            return "Only a PO that was returned to Procurement can be submitted again. This PO is {$po->status->label()}.";
         }
 
         if ($po->source === PurchaseOrderSource::BizBox) {
-            return 'This PO comes from BizBox, so its details cannot be fixed here and it cannot be sent back. '
+            return 'This PO comes from BizBox, so its details cannot be corrected here and it cannot be submitted again. '
                 .'Correct it in BizBox; reading BizBox POs again comes with the BizBox integration (Phase 13).';
         }
 
@@ -50,7 +50,7 @@ final class PoReviewRule
         return match ($po->status) {
             PurchaseOrderStatus::Uploaded => null,
             PurchaseOrderStatus::Draft => 'This PO is still a draft. The PO Bundle must be uploaded before it can be reviewed.',
-            PurchaseOrderStatus::Escalated => 'This PO was escalated to the Admin. It can be reviewed again once the Admin sends it back.',
+            PurchaseOrderStatus::Escalated => 'This PO was returned to Procurement. It can be reviewed again once Procurement submits it.',
             default => "Only uploaded POs can be reviewed. This PO is {$po->status->label()}.",
         };
     }

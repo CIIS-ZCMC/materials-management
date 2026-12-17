@@ -86,7 +86,7 @@ export function buildPoSteps({ status, journey, canOpenPayment, onOpenDeliveries
     };
 
     if (s === 'escalated') {
-        stopAt(1, 'Escalated to Admin', 'alert');
+        stopAt(1, 'Returned to Procurement', 'alert');
 
         return steps;
     }

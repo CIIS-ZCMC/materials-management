@@ -61,7 +61,7 @@ class NextStepRuleTest extends TestCase
 
         $this->assertSame('fix_escalation', $admin['key']);
         $this->assertSame('/purchase-orders/12/edit', $admin['href']);
-        $this->assertSame('waiting_admin', $waiting['key']);
+        $this->assertSame('waiting_procurement', $waiting['key']);
         $this->assertSame('wait', $waiting['tone']);
     }
 

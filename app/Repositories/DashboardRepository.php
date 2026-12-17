@@ -9,9 +9,11 @@ use App\Enums\PropertyBand;
 use App\Enums\PropertyDecisionStatus;
 use App\Enums\PropertyDocumentStatus;
 use App\Enums\PurchaseOrderStatus;
+use App\Models\PurchaseOrder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Spatie\Activitylog\Models\Activity;
 
 /**
  * Read-only counts for the dashboard (step 9.1). Plain query builder on purpose: the dashboard needs numbers,
@@ -245,6 +247,38 @@ class DashboardRepository
             ->orderByDesc('id')
             ->limit($limit)
             ->get(['id', 'po_number', 'status', 'created_at']);
+    }
+
+    /**
+     * Step 4.8a: POs returned to Procurement after $since and still waiting there, newest first. A PO that is still
+     * returned cannot have changed status since, so its status change in the window is the return itself.
+     *
+     * @return Collection<int, \stdClass> id, po_number, returned_at
+     */
+    public function recentReturnedPos(Carbon $since): Collection
+    {
+        $returned = DB::table('purchase_orders')
+            ->where('status', PurchaseOrderStatus::Escalated->value)
+            ->pluck('po_number', 'id');
+
+        if ($returned->isEmpty()) {
+            return collect();
+        }
+
+        return Activity::query()
+            ->where('subject_type', (new PurchaseOrder)->getMorphClass())
+            ->whereIn('subject_id', $returned->keys())
+            ->where('event', 'status_changed')
+            ->where('created_at', '>=', $since)
+            ->orderByDesc('id')
+            ->get(['subject_id', 'created_at'])
+            ->unique('subject_id')
+            ->map(fn (Activity $row) => (object) [
+                'id' => (int) $row->subject_id,
+                'po_number' => $returned[$row->subject_id],
+                'returned_at' => $row->created_at,
+            ])
+            ->values();
     }
 
     /** Deliveries that count (not voided) recorded after $since. */

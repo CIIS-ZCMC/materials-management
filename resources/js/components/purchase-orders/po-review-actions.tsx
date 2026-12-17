@@ -1,11 +1,13 @@
 import { useForm } from '@inertiajs/react';
-import { Check, Flag, Undo2 } from 'lucide-react';
+import { Check, Send, Undo2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useId, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import ConfirmDialog from '@/components/admin/confirm-dialog';
 import InputError from '@/components/input-error';
+import { useAccess } from '@/hooks/use-access';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 
@@ -20,6 +22,8 @@ type Props = {
     poNumber: string;
     dueDate: string | null;
     review: ReviewFlags;
+    // The files that go to the Reviewer (active ones), shown before "Submit to Reviewer" again.
+    files: { id: number; type: string; original_name: string }[];
 };
 
 type ReasonDialogProps = {
@@ -32,20 +36,32 @@ type ReasonDialogProps = {
     placeholder: string;
     requiredMessage: string;
     submitLabel: string;
+    // 0 = the box may be left empty. The server checks the same minimum.
+    minLength?: number;
+    primary?: boolean;
+    // Shows the optional "What needs correcting?" tick boxes (sent as "needs").
+    askNeeds?: boolean;
+    // Extra content above the fields.
+    children?: ReactNode;
 };
 
+const NEEDS = [
+    { key: 'details', label: 'PO details' },
+    { key: 'documents', label: 'Documents (wrong or missing file)' },
+];
+
 /**
- * A button that opens a modal with one required text box, then posts it as "reason".
- * Used for Escalate (remarks for the Admin) and Send back (note for the Reviewer).
+ * A button that opens a modal with one text box, then posts it as "reason".
+ * Used for "Send back to Procurement" (reason required) and "Submit to Reviewer" again (note optional).
  * The server does the real checks (permission, PO status); the empty-box check here only saves a round trip.
  */
-function ReasonDialog({ url, icon: Icon, triggerLabel, title, description, fieldLabel, placeholder, requiredMessage, submitLabel }: ReasonDialogProps) {
+function ReasonDialog({ url, icon: Icon, triggerLabel, title, description, fieldLabel, placeholder, requiredMessage, submitLabel, minLength = 0, primary = false, askNeeds = false, children }: ReasonDialogProps) {
     // React state: is the modal open. Changing it re-draws the page, no reload.
     const [open, setOpen] = useState(false);
     const fieldId = useId();
 
     // useForm keeps the text, the errors and the "sending" flag in one object.
-    const form = useForm({ reason: '' });
+    const form = useForm({ reason: '', needs: [] as string[] });
     const { errors } = form;
     const formError = Object.entries(errors).find(([key]) => key === 'form')?.[1];
 
@@ -53,7 +69,7 @@ function ReasonDialog({ url, icon: Icon, triggerLabel, title, description, field
         event.preventDefault();
         form.clearErrors();
 
-        if (form.data.reason.trim() === '') {
+        if (form.data.reason.trim().length < minLength) {
             form.setError('reason', requiredMessage);
 
             return;
@@ -70,7 +86,7 @@ function ReasonDialog({ url, icon: Icon, triggerLabel, title, description, field
 
     return (
         <>
-            <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+            <Button size="sm" variant={primary ? 'default' : 'outline'} onClick={() => setOpen(true)}>
                 <Icon className="size-4" /> {triggerLabel}
             </Button>
 
@@ -92,6 +108,28 @@ function ReasonDialog({ url, icon: Icon, triggerLabel, title, description, field
                         </DialogHeader>
 
                         {formError && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{formError}</p>}
+
+                        {children}
+
+                        {askNeeds && (
+                            <fieldset className="grid gap-2">
+                                <legend className="mb-2 text-sm font-medium">What needs correcting? (optional)</legend>
+                                {NEEDS.map(({ key, label }) => (
+                                    <div key={key} className="flex items-center gap-2">
+                                        <Checkbox
+                                            id={`${fieldId}-${key}`}
+                                            checked={form.data.needs.includes(key)}
+                                            onCheckedChange={(checked) =>
+                                                form.setData('needs', checked === true ? [...form.data.needs, key] : form.data.needs.filter((n) => n !== key))
+                                            }
+                                        />
+                                        <Label htmlFor={`${fieldId}-${key}`} className="font-normal">
+                                            {label}
+                                        </Label>
+                                    </div>
+                                ))}
+                            </fieldset>
+                        )}
 
                         <div className="grid gap-2">
                             <Label htmlFor={fieldId}>{fieldLabel}</Label>
@@ -123,12 +161,13 @@ function ReasonDialog({ url, icon: Icon, triggerLabel, title, description, field
 }
 
 /**
- * The review buttons on the PO detail page: Verify (confirm dialog), Escalate (modal with remarks)
- * and "Send back to Reviewer" (modal with a note). The server decides which of them are allowed
+ * The review buttons on the PO detail page: Verify (confirm dialog), "Send back to Procurement" (modal with a reason)
+ * and "Submit to Reviewer" again (modal with an optional note). The server decides which of them are allowed
  * (`review` flags); a button the person may not use is simply not drawn.
  */
-export default function PoReviewActions({ poId, poNumber, dueDate, review }: Props) {
+export default function PoReviewActions({ poId, poNumber, dueDate, review, files }: Props) {
     const [verifyOpen, setVerifyOpen] = useState(false);
+    const { can } = useAccess();
 
     // No fields here, so useForm({}) is just a way to post and to get errors back.
     const verifyForm = useForm({});
@@ -157,29 +196,48 @@ export default function PoReviewActions({ poId, poNumber, dueDate, review }: Pro
             {review.can_escalate && (
                 <ReasonDialog
                     url={`/purchase-orders/${poId}/escalate`}
-                    icon={Flag}
-                    triggerLabel="Escalate"
-                    title={`Escalate PO ${poNumber} to the Admin`}
-                    description="Describe what is wrong with this PO. It moves to Escalated to Admin and cannot be reviewed again until the Admin fixes it and sends it back."
-                    fieldLabel="Remarks for the Admin"
+                    icon={Undo2}
+                    triggerLabel="Send back to Procurement"
+                    title={`Send PO ${poNumber} back to Procurement`}
+                    description="Say what is wrong. Procurement corrects it and submits it to you again."
+                    fieldLabel="Reason"
                     placeholder="For example: wrong supplier, item quantity does not match the PO"
-                    requiredMessage="Enter the remarks for the Admin: what is wrong with this PO."
-                    submitLabel="Escalate to Admin"
+                    requiredMessage="Enter the reason (at least 5 characters)."
+                    submitLabel="Send back"
+                    minLength={5}
+                    askNeeds
                 />
             )}
 
             {review.can_send_back && (
-                <ReasonDialog
-                    url={`/purchase-orders/${poId}/send-back`}
-                    icon={Undo2}
-                    triggerLabel="Send back to Reviewer"
-                    title={`Send PO ${poNumber} back to the Reviewer`}
-                    description="Fix the details first (Edit). The PO returns to Uploaded so the PO Reviewer can review it again."
-                    fieldLabel="Note for the Reviewer"
-                    placeholder="For example: corrected the supplier and the quantity"
-                    requiredMessage="Enter a note for the Reviewer: what did you fix?"
-                    submitLabel="Send back"
-                />
+                <>
+                    {/* Admin backup: holds po.edit but does not upload PO files. */}
+                    {!can('po.upload-files') && <span className="text-xs text-muted-foreground">Backup: Procurement normally does this</span>}
+                    <ReasonDialog
+                        url={`/purchase-orders/${poId}/send-back`}
+                        icon={Send}
+                        triggerLabel="Submit to Reviewer"
+                        title={`Submit PO ${poNumber} to the Reviewer again`}
+                        description="Make your corrections first (Edit or the Documents tab). The PO then returns to the PO Reviewer."
+                        fieldLabel="Note for the Reviewer (optional)"
+                        placeholder="For example: corrected the supplier and the quantity"
+                        requiredMessage=""
+                        submitLabel="Submit"
+                        primary
+                    >
+                        <div className="grid gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+                            <p className="font-medium">Files that will be sent ({files.length})</p>
+                            <ul className="max-h-32 overflow-y-auto">
+                                {files.map((file) => (
+                                    <li key={file.id} className="break-words">
+                                        {file.type}: {file.original_name}
+                                    </li>
+                                ))}
+                            </ul>
+                            <p className="text-muted-foreground">Wrong file still listed? Cancel, then Void it on the Documents tab.</p>
+                        </div>
+                    </ReasonDialog>
+                </>
             )}
 
             {verifyError && <p className="basis-full text-right text-sm text-destructive">{verifyError}</p>}

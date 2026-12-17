@@ -15,11 +15,12 @@ const ICON: Record<WhatsNewKind, LucideIcon> = {
     property_line: Package,
     termination: Ban,
     replacement: RefreshCw,
+    po_returned: RotateCcw,
 };
 
 function Row({ item }: { item: WhatsNewItem }) {
     const Icon = ICON[item.kind] ?? ClipboardList;
-    const returned = item.kind === 'dv_returned';
+    const returned = item.kind === 'dv_returned' || item.kind === 'po_returned';
 
     const body = (
         <div className="flex items-center gap-3 rounded-md px-2 py-2">
@@ -52,7 +53,7 @@ function Row({ item }: { item: WhatsNewItem }) {
 }
 
 export function WhatsNewWidget({ data }: { data: NonNullable<DashboardWidgets['whats_new']> }) {
-    const total = data.counts.pos + data.counts.deliveries + data.counts.property + data.counts.dvs + data.counts.terminations + data.counts.replacements;
+    const total = data.counts.pos + data.counts.deliveries + data.counts.property + data.counts.dvs + data.counts.terminations + data.counts.replacements + data.counts.returned;
 
     return (
         <WidgetCard title="What's new" description={`Last ${data.hours} hours · ${total} new`}>

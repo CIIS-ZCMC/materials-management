@@ -42,7 +42,7 @@ class PoHistoryService
      * One audit query and one user query for the whole list page.
      *
      * @param  list<int>  $poIds
-     * @return array<int, array{reason: string|null, by: string|null, at: string}>
+     * @return array<int, array{reason: string|null, needs: list<string>, by: string|null, at: string}>
      */
     public function latestEscalations(array $poIds): array
     {
@@ -52,6 +52,8 @@ class PoHistoryService
         return $rows
             ->map(fn (Activity $activity) => [
                 'reason' => $this->reasonOf($activity),
+                // Step 4.8a-2: empty when the Reviewer ticked nothing, and for older returns.
+                'needs' => array_values((array) (AuditEntry::properties($activity)['needs'] ?? [])),
                 'by' => $this->whoOf($activity, $names),
                 'at' => DisplayTime::format($activity->created_at),
             ])
@@ -59,7 +61,7 @@ class PoHistoryService
     }
 
     /**
-     * @return array{reason: string|null, by: string|null, at: string}|null
+     * @return array{reason: string|null, needs: list<string>, by: string|null, at: string}|null
      */
     public function latestEscalation(PurchaseOrder $purchaseOrder): ?array
     {

@@ -32,7 +32,7 @@ final class PoEditRule
 
         if (! in_array($po->status, self::EDITABLE, true)) {
             return 'A PO that is "'.strtolower($po->status->label()).'" can no longer be edited. '
-                .'Only draft, uploaded and escalated POs can be edited.';
+                .'Only draft, uploaded and returned POs can be edited.';
         }
 
         return null;

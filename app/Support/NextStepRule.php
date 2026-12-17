@@ -18,6 +18,7 @@ namespace App\Support;
  * Facts for a PO (all optional, missing = false/null/0):
  *   po_id, po_number, is_uploader (po.upload-files), is_reviewer (po.review), can_upload, can_submit, has_documents,
  *   can_verify, can_escalate, can_send_back, can_edit,
+ *   (step 4.8a-2) return_needs (list: "details", "documents"; empty = not said),
  *   progress (not_delivered|partial|full|null), can_encode, can_upload_delivery_docs, can_update_items,
  *   active_deliveries (not voided), deliveries_to_upload / first_to_upload_id (For uploading, a required file missing),
  *   deliveries_to_complete / first_to_complete_id (For uploading, every required file there: only "Mark complete" is left),
@@ -96,13 +97,13 @@ final class NextStepRule
             return self::action(
                 'review',
                 'Review this PO',
-                'Check the PO details against the combined PDF on the Documents tab. Press Verify if they match, or Escalate with remarks if something is wrong.',
+                'Check the PO details against the combined PDF on the Documents tab. Press Verify if they match, or Send back to Procurement with a reason if something is wrong.',
                 tab: 'documents',
             );
         }
 
         if (self::on($f, 'is_uploader')) {
-            return self::wait('waiting_reviewer', 'With the PO Reviewer', 'This PO was submitted. Nothing to do until the PO Reviewer verifies it or escalates it.');
+            return self::wait('waiting_reviewer', 'With the PO Reviewer', 'This PO was submitted. Nothing to do until the PO Reviewer verifies it or sends it back.');
         }
 
         return null;
@@ -112,17 +113,31 @@ final class NextStepRule
     private static function escalated(array $f): ?array
     {
         if (self::on($f, 'can_send_back') || self::on($f, 'can_edit')) {
-            return self::action(
-                'fix_escalation',
-                'Fix the escalated PO',
-                'The PO Reviewer found a problem (see the remarks below). Correct the details with Edit, then press Send back to Reviewer.',
-                href: isset($f['po_id']) ? '/purchase-orders/'.$f['po_id'].'/edit' : null,
-                cta: 'Edit the PO',
-            );
+            $needs = (array) ($f['return_needs'] ?? []);
+            $documents = in_array('documents', $needs, true);
+            $details = in_array('details', $needs, true);
+            $edit = isset($f['po_id']) ? '/purchase-orders/'.$f['po_id'].'/edit' : null;
+
+            if ($documents && ! $details) {
+                return self::action(
+                    'fix_escalation',
+                    'Fix the documents',
+                    'A file is wrong or missing (see the reason below). On the Documents tab, use Replace for a wrong file or upload the missing one, then press Submit to Reviewer.',
+                    tab: 'documents',
+                );
+            }
+
+            [$title, $message] = match (true) {
+                $details && $documents => ['Correct the details and the documents', 'Correct the PO with Edit, then fix the files on the Documents tab (Replace a wrong one, upload a missing one). Then press Submit to Reviewer.'],
+                $details => ['Correct the PO details', 'The details need correcting (see the reason below). Correct them with Edit, then press Submit to Reviewer.'],
+                default => ['Correct the returned PO', 'The PO Reviewer sent this PO back (see the reason below). Correct it with Edit or on the Documents tab, then press Submit to Reviewer.'],
+            };
+
+            return self::action('fix_escalation', $title, $message, tab: $documents ? 'documents' : null, href: $edit, cta: 'Edit the PO');
         }
 
         if (self::on($f, 'is_uploader') || self::on($f, 'can_verify')) {
-            return self::wait('waiting_admin', 'With the Admin', 'This PO was escalated. The Admin is fixing the details and will send it back to the PO Reviewer.');
+            return self::wait('waiting_procurement', 'With Procurement', 'This PO was sent back. Procurement is correcting it and will submit it to the PO Reviewer again.');
         }
 
         return null;

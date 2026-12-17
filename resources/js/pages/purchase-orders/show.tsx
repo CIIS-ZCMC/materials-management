@@ -99,7 +99,7 @@ type PurchaseOrder = {
     access: PoAccess;
     delay_request: { days_late: number; due_date: string } | null;
     review: { can_verify: boolean; can_escalate: boolean; can_send_back: boolean; reason: string | null; send_back_reason: string | null };
-    escalation: { reason: string | null; by: string | null; at: string } | null;
+    escalation: { reason: string | null; needs: string[]; by: string | null; at: string } | null;
     history: HistoryEntry[];
     documents: PoDocumentsData;
     deliveries: PoDeliveriesData;
@@ -280,8 +280,8 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <Heading title={po.po_number} description={po.supplier} />
                     <div className="flex flex-wrap items-center gap-2">
-                        {/* Verify / Escalate (PO Reviewer) and Send back (Admin). The server decides which are drawn. */}
-                        <PoReviewActions poId={po.id} poNumber={po.po_number} dueDate={po.due_date} review={po.review} />
+                        {/* Verify / Send back to Procurement (PO Reviewer) and Submit again (Procurement). The server decides. */}
+                        <PoReviewActions poId={po.id} poNumber={po.po_number} dueDate={po.due_date} review={po.review} files={po.documents.rows.filter((row) => row.status === 'active')} />
                         {/* Print PO (step 4.6): only a PO made in the system. Opens the PDF in a new tab; nothing is stored. */}
                         <PoPrintButton poId={po.id} source={po.source} />
                         {/* Payment review (step 7.1): the DV Processor starts one; people who may read reviews see the open ones. */}
@@ -323,11 +323,14 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                 {/* What this person should do next (or who has the PO now). The server decides; the target tab gets a dot below. */}
                 <NextStepBanner step={po.next_step} currentTab={tab} tabLabels={tabLabels} onOpenTab={(key) => setTab(key as TabKey)} />
 
-                {/* The Admin sees why the PO was escalated, right where the fix starts. */}
+                {/* Why the PO was returned, right where the correction starts. */}
                 {po.escalation && (
                     <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
-                        <p className="font-medium">Escalated to the Admin</p>
-                        <p className="mt-0.5 break-words">{po.escalation.reason ?? 'No remarks were recorded.'}</p>
+                        <p className="font-medium">Returned to Procurement</p>
+                        <p className="mt-0.5 break-words">{po.escalation.reason ?? 'No reason was recorded.'}</p>
+                        {po.escalation.needs.length > 0 && (
+                            <p className="mt-0.5">Needs: {po.escalation.needs.map((n) => (n === 'documents' ? 'Documents' : 'PO details')).join(' and ')}</p>
+                        )}
                         <p className="mt-1 text-xs text-muted-foreground">
                             {po.escalation.by ?? 'Unknown user'} · {po.escalation.at}
                         </p>
@@ -453,7 +456,7 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                 {tab === 'deliveries' && <PoDeliveriesPanel poId={po.id} deliveries={po.deliveries} />}
 
                 {/* Step 4.2: the document list, and the PO Bundle upload for people with po.upload-files. */}
-                {tab === 'documents' && <PoDocumentsPanel poId={po.id} isDraft={po.status.value === 'draft'} documents={po.documents} />}
+                {tab === 'documents' && <PoDocumentsPanel poId={po.id} isDraft={po.status.value === 'draft'} isReturned={po.status.value === 'escalated'} documents={po.documents} />}
 
                 {tab === 'payments' && po.dv_payments && <PoPaymentsPanel data={po.dv_payments} />}
 

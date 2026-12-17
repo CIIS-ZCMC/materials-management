@@ -25,7 +25,10 @@ class EscalatePurchaseOrderRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'reason' => ['required', 'string', 'max:500'],
+            'reason' => ['required', 'string', 'min:'.config('mms.review.return_reason_min', 5), 'max:500'],
+            // Step 4.8a-2: what needs correcting. Optional, so it never blocks a return.
+            'needs' => ['nullable', 'array'],
+            'needs.*' => ['string', 'distinct', 'in:details,documents'],
         ];
     }
 
@@ -35,8 +38,9 @@ class EscalatePurchaseOrderRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'reason.required' => 'Enter the remarks for the Admin: what is wrong with this PO.',
-            'reason.max' => 'The remarks can have at most 500 characters.',
+            'reason.required' => 'Enter the reason: what should Procurement correct?',
+            'reason.min' => 'Write a little more: the reason needs at least :min characters.',
+            'reason.max' => 'The reason can have at most 500 characters.',
         ];
     }
 }

@@ -13,7 +13,7 @@ use App\Enums\Concerns\HasTransitions;
  *
  * Draft ................. PO created (or read from BizBox), PO Bundle not uploaded yet
  * Uploaded .............. PO Bundle attached, waiting for the PO Reviewer
- * Escalated ............. Reviewer found wrong details and sent it to the Admin
+ * Escalated ............. shown as "Returned to Procurement": the Reviewer sent it back to be corrected
  * Verified .............. Reviewer confirmed the details; deliveries, DV and Flow B/C run from here
  * ForTerminationApproval  Flow A: Recommendation to Terminate raised and verified by MMS,
  *                         waiting for the approving authority (HOPE / Head / MCC)
@@ -37,12 +37,18 @@ enum PurchaseOrderStatus: string implements Transitionable
     case Cancelled = 'cancelled';
     case Terminated = 'terminated';
 
+    /**
+     * The label "escalated" had before step 4.8a. Audit rows store labels, so older returns are found by this text.
+     * The stored value is still `escalated`.
+     */
+    public const OLD_ESCALATED_LABEL = 'Escalated to Admin';
+
     public function label(): string
     {
         return match ($this) {
             self::Draft => 'Draft',
             self::Uploaded => 'Uploaded',
-            self::Escalated => 'Escalated to Admin',
+            self::Escalated => 'Returned to Procurement',
             self::Verified => 'Verified',
             self::ForTerminationApproval => 'For termination approval',
             self::ForTermination => 'For termination',

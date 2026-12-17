@@ -427,7 +427,7 @@ class DashboardService
         $since = RecentWindow::since();
         $limit = max(1, (int) config('dashboard.feed_rows', 10));
         $entries = collect();
-        $counts = ['pos' => 0, 'deliveries' => 0, 'property' => 0, 'dvs' => 0, 'terminations' => 0, 'replacements' => 0];
+        $counts = ['pos' => 0, 'deliveries' => 0, 'property' => 0, 'dvs' => 0, 'terminations' => 0, 'replacements' => 0, 'returned' => 0];
 
         if ($showPo) {
             $counts['pos'] = $this->repository->recentPoCount($since);
@@ -444,6 +444,16 @@ class DashboardService
                     // The PO page is open to everyone with po.view; the Deliveries section is not.
                     $entries->push($this->entry('delivery-'.$row->id, 'delivery_recorded', 'Delivery recorded for PO '.$row->po_number, 'IAR '.$row->iar_number, $row->created_at, '/purchase-orders/'.$row->purchase_order_id.'?tab=deliveries'));
                 }
+            }
+        }
+
+        // Step 4.8a: only Procurement (edits POs and uploads their files) is told that a PO came back.
+        if ($showPo && $user->can('po.edit') && $user->can('po.upload-files')) {
+            $returned = $this->repository->recentReturnedPos($since);
+            $counts['returned'] = $returned->count();
+
+            foreach ($returned->take($limit) as $row) {
+                $entries->push($this->entry('returned-'.$row->id, 'po_returned', 'PO '.$row->po_number.' returned to you', 'Correct it and submit it again', $row->returned_at, '/purchase-orders/'.$row->id));
             }
         }
 

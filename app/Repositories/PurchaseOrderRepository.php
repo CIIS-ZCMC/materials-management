@@ -254,7 +254,8 @@ class PurchaseOrderRepository extends BaseRepository implements PurchaseOrderRep
             return collect();
         }
 
-        $escalated = PurchaseOrderStatus::Escalated->label();
+        // Both names: returns made before step 4.8a were logged under the old one.
+        $escalated = [PurchaseOrderStatus::Escalated->label(), PurchaseOrderStatus::OLD_ESCALATED_LABEL];
 
         // One query for the whole page (at most one page of POs). Newest first, so the first
         // matching row per PO is its latest escalation.
@@ -274,7 +275,7 @@ class PurchaseOrderRepository extends BaseRepository implements PurchaseOrderRep
                 continue;
             }
 
-            if ((AuditEntry::properties($row)['new']['status'] ?? null) === $escalated) {
+            if (in_array(AuditEntry::properties($row)['new']['status'] ?? null, $escalated, true)) {
                 $found->put($poId, $row);
             }
         }

@@ -35,7 +35,7 @@ export type FinanceReturnRow = {
 export type PipelineCell = { count: number; amount: string };
 
 // Step 9.1d. One entry of the "What's new" card; `href` is null when the person may not open the record.
-export type WhatsNewKind = 'po_added' | 'delivery_recorded' | 'dv_returned' | 'property_line' | 'termination' | 'replacement';
+export type WhatsNewKind = 'po_added' | 'delivery_recorded' | 'dv_returned' | 'property_line' | 'termination' | 'replacement' | 'po_returned';
 
 export type WhatsNewItem = {
     key: string;

@@ -243,9 +243,9 @@ class PurchaseOrderController extends Controller
     /** Step 3.6: the PO Reviewer escalates an uploaded PO to the Admin with remarks (po.escalate). */
     public function escalate(EscalatePurchaseOrderRequest $request, PurchaseOrder $purchaseOrder): RedirectResponse
     {
-        $po = $this->reviews->escalate($purchaseOrder, $request->user(), $request->validated('reason'));
+        $po = $this->reviews->escalate($purchaseOrder, $request->user(), $request->validated('reason'), $request->validated('needs') ?? []);
 
-        return $this->saved($po, "PO {$po->po_number} escalated to the Admin.");
+        return $this->saved($po, "PO {$po->po_number} sent back to Procurement.");
     }
 
     /** Step 3.6: the Admin (po.edit) sends a fixed, escalated PO back to the Reviewer with a note. */
@@ -253,7 +253,7 @@ class PurchaseOrderController extends Controller
     {
         $po = $this->reviews->sendBack($purchaseOrder, $request->user(), $request->validated('reason'));
 
-        return $this->saved($po, "PO {$po->po_number} sent back to the Reviewer.");
+        return $this->saved($po, "PO {$po->po_number} submitted to the PO Reviewer again.");
     }
 
     /**
@@ -545,6 +545,7 @@ class PurchaseOrderController extends Controller
             'can_verify' => (bool) $data['review']['can_verify'],
             'can_escalate' => (bool) $data['review']['can_escalate'],
             'can_send_back' => (bool) $data['review']['can_send_back'],
+            'return_needs' => $data['escalation']['needs'] ?? [],
             'can_edit' => (bool) $data['edit']['allowed'],
             'progress' => $data['journey']['progress'],
             'can_encode' => $user->can('delivery.encode'),

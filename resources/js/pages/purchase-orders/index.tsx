@@ -105,7 +105,7 @@ export default function PurchaseOrdersIndex({ purchaseOrders, filters, statusOpt
         },
     });
 
-    // The Admin queue is the list filtered to status "escalated" (no separate menu item).
+    // The returned queue is the list filtered to status "escalated" (no separate menu item).
     const showingEscalated = filters.status === 'escalated';
 
     const hasFilters = filters.status !== '' || filters.supplier !== '' || filters.source !== '' || filters.from !== '' || filters.to !== '';
@@ -138,7 +138,18 @@ export default function PurchaseOrdersIndex({ purchaseOrders, filters, statusOpt
             cardCell: (p) => p.po_number,
         },
         { key: 'supplier', header: 'Supplier', sortable: true, card: 'summary', cell: (p) => p.supplier },
-        { key: 'status', header: 'Status', sortable: true, card: 'badge', cell: (p) => <PoProgressBadge status={p.status} progress={p.progress} /> },
+        { key: 'status', header: 'Status', sortable: true, card: 'badge', cell: (p) => (
+                <>
+                    <PoProgressBadge status={p.status} progress={p.progress} />
+                    {/* Short reason under the status; the returned tab has the full text in its own column. */}
+                    {!showingEscalated && p.escalation?.reason && (
+                        <p className="mt-1 max-w-[14rem] truncate text-xs text-muted-foreground" title={p.escalation.reason}>
+                            {p.escalation.reason}
+                        </p>
+                    )}
+                </>
+            ),
+        },
         { key: 'po_date', header: 'PO date', sortable: true, className: 'tabular-nums', cell: (p) => p.po_date ?? '—' },
         {
             key: 'due_date',
@@ -162,22 +173,22 @@ export default function PurchaseOrdersIndex({ purchaseOrders, filters, statusOpt
         { key: 'items', header: 'Items', sortable: true, className: 'tabular-nums', cell: (p) => p.items_count },
     ];
 
-    // In the escalated queue the remarks are the point, so they get their own column (and a card line on phones).
+    // In the returned queue the reason is the point, so it gets its own column (and a card line on phones).
     if (showingEscalated) {
         columns.push({
             key: 'remarks',
-            header: 'Escalation remarks',
+            header: 'Reason for return',
             card: 'summary',
             cell: (p) =>
                 p.escalation ? (
                     <div className="max-w-md space-y-0.5">
-                        <p className="break-words">{p.escalation.reason ?? 'No remarks recorded'}</p>
+                        <p className="break-words">{p.escalation.reason ?? 'No reason recorded'}</p>
                         <p className="text-xs text-muted-foreground">
                             {p.escalation.by ?? 'Unknown user'} · {p.escalation.at}
                         </p>
                     </div>
                 ) : (
-                    <span className="text-muted-foreground">No remarks recorded</span>
+                    <span className="text-muted-foreground">No reason recorded</span>
                 ),
         });
     }
@@ -223,12 +234,12 @@ export default function PurchaseOrdersIndex({ purchaseOrders, filters, statusOpt
                     </div>
                 </div>
 
-                {/* Queue tabs. "Escalated" is the Admin's queue: POs the Reviewer sent for fixing, with their remarks. */}
+                {/* Queue tabs. POs the Reviewer sent back to Procurement, with the reason. */}
                 <PageTabs
                     label="Queue"
                     items={[
                         { key: 'all', label: 'All POs', active: !showingEscalated, onClick: () => search.apply({ status: '' }) },
-                        { key: 'escalated', label: 'Escalated to Admin', count: escalatedCount, active: showingEscalated, onClick: () => search.apply({ status: 'escalated', view: '' }) },
+                        { key: 'escalated', label: 'Returned to Procurement', count: escalatedCount, active: showingEscalated, onClick: () => search.apply({ status: 'escalated', view: '' }) },
                     ]}
                 />
 

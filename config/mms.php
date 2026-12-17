@@ -729,6 +729,12 @@ return [
         ],
     ],
 
+    // Step 4.8a, "Send back to Procurement". PROVISIONAL until the MMS Head answers.
+    'review' => [
+        'return_reason_min' => 5,                                  // shortest reason the Reviewer may give
+        'resubmit_default_note' => 'Corrected and resubmitted',    // used when Procurement leaves the note empty
+    ],
+
     'audit' => [
         'subject_types' => [
             \App\Models\User::class => 'User',

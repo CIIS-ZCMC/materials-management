@@ -164,7 +164,7 @@ class PoReviewTest extends TestCase
 
         $entry = $this->lastStatusEntry($po);
         $this->assertSame('Wrong supplier on the PO', $entry->properties['reason']);
-        $this->assertSame('Escalated to Admin', $entry->properties['new']['status']);
+        $this->assertSame('Returned to Procurement', $entry->properties['new']['status']);
         $this->assertSame($reviewer->id, (int) $entry->causer_id);
     }
 
@@ -193,15 +193,16 @@ class PoReviewTest extends TestCase
         $this->assertSame($admin->id, (int) $entry->causer_id);
     }
 
-    public function test_sending_back_needs_a_note(): void
+    public function test_the_note_is_optional_when_submitting_again(): void
     {
         $po = $this->po('escalated');
 
         $this->actingAs($this->admin())
             ->post("/purchase-orders/{$po->id}/send-back", ['reason' => ''])
-            ->assertSessionHasErrors('reason');
+            ->assertSessionHasNoErrors();
 
-        $this->assertSame(PurchaseOrderStatus::Escalated, $po->fresh()->status);
+        $this->assertSame(PurchaseOrderStatus::Uploaded, $po->fresh()->status);
+        $this->assertSame('Corrected and resubmitted', $this->lastStatusEntry($po)->properties['reason']);
     }
 
     // ---- invalid moves -------------------------------------------------------------------
@@ -221,7 +222,7 @@ class PoReviewTest extends TestCase
         // draft -> verified
         $this->actingAs($reviewer)->post("/purchase-orders/{$draft->id}/verify")->assertSessionHasErrors('form');
         // verified -> escalated
-        $this->actingAs($reviewer)->post("/purchase-orders/{$verified->id}/escalate", ['reason' => 'x'])->assertSessionHasErrors('form');
+        $this->actingAs($reviewer)->post("/purchase-orders/{$verified->id}/escalate", ['reason' => 'Too late now'])->assertSessionHasErrors('form');
         // verified -> verified
         $this->actingAs($reviewer)->post("/purchase-orders/{$verified->id}/verify")->assertSessionHasErrors('form');
         // escalated -> verified (the Reviewer cannot skip the Admin)
@@ -359,7 +360,7 @@ class PoReviewTest extends TestCase
                 ->where('purchaseOrder.history.1.reason', 'Supplier corrected')
                 ->where('purchaseOrder.history.2.reason', 'Wrong supplier')
                 ->where('purchaseOrder.history.2.changes.0.old', 'Uploaded')
-                ->where('purchaseOrder.history.2.changes.0.new', 'Escalated to Admin'));
+                ->where('purchaseOrder.history.2.changes.0.new', 'Returned to Procurement'));
     }
 
     public function test_history_is_empty_for_a_po_without_audit_rows(): void

@@ -64,7 +64,7 @@ export type PoDocumentsData = {
     rows: PoDocumentRow[];
 };
 
-type Props = { poId: number; isDraft: boolean; documents: PoDocumentsData };
+type Props = { poId: number; isDraft: boolean; isReturned: boolean; documents: PoDocumentsData };
 
 type Confirm = { kind: 'remove'; id: number } | null;
 
@@ -92,7 +92,7 @@ const MIN_REASON = 5;
 // The "Go to page N" buttons of the page index. Set to false to remove them (the Pages column stays).
 const SHOW_GO_TO_PAGE = true;
 
-export default function PoDocumentsPanel({ poId, isDraft, documents }: Props) {
+export default function PoDocumentsPanel({ poId, isDraft, isReturned, documents }: Props) {
     // React state, all of it only for this tab:
     // - the upload form (types, files, errors) keeps its own state in PoDocumentUploadForm;
     // - "typeFilter" is the type picked in the filter ("all" = everything); it only narrows the page index, the combined PDF stays whole;
@@ -124,6 +124,17 @@ export default function PoDocumentsPanel({ poId, isDraft, documents }: Props) {
 
     const base = `/purchase-orders/${poId}/documents`;
     const rows = documents.rows;
+
+    // A returned PO: how many active files each type already has, so the upload form can suggest Replace.
+    const existing: Record<string, number> = {};
+
+    if (isReturned) {
+        for (const row of rows) {
+            if (row.status === 'active' && row.delivery_id === null) {
+                existing[row.type_key] = (existing[row.type_key] ?? 0) + 1;
+            }
+        }
+    }
     const { consolidated } = documents;
 
     // When new files show up in the list, open the combined PDF at the first page of the first new one so the person can check it at once.
@@ -428,6 +439,7 @@ export default function PoDocumentsPanel({ poId, isDraft, documents }: Props) {
                     maxFiles={documents.max_files}
                     maxTotalMb={documents.max_total_mb}
                     isDraft={isDraft}
+                    existing={existing}
                 />
             )}
 
@@ -453,6 +465,7 @@ export default function PoDocumentsPanel({ poId, isDraft, documents }: Props) {
                     maxFiles={documents.max_files}
                     maxTotalMb={documents.max_total_mb}
                     isDraft={isDraft}
+                    existing={existing}
                     lockedType={addTo}
                     onDone={() => setAddTo(null)}
                     onCancel={() => setAddTo(null)}
@@ -525,13 +538,20 @@ export default function PoDocumentsPanel({ poId, isDraft, documents }: Props) {
                                         </div>
                                         <div className="min-w-0 flex-1">
                                             <p className="break-words text-sm font-medium">{d.original_name}</p>
-                                            <p className="text-xs text-muted-foreground">
-                                                {d.type} · {formatSize(d.size_bytes)} · {orDash(d.uploaded_by)} · {orDash(d.uploaded_at)}
-                                            </p>
+                                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                                                <Badge variant="secondary">{d.type}</Badge>
+                                                <span className="text-sm text-foreground/80">
+                                                    {formatSize(d.size_bytes)} · {orDash(d.uploaded_by)} · {orDash(d.uploaded_at)}
+                                                </span>
+                                            </div>
                                             {d.delivery_id !== null && (
                                                 <p className="text-xs text-muted-foreground">Delivery IAR {orDash(d.delivery_iar)}{d.delivery_status === 'voided' ? ' (voided)' : ''}</p>
                                             )}
-                                            {d.void_reason && <p className="mt-0.5 text-xs text-muted-foreground">Void: {d.void_reason}</p>}
+                                            {d.void_reason && (
+                                                <p className="mt-2 break-words rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 text-sm text-destructive">
+                                                    <span className="font-semibold">Void reason:</span> {d.void_reason}
+                                                </p>
+                                            )}
                                         </div>
                                         {d.status === 'void' ? <Badge variant="outline">Void</Badge> : <Badge variant="secondary">Active</Badge>}
                                     </div>

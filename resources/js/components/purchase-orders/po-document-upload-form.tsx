@@ -29,6 +29,8 @@ type Props = {
     embedded?: boolean;
     // The PO tab lets people reorder files with arrows; the termination request has no page order, so it hides that sentence.
     showOrderHint?: boolean;
+    // Active files already stored per type. Given only on a returned PO, to remind the person about Replace.
+    existing?: Record<string, number>;
 };
 
 function formatSize(bytes: number): string {
@@ -43,7 +45,7 @@ function fileKey(file: File): string {
     return `${file.name}|${file.size}|${file.lastModified}`;
 }
 
-export default function PoDocumentUploadForm({ poId, postUrl, types, accept, maxMb, maxFiles, maxTotalMb, isDraft, lockedType = null, onDone, onCancel, embedded = false, showOrderHint = true }: Props) {
+export default function PoDocumentUploadForm({ poId, postUrl, types, accept, maxMb, maxFiles, maxTotalMb, isDraft, lockedType = null, onDone, onCancel, embedded = false, showOrderHint = true, existing = {} }: Props) {
     // React state, all of it only for this form:
     // - "rows" are the type rows with their files (nothing is sent until Upload);
     // - "errors" are the server's messages, keyed like the request: groups.0.type, groups.0.files.1, groups, form;
@@ -202,6 +204,13 @@ export default function PoDocumentUploadForm({ poId, postUrl, types, accept, max
                                 e.target.value = '';
                             }}
                         />
+
+                        {(existing[row.type] ?? 0) > 0 && (
+                            <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+                                {labelOf(row.type)} already has {existing[row.type]} {existing[row.type] === 1 ? 'file' : 'files'}. If this one corrects a wrong file, use <strong>Replace</strong> on
+                                that file instead.
+                            </p>
+                        )}
 
                         {row.files.length === 0 ? (
                             <p className="text-sm text-muted-foreground">No files chosen. You can choose several at once, or choose more later.</p>
