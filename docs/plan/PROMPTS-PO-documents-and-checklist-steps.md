@@ -1,11 +1,23 @@
-# PROMPTS 4.8a to 4.8d: send back to Procurement, PO checklist, page marking, extra uploads
+# PROMPTS 4.8a to 4.8g: send back to Procurement, PO checklist, checklist lists, page marking, extra uploads, payment review
 
-Written 2026-12-17 after the MMS Head's suggestions. 4.8a and 4.8b are DONE (2026-12-17); 4.8c and 4.8d are not built. Use ONE new chat per step, in this order: 4.8a, 4.8b, 4.8c, 4.8d. Steps 4.8c and 4.8d are one design (the "contents" of a PO's documents) but are built in two sessions. The next free decision number is 77 (check CONTEXT.md first: the last used was 76, step 4.8b).
+Written 2026-12-17 after the MMS Head's suggestions; REVISED 2026-12-18 after a talk with an MMS staff member of the DV Team and three real scanned checklists (see "What changed on 2026-12-18" and the Appendix). 4.8a and 4.8b are DONE (2026-12-17). 4.8c to 4.8f are not built; 4.8g and 4.8h are optional. Use ONE new chat per step, in this order: 4.8c, 4.8d, 4.8e, 4.8f. The next free decision number is 77 (check CONTEXT.md first).
 
-All four steps share these rules (they are repeated inside each prompt):
-- The MMS Head's questions are still unanswered (file `MMS-Questions-PO-Workflow-Changes.docx`). Everything below is PROVISIONAL: keep each choice in config or one small place, tell the user which defaults you chose, and add them to "Assumptions to confirm" in CONTEXT.md.
+All remaining steps share these rules (they are repeated inside each prompt):
+- The MMS Head's questions are still unanswered (file `MMS-Questions-PO-Workflow-Changes.docx`), and the new questions at the end of this file too. Everything below is PROVISIONAL: keep each choice in config or one small place, tell the user which defaults you chose, and add them to "Assumptions to confirm" in CONTEXT.md.
 - Nothing new may BLOCK a user. Warn, never stop (except what already blocks today).
 - User friendliness is the main goal: few clicks, sensible defaults, plain words, no codes in the screens.
+- Every step: evaluate first (no code), wait for the user's approval, then build. Tests in a new file with the prefix named in the step; php -l on every file; ONE zip in the project folder structure; PowerShell commands; PROGRESS.md and CONTEXT.md paste blocks.
+
+## What changed on 2026-12-18 (read this first)
+
+The DV Team's way of working, as explained by an MMS staff member: the office form ZCMC-F-ACCTG-06 ("Checklist for Alternative Procurement") has TWO halves. The LEFT half ("Purchase Order") is the Procurement checklist: Procurement ticks the papers it attached to the PO bundle. The RIGHT half ("Payment") is for Accounting / the Disbursement Voucher team. The scanned left half travels inside the PO bundle. The DV Team only checks that the papers ticked on the Procurement checklist match the papers really attached (details, amounts, signatures).
+
+What this means for the plan:
+1. The 4.8b PO checklist used the list that was read from the RIGHT half. It must follow the LEFT half (three forms, see the Appendix). The payment review keeps the right half.
+2. "Document types" must not become 30 upload types. Keep few FILE types (PO Bundle, Procurement Checklist scan, single paper, others). The papers on the checklist become the PAPER KINDS used to mark what is inside a file and to link a paper to its checklist line. One source of truth: the checklist items.
+3. Page marking (old 4.8c) becomes "mark what is inside a file": the list of checklist lines with ONE "Pages" box per line ("1-3" or "2, 9-10"). The papers in a real bundle are NOT in checklist order (confirmed by the user on 2026-12-18), so the marking must work in any order and allow a paper in two places. Each checklist line then gets a "Go to page" button, which is exactly the DV Team's checking job. After marking, one click can tick the found papers OK on the checklist, so Procurement does not tick twice.
+4. No automatic classification by reading the pages (no OCR) and no automatic change of the chosen file type: scans are poor, one sample was stored upside down, and a wrong guess would silently mislabel papers. Instead: a hint when a file has more than 10 pages. Assisted marking stays a parked idea (4.8h).
+5. The two checklists stay separate in PURPOSE (Procurement's papers vs Accounting's payment papers), but they are LINKED by data: the payment review shows the Procurement checklist with Go-to-page buttons and starts from it where the lines map to each other.
 
 Always attach for every step: CONTEXT.md, PROGRESS.md (latest), PHASE-9-PLAN.md (for `NextStepRule`), `MMS_PO_to_DV_Workflow_FINAL.pdf`.
 
@@ -74,69 +86,226 @@ Give complete files in the project folder structure in ONE zip, exact PowerShell
 
 ---
 
-## Step 4.8c: Mark what is inside a scanned PDF (the "PO Bundle" contents)
+## Step 4.8c: The Procurement checklist lists (left half of the office forms) and the paper kinds
 
 ### Attach
-- `app/Enums/PoDocumentType.php`, `app/Models/PoDocument.php`, `app/Support/PoDocumentOrder.php`
-- `app/Services/PoDocumentService.php`, `app/Services/PoPdfService.php` (or whichever builds the combined PDF: find with `findstr /s /i /m "Qpdf" app\*.php`, attach every file it lists, including `app/Support/Qpdf.php`)
-- `app/Http/Controllers/PoDocumentController.php`, the PO document Policy, `routes/web.php`
-- the migration `2026_11_17_100000_create_po_documents_table.php` and the newest migration
-- `config/mms.php` (the `documents` and `pdf` blocks), `docs/PDF-MERGE.md`
-- `resources/js/components/purchase-orders/po-document-upload-form.tsx`, `po-documents-panel.tsx`, and the viewer component (go-to-page buttons, decision 39)
-- tests: `findstr /s /i /m "PoDocument" tests\*.php`, attach every file it lists
-- a real test PDF with about 8 pages (scan or Word PDF)
+- Everything `findstr /s /i /m "PoChecklist" app\*.php resources\js\*.tsx tests\*.php` lists, `app/Support/PaymentReadinessRule.php`, `app/Services/PaymentReviewService.php`
+- `config/mms.php` (the `dv` / checklist forms and `print.procurement_modes`), `app/Enums/PoDocumentType.php`, the `documents` block of `config/mms.php`
+- `resources/js/components/purchase-orders/po-checklist-panel.tsx`, `po-document-upload-form.tsx`, `po-documents-panel.tsx`
+- the three scans `CHECKLIST_MPO_26-09-0713_...pdf` (Competitive Rev 3), `CHECKLIST_MPO_26-07-0539_...pdf` (Small Value Rev 3, stored upside down), `CHECKLIST_MPO_26-07-0498_...pdf` (Small Value Rev 2)
+- this file (the Appendix has the three lists already typed)
 
 ### Prompt
 ```
-Step 4.8c of the MMS project: mark the contents of a scanned PDF. Read CONTEXT.md decisions 28 to 31 and 37 to 41 first (documents, combined PDF, viewer, go-to-page).
+Step 4.8c of the MMS project: the Procurement checklist follows the LEFT half of the office form ZCMC-F-ACCTG-06. Read "What changed on 2026-12-18" and the Appendix of PROMPTS-PO-documents-and-checklist-steps.md, and CONTEXT.md decisions 75 and 76, first.
 
-Procurement often scans many papers into ONE PDF uploaded as "PO Bundle". Automatic recognition is NOT wanted (poor scans, privacy). Instead, after an upload the user MARKS which pages are which paper, for example "Pages 1 to 4: Purchase Order". The marking is only information about the file; the PDF itself is never changed.
+Today the PO checklist (step 4.8b) uses the list that was read from the PAYMENT half of the form. The Procurement half is a different list, with three forms: Competitive (Rev 3), Small Value (Rev 3) and Small Value (Rev 2, still used on some POs of July 2026).
 
 Evaluate first (no code) and wait for my approval, then build. My recommendation:
-- A new table (for example `po_document_sections`: po_document_id, type_key, from_page, to_page, sort). A section belongs to ONE file; ranges inside one file may not overlap and must lie inside the page count (read it with `Qpdf::pageCount()` at upload; store it if not stored). Voiding or replacing a file removes its sections (say so in a message). Page numbers always refer to THAT file; page numbers in the combined PDF are DERIVED (offset), never stored.
-- After upload of a PO Bundle (or any multi-page file), show an OPTIONAL panel "What is inside this file?": the page count, rows of [paper type dropdown] [from page] [to page], "+ Add another", a Preview button per row that opens the viewer at that page, and Save. Typed page ranges first; page thumbnails with tick boxes are NOT in this step.
-- A button "Use the same layout as the last PO" that fills the rows from the most recent PO's bundle when the page counts match.
-- The paper types for marking: a separate small config list `documents.bundle_contents` (key, label, sort), because the real list is unknown yet (MMS question): start with a SAMPLE list and flag it as a sample like `checklist_is_sample`.
-- The PO page shows a CONTENTS list ("Purchase Order: pages 1 to 4") with a "Go to" button on each line (reuse the existing go-to-page code, which works on the combined PDF) and a filter in the PO documents panel by paper type. Optional later (do NOT build): link a section to a checklist item of step 4.8b.
-- Marking is optional, never blocks Submit or anything else; add one line to the Reviewer's view ("contents not marked") only if it fits the existing next-step text.
-- Permission: the same one that uploads PO documents; no new permission unless unavoidable. Audit every save.
-- Keep the combined PDF build UNCHANGED in this step (4.8d changes it).
+- A new config block (for example `mms.procurement_checklists`): per form a key, label, form number, revision, effectivity date, footnote texts and items [key, label, required, maps_to]. `maps_to` = the key of the matching line of the PAYMENT checklist, or null (see the end of the Appendix; propose the mapping, I will confirm). Keep a `is_sample` flag like `checklist_is_sample`, true until MMS confirms the lists and which lines are required.
+- Which form a PO uses (assumptions of 2026-12-18, all PROVISIONAL): the mode of procurement picks the form (Competitive -> Competitive; Small Value -> Small Value; Emergency Cases -> Small Value, because the Competitive form is about bids; unknown or empty mode -> Competitive); the revision follows the PO date against the effectivity date printed on the form (PO date on or after July 21, 2026 -> Rev 3; before it -> Rev 2 where a Rev 2 exists; Competitive has only Rev 3 for now, used for every date). The panel says why ("Form chosen by the mode: Small Value, Rev 3") and has a small dropdown to pick another form or revision. Keep the effectivity dates and the mode-to-form map in config. Store the choice in ONE nullable column on purchase_orders (the only migration), audited, changeable until the PO is closed. Changing the form keeps the marks of lines that exist in both forms (same key) and says what happens to the others.
+- The PO checklist panel (4.8b) switches to this list. Keys, states, reasons and the "latest change counts" rule stay as they are. Check whether the PO checklist rows saved so far are only demo data; if so, no data migration (say what you found).
+- The PAYMENT checklist keeps its own list (the right half). Its pre-fill from the PO checklist (4.8b) must keep working through `maps_to`: a mark on a line with a map fills the mapped payment line; lines without a map are not pre-filled. PaymentReviewTest and PoChecklistTest must keep passing (adjust only what the list change requires).
+- A single "Remarks" box on the PO checklist (the form has one), optional, audited, shown to everyone who can open the PO.
+- File types (decision on "document types"): do NOT add one upload type per paper. Keep few types: "PO Bundle" (label: all papers in one file), "Procurement Checklist" (the scanned form: rename the label of `supplier_document_checklist`, keep the key), the other existing types. The checklist lines are the PAPER KINDS used later (4.8d, 4.8e). Say if the `documents.types` list and the "required types" count need a change.
+- Show the form name and revision above the list ("Checklist for Alternative Procurement: Small Value, Rev 3, effective July 21, 2026").
 
-Rules: provisional choices in config; add to "Assumptions to confirm"; tests prefix `bundle_` in a new test file (page range rules, overlap, outside the page count, voided file removes sections, same-layout button, permission); php -l on every file; run `npm run build` mentally for Wayfinder route names (see the route-name rule in CONTEXT.md).
+Rules: provisional choices in config; add to "Assumptions to confirm"; tests prefix `pclist_` in a new file (form by mode, change of form, keys kept, payment pre-fill through maps_to, remarks, old payment reviews unchanged); php -l on every file.
+
+Give complete files in the project folder structure in ONE zip, exact PowerShell commands, how to test, and PROGRESS.md and CONTEXT.md paste blocks (decision 77).
+```
+
+---
+
+## Step 4.8d: Mark what is inside a file, by pages per paper (was 4.8c)
+
+### Attach
+Everything from step 4.8c plus the files that step produced (its zip), and:
+- `app/Models/PoDocument.php`, `app/Support/PoDocumentOrder.php`, `app/Services/PoDocumentService.php`, `app/Services/PoConsolidatedPdfService.php`, `app/Support/Qpdf.php`, `app/Http/Controllers/PoDocumentController.php`, the PO document Policy, `routes/web.php`
+- the viewer component (go-to-page buttons, decision 39), `po-documents-panel.tsx`, `po-checklist-panel.tsx`
+- `docs/PDF-MERGE.md`, tests: `findstr /s /i /m "PoDocument" tests\*.php`
+- a real test PDF with about 20 pages (a real scanned bundle; its papers are not in checklist order)
+
+### Prompt
+```
+Step 4.8d of the MMS project: mark what is inside a file, using the Procurement checklist. Read "What changed on 2026-12-18" of the prompts file and CONTEXT.md decisions 28 to 31, 37 to 41, 76 and the decision of step 4.8c first.
+
+Procurement scans many papers into ONE PDF ("PO Bundle"). The Reviewer and the DV Team then check that the papers ticked on the Procurement checklist are really in the bundle. Automatic recognition of pages is NOT wanted (poor scans, pages stored upside down, privacy, wrong guesses) and the chosen file type is NEVER changed by the system. The marking is only information about the file; the PDF itself is never changed.
+
+Evaluate first (no code) and wait for my approval, then build. My recommendation:
+- A new table (for example `po_document_sections`: po_document_id, paper_key, from_page, to_page, sort). `paper_key` = a line of this PO's Procurement checklist (step 4.8c) or "other". Per file: no overlap, inside the page count (read it with `Qpdf::pageCount()`, store if missing). Page numbers refer to THAT file; page numbers in the combined PDF are DERIVED (offset), never stored. Voiding or replacing a file removes its sections (say so in a message).
+- Available on ANY file of 2 or more pages (not only "PO Bundle"). A hint, never a block and never a change of type: when a file has more than `documents.contents_hint_pages` pages (config, default 10) and no marking, the file row says "This file has N pages. Mark what is inside?".
+- The papers of a real bundle are NOT in checklist order (the user checked real bundles), so do NOT use a "starts on page" design. The editor "What is inside this file?" lists the PO's checklist lines (lines marked N/A are left out) in form order, each with ONE text box "Pages" that accepts "4-6" or "2, 9-10" (a paper may sit in two places). Beside it: a Preview button that opens the viewer at the first page, and a live line "Pages not marked yet: 7, 8, 15" so the user can see what is left. Pages that belong to no checklist line can be given to "Other papers". Evaluate this against (a) one row per range with a paper dropdown and (b) page thumbnails with tick boxes, and tell me which is fastest for a bundle of 20 to 30 pages; thumbnails are NOT required in this step.
+- Rules: no overlap, inside the page count, per file; ranges typed in any order are stored sorted; one paper may have several ranges.
+- After saving, an optional one-click "Mark the papers found in this bundle as OK on the checklist" (it only changes lines that are not marked yet, shows how many it will change, and is audited like a normal checklist save). Marking a section NEVER changes a checklist mark by itself. Reason: the paper form is still ticked by hand and the scanned copy is still attached, so this step must not add a second round of ticking.
+- A button "Use the same layout as the last PO" is LOW value now (bundles differ in order); only build it if it is cheap, and say so.
+- The PO page shows a CONTENTS list ("Purchase Order: pages 1 to 4") with Go-to buttons, and the documents panel can filter by paper.
+- Marking is optional and never blocks Submit or anything else. Permission: the same one that uploads PO documents (plus the Reviewer, say which exact permissions); no new permission unless unavoidable. Audit every save.
+- The combined PDF build stays UNCHANGED in this step (4.8e changes it).
+
+Rules: provisional choices in config; add to "Assumptions to confirm"; tests prefix `bundle_` in a new test file (page-range parsing such as "1-3, 9", overlap, outside the page count, one paper in two places, unmarked pages, voided file removes sections, the "mark found papers OK" button changes only unmarked lines, hint threshold, go-to-page data on the checklist, permission); php -l on every file; run the route-name rule of CONTEXT.md for Wayfinder.
 
 Give complete files in the project folder structure in ONE zip, exact PowerShell commands, how to test, and PROGRESS.md and CONTEXT.md paste blocks.
 ```
 
 ---
 
-## Step 4.8d: Extra uploads join their paper group; reorder; combined PDF follows the contents
+## Step 4.8e: Single-paper uploads join their paper; order of pages; late papers (was 4.8d)
 
 ### Attach
-Everything from step 4.8c, plus the files that step 4.8c produced (its zip), and:
-- `app/Support/PoDocumentOrder.php`, the code that builds the combined PDF (`Qpdf::merge()` caller)
-- the reorder code (permission `documents.reorder`, decision 38 and 39) and its tests
+Everything from step 4.8d plus the files that step produced (its zip), and the reorder code (permission `documents.reorder`, decisions 38 and 39) with its tests.
 
 ### Prompt
 ```
-Step 4.8d of the MMS project: extra uploads and the order of pages. Read CONTEXT.md decisions 28 to 31, 37 to 41 and the decision of step 4.8c first.
+Step 4.8e of the MMS project: extra uploads and the order of pages. Read "What changed on 2026-12-18" of the prompts file and CONTEXT.md decisions 28 to 31, 37 to 41, 76 and the decisions of steps 4.8c and 4.8d first.
 
-Example: pages 1 to 3 of the Purchase Order were marked inside the PO Bundle; page 4 was forgotten and is uploaded later as a new file with type "Purchase Order". The new page must be placed AFTER pages 1 to 3 of the same paper, automatically. The user can still move it earlier.
+Example: pages 1 to 3 of the Purchase Order were marked inside the PO Bundle; page 4 was forgotten and is uploaded later as a new file. It must be placed AFTER pages 1 to 3 of the same paper, automatically. The user can still move it earlier.
 
 Evaluate first (no code) and wait for my approval, then build. My recommendation:
-- ITEM = a whole file of one paper type, OR one marked section (page range) of a bundle file. The combined PDF is built from items grouped by PAPER TYPE in the type's sort order (`documents.types`), and inside a type by an explicit position. A new upload of a type, or a new section, gets the NEXT position inside that type automatically. qpdf builds the slices (`--pages file 1-3 file2 1-z`): reuse `Qpdf` and test with a real 8-page file; keep the build atomic as today.
-- Files without sections behave EXACTLY as today (same order as now, so old POs do not change). Unmarked bundle files stay as one item.
-- Move up / move down on each item of a paper type (not drag and drop), with the same permission rules as today's reorder plus: Procurement before Submit, the Reviewer after (say which permissions). Show the CONTENTS list from 4.8c as the place where the order is managed ("Purchase Order: 1. Bundle pages 1 to 3, 2. Extra upload page 4") with a clear "will appear in the combined PDF in this order" note.
+- The upload form gets, next to the file types of step 4.8c, a "Single paper" choice with a dropdown of THIS PO's checklist lines ("Which paper is this?"). Evaluate this against the existing type dropdown and tell me the friendliest version. A single paper is a whole file with a paper kind.
+- ITEM = a whole file (with or without a paper kind) or one marked section (page range) of a file. Bundles are NOT in checklist order, so do NOT sort the combined PDF in checklist order. Recommended order ("paper groups"): items of the same paper kind sit together; the groups keep the order in which each paper FIRST appears in the combined PDF (so the order of the bundle the DV Team knows is kept); a new single paper, or a new section, gets the NEXT position inside its paper group; a paper that does not appear yet goes at the end in upload order. qpdf builds the slices (`--pages file 1-3 file2 1-z`): reuse `Qpdf` and test with a real file; keep the build atomic as today. Items with no paper kind (old files, unmarked bundles, "other") keep EXACTLY today's order, so old POs do not change. Evaluate this against plain upload order (today) and tell me the friendliest default; add `documents.order` in config = "groups" or "upload".
+- Move up / move down on each item (not drag and drop), same permission rules as today's reorder plus: Procurement before Submit, the Reviewer after (say which permissions). The CONTENTS list of 4.8d is the place where the order is managed ("will appear in the combined PDF in this order").
 - Rebuild the combined PDF after every change, as today. Say what happens to "Go to page" buttons (derived from the new order).
-- Adding extra papers after Verified: keep TODAY's rules; do not widen them.
+- LATE PAPERS after Verified: today documents are locked after Verified (add, void, replace). Evaluate allowing ADD ONLY after Verified, with a required reason, by Procurement or the PO Reviewer, placed at the end of its paper, audited, shown in the History, with a warning on the PO that the bundle changed after verification. Void and Replace stay locked. Recommend yes or no and say what the MMS Head must decide.
 - Voiding an item removes it from the order and the PDF; positions close up.
 
-Rules: provisional choices in config; add to "Assumptions to confirm"; tests prefix `grp_` in a new test file: automatic next position, a section plus an upload in one type, move up and down, old POs unchanged (use the existing tests as the regression), void closes the gap, the combined PDF page count equals the sum of the items; php -l on every file.
+Rules: provisional choices in config; add to "Assumptions to confirm"; tests prefix `grp_` in a new test file: automatic next position, a section plus an upload in one paper, move up and down, old POs unchanged (use the existing tests as the regression), void closes the gap, the combined PDF page count equals the sum of the items, late add with reason and without; php -l on every file.
 
 Give complete files in the project folder structure in ONE zip, exact PowerShell commands, how to test, and PROGRESS.md and CONTEXT.md paste blocks.
 ```
 
 ---
 
-## After all four steps
+## Step 4.8f: The payment review reads the Procurement checklist (DV side)
+
+### Attach
+Everything about the payment review (see 4.8b's list), the files of steps 4.8c to 4.8e (their zips), `resources/js/pages/payment-reviews/show.tsx`, `config/mms.php` (`dv.checks`).
+
+### Prompt
+```
+Step 4.8f of the MMS project: the DV side of the checklists. Read "What changed on 2026-12-18" of the prompts file and CONTEXT.md decisions 76 and the decisions of steps 4.8c to 4.8e, and the payment review decisions of step 7.1, first.
+
+The DV Team checks that the papers ticked on the Procurement checklist match the papers attached to the PO (details, amounts, signatures). The Procurement checklist and the Payment checklist stay SEPARATE in purpose, but the payment review must make that check easy.
+
+Evaluate first (no code) and wait for my approval, then build. My recommendation:
+- A read-only block at the top of the payment review: "Procurement checklist" (form name and revision, x of y required OK, the lines marked Missing, the Remarks, a link to the scanned checklist file). Each line has the "Go to page N" button of step 4.8d when it has one. One button "All papers match" confirms the whole block; a line is flagged only for an exception, with a short note ("amount differs", "unsigned"). Twenty "Matches" clicks would be too slow. Notes are saved on the review; they never block.
+- The Payment checklist stays the right half of the form (its own lines). The right half repeats almost every Procurement line in its final form (see the Appendix), so the DV Team re-checks all of them plus the payment-only lines; the block above covers the repeated ones. Keep the pre-fill from the PO checklist through `maps_to` (step 4.8c) for the lines that map; evaluate whether the pre-fill still adds value next to the new block, or whether it should be dropped, and recommend.
+- A new payment check "procurement_checklist" in `dv.checks`: it only WARNS when a required Procurement line is Missing or not marked ("Procurement checklist: 2 required papers missing"). It never blocks; the MMS Head override keeps working. Say how it behaves for POs whose checklist was never filled (old POs): no warning, only "not filled".
+- The review snapshot keeps what the block showed when the review started (so a later change on the PO does not rewrite it), as the checklist snapshot does today.
+- NextStepRule: the DV Processor's step mentions the Procurement checklist ("Check the papers against the Procurement checklist").
+
+Rules: provisional choices in config; add to "Assumptions to confirm"; tests prefix `dvchk_` in a new file; PaymentReviewTest and PoChecklistTest must keep passing; php -l on every file.
+
+Give complete files in the project folder structure in ONE zip, exact PowerShell commands, how to test, and PROGRESS.md and CONTEXT.md paste blocks.
+```
+
+---
+
+## Step 4.8g (optional): rotate a wrongly scanned file
+
+One of the sample scans was stored upside down (180 degrees). Idea: a "Rotate" action per file (90, 180, 270 degrees, with qpdf `--rotate`), done by Procurement or the Reviewer while the PO accepts documents, audited, the combined PDF rebuilt. Photos already follow the phone rotation (step 4.2); PDFs do not. Write this prompt only when the user asks for it; evaluate rotating the whole file against single pages.
+
+## Step 4.8h (parked): assisted marking by reading the pages
+
+Not planned. Revisit only when the DV Team still finds marking too slow after 4.8d and 4.8e. Conditions: suggestions only (never an automatic change), a local reader on the server (no document leaves the hospital network), pages in any rotation, Filipino and English text, the user confirms every suggestion, and a measured hit rate on at least 20 real bundles before it is switched on.
+
+---
+
+## After all steps
 - Update `docs/PDF-MERGE.md` and the user manual text if one exists.
 - Update the interview file with the answers the MMS office gave.
+
+## Questions to ask the MMS Head and the DV Team (add the answers to "Assumptions to confirm")
+
+Answered by the user on 2026-12-18:
+- Are the papers of a bundle in the checklist order? NO, they differ from bundle to bundle. (Changed the marking design of 4.8d and the page order of 4.8e.)
+- Does the digital checklist replace the ticking on the paper form? NO for now: the scanned copy is still attached; maybe in the future. (So the digital checklist stays optional, never blocks, and 4.8d offers a one-click "mark found papers OK" to avoid ticking twice. Option for the future: print the form from the system with the marks.)
+
+Assumed for now (the user said: "whatever you recommend"), to confirm with the MMS Head:
+- Emergency Cases use the Small Value form. Revision by PO date against the effectivity date printed on the form (Rev 3 from July 21, 2026; Rev 2 before it; Competitive has only Rev 3).
+- The DV Team re-checks every Procurement paper that the Payment half repeats (almost the whole Procurement list, with "signed" or "conformed" versions of some) plus the payment-only lines. Mapping by matching label (Appendix); "Notice to Proceed (Unsigned)" has no match.
+
+Still open:
+1. Which lines of each form are required, and which are only "if applicable"? (The Appendix guesses from the printed words.)
+2. Are papers added after Verified (a late guarantee letter or a corrected scan) allowed, and who may add them?
+3. How many pages does a typical bundle have (the hint uses 10)?
+4. Is the Remarks box of the paper form needed in the system (step 4.8c adds one, optional)?
+
+## Appendix: the Procurement checklist lists, typed from the three scans (2026-12-18)
+
+Form ZCMC-F-ACCTG-06-G, left half "Purchase Order". Handwriting on the scans: a tick, "N/A", and a Remarks box. Which lines are required is a GUESS (everything is required except lines that say "if applicable", "for stocking", "(Consulting)", "(Infra)" or are FDA lines); MMS confirms.
+
+**Competitive, Rev. 3, effectivity July 21, 2026** (from PO 26-09-0713). Footer: GPPB Resolution No. 06-2026 dated 3 February 2026; Section 27, 34 and 54.2 of RA No 12009; FDA Circular (FC) No. 2021-002-A, FC No. 2024-003.
+1. Purchase Order (PO)
+2. BUR's/OBR's
+3. Stock Position (for stocking)
+4. Delivery Schedule (if applicable)
+5. COA Transmittal
+6. FDA-Certificate of Product Registration (for Drugs and Meds); Certificate of Medical Devices Registration (for Medical Supplies, Equipments and Instruments)
+7. FDA-License to Operate (for Drugs and Meds, Medical Supplies, Equipments and Instruments)
+8. PhilGEPS Certificate of Registration (Platinum)
+9. Omnibus Sworn Statements (OSS)
+10. Mayor's/Business Permit (for expired permits an old permit and receipt for renewal can be attached)
+11. BAC Resolutions
+12. Abstract of Bids
+13. Sealed Bids
+14. Purchased Request (PR)
+15. Certification as to Availability of Funds (CAF)
+16. Philgeps posting of Invitation to bid
+17. Website posting of Invitation to Bid
+18. PhilGEPS Posting of Award
+19. Notice to Proceed (Unsigned)
+20. Notice of Award (Signed)
+
+**Small Value, Rev. 3** ("Checklist for Alternative Procurement: Small Value (P2,000,000.00 below)", same footer; from PO 26-07-0539, the scan is stored upside down)
+1. Purchase Order (PO)
+2. BUR's/OBR's
+3. BAC Resolution
+4. Stock Position (for Stocking Items)
+5. Abstract of Quotations w/ Validation
+6. Evaluation (if not the lowest bidder/tie bids)
+7. Technical Specifications (if applicable)
+8. Price Quotations w/ Validation
+9. Document Request List (at least 3 supplier)
+10. PHILGEPS Organization ID / PHILGEPS Certification (for Red Membership - Merchant Details from PHILGEPS)
+11. PhilGeps posting of Invitation to bid
+12. Website posting of Invitation to Bid
+13. Mayor's/Business Permit (for expired permits an old permit and receipt for renewal can be attached)
+14. Professional License / CV (Consulting)
+15. PCAB License and Registration (Infra)
+16. FDA-Certificate of Product Registration (for Drugs and Meds); Certificate of Medical Devices Registration (for Medical Supplies, Equipment and Instruments)
+17. FDA-License to Operate (for Drugs and Meds, Medical Supplies, Equipments and Instruments)
+18. Annual Income/Business Tax Return (for ABC's P500,000)
+19. Omnibus Sworn Statement (for ABC's above P50,000)
+20. Purchased Request (PR)
+21. Certification as to Availability of Funds (CAF)
+22. PhilGeps Posting of Award (for ABC's above P50,000)
+23. Certification for Small Value Procurement
+24. Notice to Proceed (Unsigned)
+25. Notice of Award (Signed)
+
+**Small Value, Rev. 2, effectivity June 22, 2023** (from PO 26-07-0498). Footer: *Updated 2016 Revised IRR of RA No. 9184 (as of 15 April 2023); *Manual of Procedures for the Procurement of Good and Services.
+1. Purchase Order (PO)
+2. BUR's/OBR's
+3. BAC Resolution
+4. Abstract of Quotations
+5. Evaluation (if not the lowest bidder/tie bids)
+6. Price Quotations w/ Validation
+7. Document Request List (at least 3 supplier)
+8. PHILGEPS Registration Number
+9. Philgeps posting of Invitation to bid
+10. Website posting of Invitation to Bid
+11. Mayor's/Business Permit (in cases where permits are expired, old permit and receipt for renewal)
+12. FDA-Certificate of Product Registration / Certificate of Medical Devices Registration (if applicable)
+13. FDA-License to Operate (if applicable)
+14. Annual Income Tax Return (Above 500,000 php)
+15. Omnibus Sworn Statements (Above 50,000 php)
+16. Purchased Request (PR)
+17. Certification as to Availability of Funds (CAF)
+18. PhilGEPS Posting of Award
+19. Notice to Proceed (Unsigned)
+20. Notice of Award (Signed)
+
+**Right half, "Payment" (Accounting / DV Team)** is the list the payment review already uses (step 7.1b). Its lower part repeats the Procurement papers in their final form. From the Competitive scan the repeated lines are: Approved Purchased Order Conformed by Supplier; BUR's/OBR's; PhilGEPS Posting of Award, PO and NTP; Website Posting of Award, PO and NTP; Notice to Proceed (Signed); Notice of Award (Signed); Stock Position (for stocking); Delivery Schedule (if applicable); COA Transmittal; the two FDA lines; PhilGEPS Certificate of Registration (Platinum); Mayor's/Business Permit; Omnibus Sworn Statements (OSS); BAC Resolutions; Abstract of Bids; Sealed Bids; Purchased Request (PR); Certification as to Availability of Funds (CAF); Philgeps posting of Invitation to bid; Website posting of Invitation to Bid. The Small Value scans repeat their own left lists the same way (plus Certification on the date for computation of liquidating damages).
+
+Assumed `maps_to` for step 4.8c (PROVISIONAL, matching label to label; the step proposes the real keys): Purchase Order (PO) to Approved Purchased Order Conformed by Supplier; PhilGEPS Posting of Award to PhilGEPS Posting of Award, PO and NTP; Notice of Award (Signed) to Notice of Award (Signed); every other line to the payment line with the same label. NO match: "Notice to Proceed (Unsigned)" (the payment line is "Signed"), "Certification for Small Value Procurement", and any line the payment list does not repeat. The payment-only lines (Disbursement Voucher, Inspection and Acceptance Report, Inventory Custodian Slip, warranty, calibration and training certificates, Charge Invoice / SOA / Delivery Receipt, Guarantee Letter, Property Acknowledgement Receipt, VAT-exempt certificate, extension and cancellation letters, lists of participants and recipients) belong to the DV Team only.

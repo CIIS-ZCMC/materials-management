@@ -83,8 +83,11 @@ How to use: attach this file and CONTEXT.md to every session. At the end of each
 - [x] 3.6 Verification and escalation (built 2026-11-16, checks pending, see "Step 3.6 checks"). Verify (`po.review`, ConfirmDialog with a no-due-date warning) and Escalate (`po.escalate`, remarks required, modal) on the PO detail page; "Send back to Reviewer" (`po.edit`, note required, modal). All three go through `StatusTransition::apply()` in audit log `po`, inside one transaction with a row lock, and fire an event after the commit (nothing listens yet). Admin queue = "Escalated to Admin" tab on the PO list (status filter plus a remarks column). History tab reads the audit log. An escalated BizBox-source PO cannot be edited or sent back here.
 - [x] 4.8a Send back to Procurement (replaces the wording of "escalate to Admin"), with 4.8a-2 and 4.8a-3. DONE 2026-12-17.
 - [x] 4.8b PO checklist (supplier papers checklist on the PO; payment review starts from it). DONE 2026-12-17.
-- [ ] 4.8c Mark what is inside a scanned PDF
-- [ ] 4.8d Extra uploads join their paper group; reorder
+- [ ] 4.8c Procurement checklist lists (left half of the office forms: Competitive Rev 3, Small Value Rev 3 and Rev 2) and paper kinds (REVISED 2026-12-18, see the prompts file)
+- [ ] 4.8d Mark what is inside a file (a "Pages" box per checklist paper, any order), Go to page from the checklist
+- [ ] 4.8e Single-paper uploads join their paper; order of pages; late papers after Verified
+- [ ] 4.8f Payment review reads the Procurement checklist (DV side)
+- [ ] 4.8g (optional) rotate a wrongly scanned file; 4.8h (parked) assisted marking by reading pages
 
 ## Phase 4: Documents and the consolidated PDF
 - [x] 4.0 PO template analysis and engine decision (analysis only; `docs/PO-TEMPLATE.md`; engine dompdf, verdict in 4.4)
