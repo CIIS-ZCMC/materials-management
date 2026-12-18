@@ -28,6 +28,7 @@ use App\Models\PurchaseOrder;
 use App\Services\DeliveryService;
 use App\Services\DisbursementVoucherService;
 use App\Services\PaymentReviewService;
+use App\Services\PoChecklistService;
 use App\Services\PoConsolidatedPdfService;
 use App\Services\PoDocumentService;
 use App\Services\PoAccessReopenService;
@@ -72,6 +73,7 @@ class PurchaseOrderController extends Controller
         private readonly PoConsolidatedPdfService $consolidated,
         private readonly DeliveryService $deliveries,
         private readonly PaymentReviewService $payments,
+        private readonly PoChecklistService $checklist,
         private readonly DisbursementVoucherService $vouchers,
         private readonly TerminationRequestService $terminations,
         private readonly PoAccessReopenService $reopens,
@@ -410,6 +412,8 @@ class PurchaseOrderController extends Controller
             'escalation' => $po->status === PurchaseOrderStatus::Escalated ? $this->history->latestEscalation($po) : null,
             'history' => $this->history->forPurchaseOrder($po),
             'documents' => $this->documentsInfo($po),
+            // Step 4.8b: the supplier papers checklist.
+            'checklist' => $this->checklist->panel($po, request()->user()),
             // Step 5.2: the Deliveries tab (rows and the Record delivery button).
             'deliveries' => $this->deliveries->panel($po),
             'payment' => $payment,
@@ -546,6 +550,8 @@ class PurchaseOrderController extends Controller
             'can_escalate' => (bool) $data['review']['can_escalate'],
             'can_send_back' => (bool) $data['review']['can_send_back'],
             'return_needs' => $data['escalation']['needs'] ?? [],
+            'checklist_left' => $data['checklist']['required_total'] - $data['checklist']['required_marked'],
+            'checklist_updated' => $data['checklist']['updated'],
             'can_edit' => (bool) $data['edit']['allowed'],
             'progress' => $data['journey']['progress'],
             'can_encode' => $user->can('delivery.encode'),

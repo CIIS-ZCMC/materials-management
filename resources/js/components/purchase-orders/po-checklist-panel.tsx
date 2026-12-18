@@ -1,0 +1,226 @@
+import { router } from '@inertiajs/react';
+import { ChevronDown, Save } from 'lucide-react';
+import { useState } from 'react';
+import type { KeyboardEvent } from 'react';
+import { Notice } from '@/components/section-card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { cn } from '@/lib/utils';
+
+// Step 4.8b: the supplier papers checklist of a PO. Who may mark, and the reason rule, are decided on the server.
+
+type Item = {
+    key: string;
+    label: string;
+    required: boolean;
+    state: 'ok' | 'missing' | 'na' | null;
+    note: string | null;
+    by: string | null;
+    changed_by_reviewer: boolean;
+    updated_since_review: boolean;
+    reason: string | null;
+};
+
+export type PoChecklistData = {
+    form: { label: string; mode: string | null; fallback: boolean };
+    sample: boolean;
+    items: Item[];
+    can_edit: boolean;
+    side: 'procurement' | 'reviewer' | null;
+    needs_reason: boolean;
+    required_total: number;
+    required_marked: number;
+    missing: number;
+    updated: number;
+};
+
+type Mark = { state: string; note: string };
+
+const CHOICES = [
+    { value: 'ok', label: 'OK', on: 'border-green-600 bg-green-600 text-white' },
+    { value: 'missing', label: 'Missing', on: 'border-destructive bg-destructive text-white' },
+    { value: 'na', label: 'N/A', on: 'border-foreground bg-foreground text-background' },
+];
+
+export default function PoChecklistPanel({ poId, checklist }: { poId: number; checklist: PoChecklistData }) {
+    const complete = checklist.required_marked === checklist.required_total;
+    // Open at once only where it sits in a side column (wide screens); on narrower screens it starts as a closed bar.
+    const [open, setOpen] = useState(() => checklist.can_edit && !complete && typeof window !== 'undefined' && window.matchMedia('(min-width: 1280px)').matches);
+    const [noteOpen, setNoteOpen] = useState<Record<string, boolean>>({});
+    // Only what the person changed and has not saved yet.
+    const [edits, setEdits] = useState<Record<string, Mark>>({});
+    const [reason, setReason] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const stored = (item: Item): Mark => ({ state: item.state ?? '', note: item.note ?? '' });
+    const markOf = (item: Item): Mark => edits[item.key] ?? stored(item);
+    const changed = checklist.items.filter((item) => {
+        const mark = markOf(item);
+
+        return mark.state !== '' && (mark.state !== stored(item).state || mark.note !== stored(item).note);
+    });
+
+    function set(item: Item, patch: Partial<Mark>) {
+        setEdits((current) => ({ ...current, [item.key]: { ...(current[item.key] ?? stored(item)), ...patch } }));
+    }
+
+    function fillRest(required: boolean, state: 'ok' | 'na') {
+        checklist.items.filter((item) => item.required === required && markOf(item).state === '').forEach((item) => set(item, { state }));
+    }
+
+    // Enter in a box saves. After Verified a reason is needed first, so Enter moves to the reason box instead.
+    function enterToSave(event: KeyboardEvent<HTMLInputElement>) {
+        if (event.key !== 'Enter' || busy || changed.length === 0) {
+            return;
+        }
+
+        event.preventDefault();
+
+        if (checklist.needs_reason && reason.trim() === '') {
+            document.getElementById('po-checklist-reason')?.focus();
+
+            return;
+        }
+
+        save();
+    }
+
+    function save() {
+        router.put(
+            `/purchase-orders/${poId}/checklist`,
+            { items: changed.map((item) => ({ key: item.key, state: markOf(item).state, note: markOf(item).note.trim() || null })), reason: reason.trim() || null },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onStart: () => {
+                    setBusy(true);
+                    setError(null);
+                },
+                onSuccess: () => {
+                    setEdits({});
+                    setReason('');
+                    setNoteOpen({});
+                },
+                onError: (errors: Record<string, string>) => setError(Object.values(errors)[0] ?? 'The checklist could not be saved.'),
+                onFinish: () => setBusy(false),
+            },
+        );
+    }
+
+    return (
+        <section className="rounded-xl border bg-card shadow-sm">
+            <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center justify-between gap-3 p-4 text-left">
+                <span className="min-w-0">
+                    <span className="block font-semibold">Supplier papers checklist</span>
+                    <span className="block text-sm text-muted-foreground">
+                        {checklist.required_marked} of {checklist.required_total} required marked
+                        {checklist.missing > 0 ? `, ${checklist.missing} missing` : ''}
+                        {checklist.updated > 0 ? `, ${checklist.updated} updated since the Reviewer's mark` : ''}
+                    </span>
+                </span>
+                <ChevronDown className={cn('size-5 shrink-0 transition-transform', open && 'rotate-180')} />
+            </button>
+
+            {open && (
+                <div className="space-y-3 border-t p-4">
+                    <p className="text-sm text-muted-foreground">
+                        {checklist.form.label}
+                        {checklist.form.fallback && ' (used because the PO has no mode of procurement with its own list)'}
+                    </p>
+                    {checklist.sample && <Notice tone="info">The lists were read from the office forms and are pending MMS confirmation.</Notice>}
+                    {error && <Notice tone="danger">{error}</Notice>}
+
+                    {checklist.can_edit && (
+                        <div className="flex flex-wrap gap-2">
+                            <Button type="button" size="sm" variant="outline" onClick={() => fillRest(true, 'ok')}>
+                                Mark unmarked required as OK
+                            </Button>
+                            <Button type="button" size="sm" variant="outline" onClick={() => fillRest(false, 'na')}>
+                                Mark unmarked optional as N/A
+                            </Button>
+                        </div>
+                    )}
+
+                    <ul className="space-y-2">
+                        {checklist.items.map((item) => {
+                            const mark = markOf(item);
+
+                            return (
+                                <li key={item.key} className="space-y-2 rounded-lg border bg-background p-3">
+                                    <div className="flex flex-wrap items-start justify-between gap-2">
+                                        <p className="min-w-0 flex-1 basis-56 text-sm break-words">
+                                            {item.label}
+                                            <span className="ml-1 text-xs text-muted-foreground">{item.required ? '(required)' : '(if applicable)'}</span>
+                                        </p>
+                                        <div role="group" aria-label={item.label} className="flex gap-1">
+                                            {CHOICES.map((choice) => (
+                                                <button
+                                                    key={choice.value}
+                                                    type="button"
+                                                    aria-pressed={mark.state === choice.value}
+                                                    disabled={!checklist.can_edit || busy}
+                                                    onClick={() => set(item, { state: choice.value })}
+                                                    className={cn('rounded-md border px-3 py-1 text-sm disabled:opacity-60', mark.state === choice.value && choice.on)}
+                                                >
+                                                    {choice.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    {(item.by || item.changed_by_reviewer || item.updated_since_review) && (
+                                        <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                            {item.changed_by_reviewer && <Badge variant="secondary">Changed by the Reviewer</Badge>}
+                                            {item.updated_since_review && <Badge variant="secondary">Updated since review</Badge>}
+                                            {item.by && <span>Marked by {item.by}</span>}
+                                        </p>
+                                    )}
+                                    {item.reason && (
+                                        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-sm break-words">
+                                            <span className="font-medium">Changed after verification:</span> {item.reason}
+                                        </p>
+                                    )}
+                                    {checklist.can_edit ? (
+                                        noteOpen[item.key] ? (
+                                            <Input aria-label={`Note for ${item.label}`} placeholder="Note (optional)" maxLength={500} autoFocus value={mark.note} onChange={(e) => set(item, { note: e.target.value })} onKeyDown={enterToSave} />
+                                        ) : mark.note !== '' ? (
+                                            // A saved (or typed) note reads as text; Edit turns it back into a box.
+                                            <p className="flex items-start justify-between gap-2 rounded-md bg-muted/50 px-2 py-1.5 text-sm">
+                                                <span className="min-w-0 break-words">Note: {mark.note}</span>
+                                                <button type="button" className="shrink-0 text-xs text-muted-foreground underline" onClick={() => setNoteOpen({ ...noteOpen, [item.key]: true })}>
+                                                    Edit
+                                                </button>
+                                            </p>
+                                        ) : (
+                                            <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setNoteOpen({ ...noteOpen, [item.key]: true })}>
+                                                + Add a note
+                                            </button>
+                                        )
+                                    ) : (
+                                        item.note && <p className="rounded-md bg-muted/50 px-2 py-1.5 text-sm break-words">Note: {item.note}</p>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+
+                    {checklist.can_edit && (
+                        <div className="sticky bottom-0 space-y-2 border-t bg-card py-3">
+                            {checklist.needs_reason && changed.length > 0 && (
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="po-checklist-reason">Why does the checklist change? (required)</Label>
+                                    <Input id="po-checklist-reason" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} onKeyDown={enterToSave} />
+                                </div>
+                            )}
+                            <Button type="button" disabled={busy || changed.length === 0} onClick={save}>
+                                <Save className="size-4" /> {busy ? 'Saving...' : `Save checklist${changed.length > 0 ? ` (${changed.length})` : ''}`}
+                            </Button>
+                        </div>
+                    )}
+                </div>
+            )}
+        </section>
+    );
+}

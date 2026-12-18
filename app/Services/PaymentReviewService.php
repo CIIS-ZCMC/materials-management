@@ -214,6 +214,8 @@ class PaymentReviewService
                     ...$item,
                     'state' => ($saved[$item['key']] ?? null)?->state,
                     'note' => ($saved[$item['key']] ?? null)?->note,
+                    // Step 4.8b: what the PO checklist said when this review started (null = not marked there).
+                    'from_po' => $review->checklist_snapshot['po_marks'][$item['key']] ?? null,
                 ], $checklist['items']),
             ],
             'override' => $review->override_at === null ? null : [
@@ -330,13 +332,30 @@ class PaymentReviewService
                     throw ValidationException::withMessages($errors);
                 }
 
+                $snapshot = PaymentReadinessRule::checklistSnapshot($po);
+                $poMarks = app(PoChecklistService::class)->finalMarks($po, $snapshot['items']);
+
                 $review = new PaymentReview;
                 $review->fill(['purchase_order_id' => $po->id, 'rule_provisional' => PaymentReadinessRule::provisional()]);
                 $review->forceFill([
                     'created_by' => $actor->getKey(),
                     // The checklist is copied now, so a later change in config never alters this review.
-                    'checklist_snapshot' => PaymentReadinessRule::checklistSnapshot($po),
+                    'checklist_snapshot' => $snapshot + ($poMarks === [] ? [] : [
+                        'po_marks' => array_map(fn (array $m) => ['state' => $m['state'], 'by' => $m['by']], $poMarks),
+                    ]),
                 ])->save();
+
+                // Step 4.8b: the review starts from the PO's checklist. A later change on the PO does not touch it.
+                foreach ($poMarks as $key => $mark) {
+                    (new PaymentReviewChecklistItem)->forceFill([
+                        'payment_review_id' => $review->id,
+                        'item_key' => $key,
+                        'label' => mb_substr($mark['label'], 0, 150),
+                        'state' => $mark['state'],
+                        'note' => $mark['note'],
+                        'set_by' => $mark['set_by'],
+                    ])->save();
+                }
 
                 foreach ($rows as $delivery) {
                     $review->deliveries()->attach($delivery->id, ['active_delivery_id' => $delivery->id]);
@@ -374,7 +393,7 @@ class PaymentReviewService
      *
      * @throws ValidationException
      */
-    public function saveChecklist(PaymentReview $review, array $marks, User $actor): PaymentReview
+    public function saveChecklist(PaymentReview $review, array $marks, User $actor, ?string $reason = null): PaymentReview
     {
         $items = collect(PaymentReadinessRule::checklistFor($review)['items'])->keyBy('key');
         $errors = [];
@@ -400,11 +419,13 @@ class PaymentReviewService
             throw ValidationException::withMessages($errors);
         }
 
-        return DB::transaction(function () use ($review, $marks, $actor, $items): PaymentReview {
+        $reason = trim((string) $reason);
+
+        return DB::transaction(function () use ($review, $marks, $actor, $items, $reason): PaymentReview {
             [$po, $row] = $this->lock($review);
 
-            if ($reason = PaymentReadinessRule::checklistBlockReason($row)) {
-                throw ValidationException::withMessages(['form' => $reason]);
+            if ($blocked = PaymentReadinessRule::checklistBlockReason($row)) {
+                throw ValidationException::withMessages(['form' => $blocked]);
             }
 
             $before = [];
@@ -420,6 +441,12 @@ class PaymentReviewService
 
                 if ($existing !== null && $existing->state === $state && $existing->note === $note) {
                     continue;
+                }
+
+                // Step 4.8b: changing an item that came from the PO checklist needs a reason.
+                if ($existing !== null && $existing->state !== $state && isset($row->checklist_snapshot['po_marks'][$key])
+                    && mb_strlen($reason) < (int) config('mms.review.checklist_reason_min', 5)) {
+                    throw ValidationException::withMessages(['reason' => 'Say why you are changing what the PO checklist said.']);
                 }
 
                 $label = $items[$key]['label'];
@@ -449,6 +476,7 @@ class PaymentReviewService
                     description: "Saved the supplier checklist of payment review #{$row->id} (PO {$po->po_number})",
                     old: $before === [] ? [] : ['checklist' => $this->flat($before)],
                     new: ['checklist' => $this->flat($after)],
+                    reason: $reason === '' ? null : $reason,
                     extra: ['purchase_order_id' => $po->id],
                     causer: $actor,
                     log: 'dv',

@@ -25,7 +25,7 @@ Written without PHP in the writing session: run the tests first (see STEP-9.1-NO
 | PO and DV summary | BUILT as `payment_pipeline` (7.3b): deliveries with no DV yet, on a DV not paid yet, paid all time, each with count and amount | section `dv-finance` | one query, `DashboardRepository::paymentPipeline()` | 7.3b |
 | Pending Finance returns | BUILT (7.3b): status = returned only, oldest first, days waiting, reason limited to 120 | section `dv-finance` | `DashboardRepository::returnedDvs()` | 7.3b |
 | Open replacement requests | BUILT (8.2b, 2026-12-15) as `replacement_queue` | section `replacements` | `replacement_requests` not withdrawn and not received, by stage, oldest first (`DashboardRepository::replacementQueueCounts()` and `replacementQueueRows()`) | 8.2b |
-| Termination requests | PLACEHOLDER | section `cancellations` | POs `for_termination_approval` / `for_termination` | **8.1** |
+| Termination requests | BUILT (8.1b, 2026-12-13) | section `cancellations` | POs `for_termination_approval` / `for_termination` | 8.1b |
 | Waiting for you (card) | PLANNED, pass 3 of 9.1c | every user, shown only when something is waiting | batch version of `NextStepRule`, counted per step | **9.1c pass 3** |
 | What's new (card + "+N new" pills + sidebar badges) | BUILT (9.1d, 2026-12-09) | `po.view` (POs, deliveries), section `dv-finance` (returned DVs), section `property-documents` (lines to decide); null for everyone else | `purchase_orders`, `deliveries`, `delivery_items`, `property_decisions`, `disbursement_vouchers`; window `dashboard.recent_hours` (48) | 9.1d |
 
@@ -77,6 +77,10 @@ PO list badge (`OverdueBadgeSlot`), the PO page badge and the Delays page use th
 **8.2a (BUILT 2026-12-15) adds two:** `request_advance_notice` and `upload_advance_letter` (facts `can_notify_replacement`, `replacement_needs_notice`, `replacement_needs_letter`), for `replacement.notify` holders on a verified PO, after the termination steps. 8.2b (BUILT 2026-12-15) adds `complete_pull_out`, `record_retrieved` and `record_received`, and the widget "Open replacement requests" is real; the placeholders list in `config/dashboard.php` is now empty.
 
 **8.3c (BUILT 2026-12-14) adds one:** `request_termination` (fact `can_request_termination`), shown instead of the waiting-for-delivery steps on a late PO past grace; hidden while a reopen counts.
+
+**4.8a (BUILT 2026-12-17) changes the returned-PO steps:** the Admin-fix step is now Procurement's (fact `return_needs`: "Fix the documents", "Correct the PO details", both, or the general text), and the waiting step is `waiting_procurement`. What's new gained "PO returned to you" (`counts.returned`, holders of `po.edit` + `po.upload-files`).
+
+**4.8b (BUILT 2026-12-17) adds two facts to `NextStepRule`, no new step:** `checklist_left` (required papers not marked) adds "Also mark the supplier papers checklist" to Procurement's submit and fix steps; `checklist_updated` (changed since the Reviewer's mark) or `checklist_left` adds a sentence to the Reviewer's review step. The controller that builds the PO page passes both.
 
 **PROVISIONAL.** The wording of each step per role is a first proposal. Review it with MMS users.
 

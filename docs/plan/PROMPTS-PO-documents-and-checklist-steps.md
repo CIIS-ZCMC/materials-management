@@ -1,6 +1,6 @@
 # PROMPTS 4.8a to 4.8d: send back to Procurement, PO checklist, page marking, extra uploads
 
-Written 2026-12-17 after the MMS Head's suggestions. NOTHING is built. Use ONE new chat per step, in this order: 4.8a, 4.8b, 4.8c, 4.8d. Steps 4.8c and 4.8d are one design (the "contents" of a PO's documents) but are built in two sessions. The next free decision number is 75 (check CONTEXT.md first: the last used was 74, step 6.4).
+Written 2026-12-17 after the MMS Head's suggestions. 4.8a and 4.8b are DONE (2026-12-17); 4.8c and 4.8d are not built. Use ONE new chat per step, in this order: 4.8a, 4.8b, 4.8c, 4.8d. Steps 4.8c and 4.8d are one design (the "contents" of a PO's documents) but are built in two sessions. The next free decision number is 77 (check CONTEXT.md first: the last used was 76, step 4.8b).
 
 All four steps share these rules (they are repeated inside each prompt):
 - The MMS Head's questions are still unanswered (file `MMS-Questions-PO-Workflow-Changes.docx`). Everything below is PROVISIONAL: keep each choice in config or one small place, tell the user which defaults you chose, and add them to "Assumptions to confirm" in CONTEXT.md.
@@ -11,7 +11,7 @@ Always attach for every step: CONTEXT.md, PROGRESS.md (latest), PHASE-9-PLAN.md 
 
 ---
 
-## Step 4.8a: Send back to Procurement (instead of escalate to Admin)
+## Step 4.8a: Send back to Procurement (instead of escalate to Admin) - DONE 2026-12-17
 
 ### Attach
 - `app/Enums/PurchaseOrderStatus.php`, `app/Support/StatusTransition.php`
@@ -39,7 +39,7 @@ Give complete files in the project folder structure in ONE zip, exact PowerShell
 
 ---
 
-## Step 4.8b: PO checklist (Procurement fills it in, the Reviewer adjusts it, the payment review reads it)
+## Step 4.8b: PO checklist (Procurement fills it in, the Reviewer adjusts it, the payment review reads it) - DONE 2026-12-17
 
 ### Attach
 - `app/Models/PaymentReview.php`, `app/Models/PaymentReviewChecklistItem.php`

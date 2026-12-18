@@ -897,4 +897,4 @@ class PurchaseOrderSeeder extends Seeder
 
         return $extraDays > 0 ? DueDate::extend($due, $extraDays) : $due;
     }
-}
+}

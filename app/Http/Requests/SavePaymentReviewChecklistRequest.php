@@ -21,6 +21,7 @@ class SavePaymentReviewChecklistRequest extends FormRequest
             'items.*.key' => ['required', 'string', 'max:60'],
             'items.*.state' => ['required', 'string', 'max:10'],
             'items.*.note' => ['nullable', 'string', 'max:500'],
+            'reason' => ['nullable', 'string', 'max:500'],
         ];
     }
 }

@@ -15,6 +15,7 @@ use App\Http\Controllers\ItemCategoryController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\PaymentReviewController;
 use App\Http\Controllers\PersonnelController;
+use App\Http\Controllers\PoChecklistController;
 use App\Http\Controllers\PoDocumentController;
 use App\Http\Controllers\PoPrintController;
 use App\Http\Controllers\PropertyDocumentController;
@@ -134,6 +135,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('can:section.purchase-orders')
         ->whereNumber('purchaseOrder')
         ->name('purchase-orders.print');
+
+    // Step 4.8b: the supplier papers checklist of a PO. PoChecklistService decides who may mark it.
+    Route::put('purchase-orders/{purchaseOrder}/checklist', [PoChecklistController::class, 'save'])
+        ->middleware('can:section.purchase-orders')
+        ->whereNumber('purchaseOrder')
+        ->name('purchase-orders.checklist');
 
     // Step 2.1: the section gate opens the menu; SupplierPolicy decides who
     // may change data (suppliers.manage) and who may only view (suppliers.view).

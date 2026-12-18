@@ -10,12 +10,13 @@ type Props = {
     // documents.can_submit from the server: permission AND the PO is a draft AND it has at least one active document.
     canSubmit: boolean;
     consolidated: ConsolidatedInfo;
+    checklistNote: string | null;
 };
 
 // The "Submit to Reviewer" button of the PO page header (shown on every tab). It asks first in the project's
 // confirmation modal, then calls the same submit route the Documents tab used before. Hiding the button is for
 // convenience; the policy and PoDocumentRule on the server stay the real protection.
-export default function PoSubmitButton({ poId, canSubmit, consolidated }: Props) {
+export default function PoSubmitButton({ poId, canSubmit, consolidated, checklistNote }: Props) {
     // React state: "open" = the confirmation modal, "busy" = the request is running, "error" = the server's message.
     const [open, setOpen] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -62,7 +63,7 @@ export default function PoSubmitButton({ poId, canSubmit, consolidated }: Props)
                 open={open}
                 onOpenChange={setOpen}
                 title="Submit this PO to the PO Reviewer?"
-                description={`${pagesText}${staleText} Check the combined PDF on the Documents tab first. After you submit, the PO becomes Uploaded and a file can no longer be removed (a wrong document is voided with a reason).`}
+                description={`${pagesText}${staleText} Check the combined PDF on the Documents tab first. After you submit, the PO becomes Uploaded and a file can no longer be removed (a wrong document is voided with a reason).${checklistNote ? ` ${checklistNote}` : ''}`}
                 confirmLabel="Submit to Reviewer"
                 onConfirm={submit}
             />

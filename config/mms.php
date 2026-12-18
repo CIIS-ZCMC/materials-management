@@ -733,6 +733,7 @@ return [
     'review' => [
         'return_reason_min' => 5,                                  // shortest reason the Reviewer may give
         'resubmit_default_note' => 'Corrected and resubmitted',    // used when Procurement leaves the note empty
+        'checklist_reason_min' => 5,                               // step 4.8b: reason for a checklist change after Verified
     ],
 
     'audit' => [
@@ -868,6 +869,7 @@ return [
             'property_counter_set' => 'Property counter set',
             'dv_review_created' => 'Payment review started',
             'dv_review_saved' => 'Supplier checklist saved',
+            'po_checklist_saved' => 'PO checklist saved',
             'dv_override_recorded' => 'Override recorded',
             'dv_generated' => 'DV generated',
             'dv_updated' => 'DV edited',

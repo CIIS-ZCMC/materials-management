@@ -29,7 +29,7 @@ type DeliveryRow = {
 
 type Check = { key: string; label: string; severity: 'block' | 'waivable' | 'warn'; passed: boolean; reason: string | null };
 
-type ChecklistItem = { key: string; label: string; required: boolean; state: 'ok' | 'missing' | 'na' | null; note: string | null };
+type ChecklistItem = { key: string; label: string; required: boolean; state: 'ok' | 'missing' | 'na' | null; note: string | null; from_po: { state: string; by: string | null } | null };
 
 type Review = {
     id: number;
@@ -147,6 +147,7 @@ export default function PaymentReviewShow({ review, voucher, dv }: { review: Rev
     const [voiding, setVoiding] = useState(false);
     const [voidReason, setVoidReason] = useState('');
     const [busy, setBusy] = useState(false);
+    const [changeReason, setChangeReason] = useState('');
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
 
@@ -174,7 +175,7 @@ export default function PaymentReviewShow({ review, voucher, dv }: { review: Rev
             return;
         }
 
-        router.put(`${base}/checklist`, { items }, visit);
+        router.put(`${base}/checklist`, { items, reason: changeReason.trim() || null }, visit);
     }
 
     // Quick fill (browser only, nothing is saved until "Save checklist"): fill what is still blank, then change the few exceptions.
@@ -196,6 +197,8 @@ export default function PaymentReviewShow({ review, voucher, dv }: { review: Rev
         setError(null);
     }
 
+    // Step 4.8b: changing what came from the PO checklist needs a reason (the server checks too).
+    const needsReason = review.checklist.items.some((item) => item.from_po && (marks[item.key]?.state ?? '') !== (item.state ?? ''));
     const markedCount = review.checklist.items.filter((item) => marks[item.key]?.state).length;
     const requiredBlank = review.checklist.items.filter((item) => item.required && !marks[item.key]?.state).length;
     const changed = review.checklist.items.some((item) => (marks[item.key]?.state ?? '') !== (item.state ?? '') || (marks[item.key]?.note ?? '') !== (item.note ?? ''));
@@ -317,6 +320,13 @@ export default function PaymentReviewShow({ review, voucher, dv }: { review: Rev
                                     {requiredBlank > 0 ? `, ${requiredBlank} required not marked yet.` : ', every required item is marked.'}
                                 </p>
 
+                                {needsReason && (
+                                    <div className="space-y-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+                                        <Label htmlFor="checklist-reason">Why are you changing what the PO checklist said? (required)</Label>
+                                        <Input id="checklist-reason" maxLength={500} value={changeReason} onChange={(e) => setChangeReason(e.target.value)} />
+                                    </div>
+                                )}
+
                                 <ul className="space-y-2">
                                     {review.checklist.items.map((item) => {
                                         const state = marks[item.key]?.state ?? '';
@@ -335,6 +345,11 @@ export default function PaymentReviewShow({ review, voucher, dv }: { review: Rev
                                                 <Label htmlFor={`state-${item.key}`} className="break-words">
                                                     {item.label}
                                                     <span className="ml-1 text-xs font-normal text-muted-foreground">{item.required ? '(required)' : '(if applicable)'}</span>
+                                                    {item.from_po && (
+                                                        <span className="block text-xs font-normal text-muted-foreground">
+                                                            From the PO checklist, marked by {item.from_po.by ?? 'unknown'}
+                                                        </span>
+                                                    )}
                                                 </Label>
                                                 <select
                                                     id={`state-${item.key}`}

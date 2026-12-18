@@ -18,6 +18,8 @@ import type { NextStep } from '@/components/purchase-orders/next-step-banner';
 import OverdueBadgeSlot, { type PoTimingBadge } from '@/components/purchase-orders/overdue-badge-slot';
 import { buildPoSteps } from '@/components/purchase-orders/po-flow';
 import type { PoJourney } from '@/components/purchase-orders/po-flow';
+import PoChecklistPanel from '@/components/purchase-orders/po-checklist-panel';
+import type { PoChecklistData } from '@/components/purchase-orders/po-checklist-panel';
 import PoDocumentsPanel from '@/components/purchase-orders/po-documents-panel';
 import type { PoDocumentsData } from '@/components/purchase-orders/po-documents-panel';
 import { formatPhp, orDash } from '@/components/purchase-orders/po-format';
@@ -99,6 +101,7 @@ type PurchaseOrder = {
     access: PoAccess;
     delay_request: { days_late: number; due_date: string } | null;
     review: { can_verify: boolean; can_escalate: boolean; can_send_back: boolean; reason: string | null; send_back_reason: string | null };
+    checklist: PoChecklistData;
     escalation: { reason: string | null; needs: string[]; by: string | null; at: string } | null;
     history: HistoryEntry[];
     documents: PoDocumentsData;
@@ -264,6 +267,12 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
     const tabs = TABS.filter((t) => (t.key !== 'payments' || po.dv_payments !== null) && (t.key !== 'termination' || po.termination !== null) && (t.key !== 'replacements' || po.replacements !== null));
     const openTermination = po.termination?.open ?? null;
     const [tab, setTab] = useState<TabKey>(() => (tabs.some((t) => t.key === requestedTab) ? (requestedTab as TabKey) : 'details'));
+
+    // Step 4.8b: a soft reminder in the Submit dialogs. It never blocks.
+    const checklistNote =
+        po.checklist.required_marked < po.checklist.required_total
+            ? `Checklist: ${po.checklist.required_marked} of ${po.checklist.required_total} required papers marked.`
+            : null;
     const tabLabels = Object.fromEntries(TABS.map((t) => [t.key, t.label]));
 
     return (
@@ -281,7 +290,7 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                     <Heading title={po.po_number} description={po.supplier} />
                     <div className="flex flex-wrap items-center gap-2">
                         {/* Verify / Send back to Procurement (PO Reviewer) and Submit again (Procurement). The server decides. */}
-                        <PoReviewActions poId={po.id} poNumber={po.po_number} dueDate={po.due_date} review={po.review} files={po.documents.rows.filter((row) => row.status === 'active')} />
+                        <PoReviewActions poId={po.id} poNumber={po.po_number} dueDate={po.due_date} review={po.review} checklistNote={checklistNote} files={po.documents.rows.filter((row) => row.status === 'active')} />
                         {/* Print PO (step 4.6): only a PO made in the system. Opens the PDF in a new tab; nothing is stored. */}
                         <PoPrintButton poId={po.id} source={po.source} />
                         {/* Payment review (step 7.1): the DV Processor starts one; people who may read reviews see the open ones. */}
@@ -294,7 +303,7 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                             </Button>
                         )}
                         {/* Submit to Reviewer (Procurement): on every tab once the PO has an active document. The server decides (documents.can_submit). */}
-                        <PoSubmitButton poId={po.id} canSubmit={po.documents.can_submit} consolidated={po.documents.consolidated} />
+                        <PoSubmitButton poId={po.id} canSubmit={po.documents.can_submit} consolidated={po.documents.consolidated} checklistNote={checklistNote} />
                         {/* A verified PO shows how much of it has arrived (derived on the server, never saved). */}
                         <PoProgressBadge status={po.status} progress={po.deliveries.progress} />
                     </div>
@@ -456,7 +465,18 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                 {tab === 'deliveries' && <PoDeliveriesPanel poId={po.id} deliveries={po.deliveries} />}
 
                 {/* Step 4.2: the document list, and the PO Bundle upload for people with po.upload-files. */}
-                {tab === 'documents' && <PoDocumentsPanel poId={po.id} isDraft={po.status.value === 'draft'} isReturned={po.status.value === 'escalated'} documents={po.documents} />}
+                {/* Documents first. Wide screens: the checklist is a side column that stays in view while the page scrolls.
+                    Narrower screens: it is a closed bar ABOVE the documents, so the upload form stays on the first screen. */}
+                {tab === 'documents' && (
+                    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
+                        <div className="min-w-0 space-y-5">
+                            <PoDocumentsPanel poId={po.id} isDraft={po.status.value === 'draft'} isReturned={po.status.value === 'escalated'} documents={po.documents} />
+                        </div>
+                        <div className="order-first xl:sticky xl:top-4 xl:order-last xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto xl:rounded-xl">
+                            <PoChecklistPanel poId={po.id} checklist={po.checklist} />
+                        </div>
+                    </div>
+                )}
 
                 {tab === 'payments' && po.dv_payments && <PoPaymentsPanel data={po.dv_payments} />}
 

@@ -18,6 +18,7 @@ namespace App\Support;
  * Facts for a PO (all optional, missing = false/null/0):
  *   po_id, po_number, is_uploader (po.upload-files), is_reviewer (po.review), can_upload, can_submit, has_documents,
  *   can_verify, can_escalate, can_send_back, can_edit,
+ *   (step 4.8b) checklist_left (required papers not marked), checklist_updated (changed since the Reviewer's mark),
  *   (step 4.8a-2) return_needs (list: "details", "documents"; empty = not said),
  *   progress (not_delivered|partial|full|null), can_encode, can_upload_delivery_docs, can_update_items,
  *   active_deliveries (not voided), deliveries_to_upload / first_to_upload_id (For uploading, a required file missing),
@@ -82,7 +83,7 @@ final class NextStepRule
             return self::action(
                 'submit',
                 'Submit the PO to the Reviewer',
-                'The PO Bundle is uploaded. Check the combined PDF on the Documents tab, then press Submit to Reviewer at the top of the page.',
+                'The PO Bundle is uploaded. Check the combined PDF on the Documents tab, then press Submit to Reviewer at the top of the page.'.self::checklistHint($f),
                 tab: 'documents',
             );
         }
@@ -97,7 +98,7 @@ final class NextStepRule
             return self::action(
                 'review',
                 'Review this PO',
-                'Check the PO details against the combined PDF on the Documents tab. Press Verify if they match, or Send back to Procurement with a reason if something is wrong.',
+                'Check the PO details against the combined PDF on the Documents tab. Press Verify if they match, or Send back to Procurement with a reason if something is wrong.'.self::reviewHint($f),
                 tab: 'documents',
             );
         }
@@ -122,7 +123,7 @@ final class NextStepRule
                 return self::action(
                     'fix_escalation',
                     'Fix the documents',
-                    'A file is wrong or missing (see the reason below). On the Documents tab, use Replace for a wrong file or upload the missing one, then press Submit to Reviewer.',
+                    'A file is wrong or missing (see the reason below). On the Documents tab, use Replace for a wrong file or upload the missing one, then press Submit to Reviewer.'.self::checklistHint($f),
                     tab: 'documents',
                 );
             }
@@ -133,7 +134,7 @@ final class NextStepRule
                 default => ['Correct the returned PO', 'The PO Reviewer sent this PO back (see the reason below). Correct it with Edit or on the Documents tab, then press Submit to Reviewer.'],
             };
 
-            return self::action('fix_escalation', $title, $message, tab: $documents ? 'documents' : null, href: $edit, cta: 'Edit the PO');
+            return self::action('fix_escalation', $title, $message.self::checklistHint($f), tab: $documents ? 'documents' : null, href: $edit, cta: 'Edit the PO');
         }
 
         if (self::on($f, 'is_uploader') || self::on($f, 'can_verify')) {
@@ -957,5 +958,23 @@ final class NextStepRule
     private static function wait(string $key, string $title, string $message): array
     {
         return ['key' => $key, 'title' => $title, 'message' => $message, 'tone' => 'wait', 'tab' => null, 'href' => null, 'cta' => null];
+    }
+
+    /** @param  array<string, mixed>  $f */
+    private static function checklistHint(array $f): string
+    {
+        $left = (int) ($f['checklist_left'] ?? 0);
+
+        return $left > 0 ? " Also mark the supplier papers checklist ({$left} required not marked)." : '';
+    }
+
+    /** @param  array<string, mixed>  $f */
+    private static function reviewHint(array $f): string
+    {
+        if ((int) ($f['checklist_updated'] ?? 0) > 0) {
+            return ' The checklist changed since you last marked it: check the Documents tab.';
+        }
+
+        return (int) ($f['checklist_left'] ?? 0) > 0 ? ' The supplier papers checklist is not completed.' : '';
     }
 }

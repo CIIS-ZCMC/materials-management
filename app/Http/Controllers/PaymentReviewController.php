@@ -98,7 +98,7 @@ class PaymentReviewController extends Controller
 
     public function saveChecklist(SavePaymentReviewChecklistRequest $request, PaymentReview $paymentReview): RedirectResponse
     {
-        $this->service->saveChecklist($paymentReview, $request->validated('items'), $request->user());
+        $this->service->saveChecklist($paymentReview, $request->validated('items'), $request->user(), $request->validated('reason'));
 
         return back()->with('success', 'Supplier checklist saved.');
     }

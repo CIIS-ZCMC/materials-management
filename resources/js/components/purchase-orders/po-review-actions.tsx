@@ -24,6 +24,7 @@ type Props = {
     review: ReviewFlags;
     // The files that go to the Reviewer (active ones), shown before "Submit to Reviewer" again.
     files: { id: number; type: string; original_name: string }[];
+    checklistNote: string | null;
 };
 
 type ReasonDialogProps = {
@@ -165,7 +166,7 @@ function ReasonDialog({ url, icon: Icon, triggerLabel, title, description, field
  * and "Submit to Reviewer" again (modal with an optional note). The server decides which of them are allowed
  * (`review` flags); a button the person may not use is simply not drawn.
  */
-export default function PoReviewActions({ poId, poNumber, dueDate, review, files }: Props) {
+export default function PoReviewActions({ poId, poNumber, dueDate, review, files, checklistNote }: Props) {
     const [verifyOpen, setVerifyOpen] = useState(false);
     const { can } = useAccess();
 
@@ -225,6 +226,7 @@ export default function PoReviewActions({ poId, poNumber, dueDate, review, files
                         submitLabel="Submit"
                         primary
                     >
+                        {checklistNote && <p className="text-sm text-muted-foreground">{checklistNote}</p>}
                         <div className="grid gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
                             <p className="font-medium">Files that will be sent ({files.length})</p>
                             <ul className="max-h-32 overflow-y-auto">
