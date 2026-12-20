@@ -142,6 +142,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->whereNumber('purchaseOrder')
         ->name('purchase-orders.checklist');
 
+    // Step 4.8c: pick the Procurement checklist form of a PO, and its Remarks box. (Route names must not be "checklist" + "-form":
+    // Wayfinder would make a helper that clashes with the route above; see the route-name rule in CONTEXT.md.)
+    Route::put('purchase-orders/{purchaseOrder}/checklist/choice', [PoChecklistController::class, 'chooseForm'])
+        ->middleware('can:section.purchase-orders')
+        ->whereNumber('purchaseOrder')
+        ->name('purchase-orders.checklist-choice');
+    Route::put('purchase-orders/{purchaseOrder}/checklist/remarks', [PoChecklistController::class, 'saveRemarks'])
+        ->middleware('can:section.purchase-orders')
+        ->whereNumber('purchaseOrder')
+        ->name('purchase-orders.checklist-remarks');
+
     // Step 2.1: the section gate opens the menu; SupplierPolicy decides who
     // may change data (suppliers.manage) and who may only view (suppliers.view).
     Route::middleware('can:section.suppliers')

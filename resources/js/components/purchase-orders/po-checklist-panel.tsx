@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 
 // Step 4.8b: the supplier papers checklist of a PO. Who may mark, and the reason rule, are decided on the server.
+// Step 4.8c: the list is the Procurement checklist (left half of the office form); a person may pick another form; one Remarks box.
 
 type Item = {
     key: string;
@@ -24,7 +25,20 @@ type Item = {
 };
 
 export type PoChecklistData = {
-    form: { label: string; mode: string | null; fallback: boolean };
+    form: {
+        key: string;
+        label: string;
+        title: string;
+        form_no: string | null;
+        footnote: string | null;
+        mode: string | null;
+        fallback: boolean;
+        chosen: boolean;
+        why: string;
+        options: { key: string; label: string }[];
+    };
+    remarks: string | null;
+    hidden_marks: number;
     sample: boolean;
     items: Item[];
     can_edit: boolean;
@@ -54,6 +68,28 @@ export default function PoChecklistPanel({ poId, checklist }: { poId: number; ch
     const [reason, setReason] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // Step 4.8c: a form picked in the dropdown waits for a click on "Change form" (and a reason after Verified).
+    const [pickedForm, setPickedForm] = useState<string | null>(null);
+    const [formReason, setFormReason] = useState('');
+    const [remarks, setRemarks] = useState<string | null>(null);
+    const [remarksReason, setRemarksReason] = useState('');
+    const currentForm = checklist.form.chosen ? checklist.form.key : 'auto';
+    const remarksValue = remarks ?? checklist.remarks ?? '';
+    const remarksChanged = remarks !== null && remarks.trim() !== (checklist.remarks ?? '').trim();
+
+    function put(path: string, data: Record<string, unknown>, done: () => void) {
+        router.put(`/purchase-orders/${poId}/checklist/${path}`, data, {
+            preserveScroll: true,
+            preserveState: true,
+            onStart: () => {
+                setBusy(true);
+                setError(null);
+            },
+            onSuccess: done,
+            onError: (errors: Record<string, string>) => setError(Object.values(errors)[0] ?? 'This could not be saved.'),
+            onFinish: () => setBusy(false),
+        });
+    }
 
     const stored = (item: Item): Mark => ({ state: item.state ?? '', note: item.note ?? '' });
     const markOf = (item: Item): Mark => edits[item.key] ?? stored(item);
@@ -126,11 +162,68 @@ export default function PoChecklistPanel({ poId, checklist }: { poId: number; ch
 
             {open && (
                 <div className="space-y-3 border-t p-4">
-                    <p className="text-sm text-muted-foreground">
-                        {checklist.form.label}
-                        {checklist.form.fallback && ' (used because the PO has no mode of procurement with its own list)'}
-                    </p>
-                    {checklist.sample && <Notice tone="info">The lists were read from the office forms and are pending MMS confirmation.</Notice>}
+                    <div className="space-y-1">
+                        <p className="text-sm font-medium break-words">{checklist.form.title}</p>
+                        <p className="text-xs text-muted-foreground">
+                            {checklist.form.why}
+                            {checklist.form.form_no ? ` Form ${checklist.form.form_no}.` : ''}
+                        </p>
+                    </div>
+                    {checklist.can_edit && (
+                        <div className="space-y-2 rounded-lg border border-dashed p-3">
+                            <Label htmlFor="po-checklist-form" className="text-xs">
+                                Use another form
+                            </Label>
+                            <select
+                                id="po-checklist-form"
+                                disabled={busy}
+                                value={pickedForm ?? currentForm}
+                                onChange={(e) => setPickedForm(e.target.value === currentForm ? null : e.target.value)}
+                                className="border-input h-9 w-full rounded-md border bg-background px-2 text-sm"
+                            >
+                                <option value="auto">Automatic (by mode of procurement and PO date)</option>
+                                {checklist.form.options.map((option) => (
+                                    <option key={option.key} value={option.key}>
+                                        {option.label}
+                                    </option>
+                                ))}
+                            </select>
+                            {pickedForm !== null && (
+                                <div className="space-y-2">
+                                    <p className="text-xs text-muted-foreground">
+                                        Marks on papers that are in both forms stay. Marked papers that are not in the new form are hidden, not deleted; they come back if you switch back.
+                                    </p>
+                                    {checklist.needs_reason && (
+                                        <Input aria-label="Why does the form change?" placeholder="Why does the form change? (required)" maxLength={500} value={formReason} onChange={(e) => setFormReason(e.target.value)} />
+                                    )}
+                                    <div className="flex gap-2">
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            disabled={busy || (checklist.needs_reason && formReason.trim() === '')}
+                                            onClick={() =>
+                                                put('choice', { form: pickedForm, reason: formReason.trim() || null }, () => {
+                                                    setPickedForm(null);
+                                                    setFormReason('');
+                                                })
+                                            }
+                                        >
+                                            Change form
+                                        </Button>
+                                        <Button type="button" size="sm" variant="outline" onClick={() => setPickedForm(null)}>
+                                            Cancel
+                                        </Button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+                    {checklist.hidden_marks > 0 && (
+                        <Notice tone="info">
+                            {checklist.hidden_marks} marked paper(s) from another form are hidden. They come back if you switch back to that form.
+                        </Notice>
+                    )}
+                    {checklist.sample && <Notice tone="info">The lists were read from the office forms; which papers are required is pending MMS confirmation.</Notice>}
                     {error && <Notice tone="danger">{error}</Notice>}
 
                     {checklist.can_edit && (
@@ -205,6 +298,46 @@ export default function PoChecklistPanel({ poId, checklist }: { poId: number; ch
                             );
                         })}
                     </ul>
+
+                    <div className="space-y-2 rounded-lg border bg-background p-3">
+                        <Label htmlFor="po-checklist-remarks">Remarks</Label>
+                        {checklist.can_edit ? (
+                            <>
+                                <textarea
+                                    id="po-checklist-remarks"
+                                    rows={3}
+                                    maxLength={1000}
+                                    disabled={busy}
+                                    value={remarksValue}
+                                    onChange={(e) => setRemarks(e.target.value)}
+                                    className="border-input w-full rounded-md border bg-background px-3 py-2 text-sm"
+                                />
+                                {remarksChanged && (
+                                    <div className="space-y-2">
+                                        {checklist.needs_reason && (
+                                            <Input aria-label="Why do the remarks change?" placeholder="Why do the remarks change? (required)" maxLength={500} value={remarksReason} onChange={(e) => setRemarksReason(e.target.value)} />
+                                        )}
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            disabled={busy || (checklist.needs_reason && remarksReason.trim() === '')}
+                                            onClick={() =>
+                                                put('remarks', { remarks: remarksValue.trim() || null, reason: remarksReason.trim() || null }, () => {
+                                                    setRemarks(null);
+                                                    setRemarksReason('');
+                                                })
+                                            }
+                                        >
+                                            Save remarks
+                                        </Button>
+                                    </div>
+                                )}
+                            </>
+                        ) : (
+                            <p className="text-sm break-words">{checklist.remarks ?? <span className="text-muted-foreground">No remarks.</span>}</p>
+                        )}
+                    </div>
+                    {checklist.form.footnote && <p className="text-xs text-muted-foreground">{checklist.form.footnote}</p>}
 
                     {checklist.can_edit && (
                         <div className="sticky bottom-0 space-y-2 border-t bg-card py-3">

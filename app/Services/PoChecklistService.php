@@ -8,15 +8,15 @@ use App\Models\PoChecklistItem;
 use App\Models\PurchaseOrder;
 use App\Models\User;
 use App\Support\Audit;
-use App\Support\PaymentReadinessRule;
+use App\Support\PoChecklistForm;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Step 4.8b: the supplier papers checklist of a PO. The items come from the SAME list as the payment review
- * (PaymentReadinessRule::checklistSnapshot, chosen by the PO's mode of procurement). The latest change counts.
- * Nothing here ever blocks another action.
+ * Step 4.8b: the supplier papers checklist of a PO. The latest change counts. Nothing here ever blocks another action.
+ * Step 4.8c: the items are the Procurement checklist (the LEFT half of the office form, PoChecklistForm), no longer the
+ * list of the payment review. A payment review is pre-filled from it through each item's `maps_to`.
  */
 class PoChecklistService
 {
@@ -52,8 +52,9 @@ class PoChecklistService
     /** @return array<string, mixed> */
     public function panel(PurchaseOrder $po, ?User $user): array
     {
-        $form = PaymentReadinessRule::checklistSnapshot($po);
+        $form = PoChecklistForm::resolve($po);
         $rows = $this->rows($po);
+        $shown = array_column($form['items'], 'key');
 
         $items = array_map(function (array $item) use ($rows): array {
             $row = $rows->get($item['key']);
@@ -77,8 +78,22 @@ class PoChecklistService
         $side = $this->side($po, $user);
 
         return [
-            'form' => ['label' => $form['label'], 'mode' => $form['mode'], 'fallback' => $form['fallback']],
-            'sample' => PaymentReadinessRule::checklistIsSample(),
+            'form' => [
+                'key' => $form['key'],
+                'label' => $form['label'],
+                'title' => $form['title'],
+                'form_no' => $form['form_no'],
+                'footnote' => $form['footnote'],
+                'mode' => $form['mode'],
+                'fallback' => $form['fallback'],
+                'chosen' => $form['chosen'],
+                'why' => $form['why'],
+                'options' => PoChecklistForm::options(),
+            ],
+            'remarks' => $po->checklist_remarks,
+            // Marks saved under a paper that the chosen form does not list (hidden, kept, shown again if the form changes back).
+            'hidden_marks' => $rows->filter(fn (PoChecklistItem $row) => $row->finalState() !== null && ! in_array($row->item_key, $shown, true))->count(),
+            'sample' => PoChecklistForm::isSample(),
             'items' => array_values($items),
             'can_edit' => $side !== null,
             'side' => $side,
@@ -110,7 +125,7 @@ class PoChecklistService
                 throw ValidationException::withMessages(['reason' => "This PO is already verified. Say why the checklist changes (at least {$min} characters)."]);
             }
 
-            $items = collect(PaymentReadinessRule::checklistSnapshot($po)['items'])->keyBy('key');
+            $items = collect(PoChecklistForm::resolve($po)['items'])->keyBy('key');
             $rows = $this->rows($po);
             $before = [];
             $after = [];
@@ -167,18 +182,27 @@ class PoChecklistService
     }
 
     /**
-     * The marks a new payment review starts from.
+     * The marks a new payment review starts from. A payment line is filled from the Procurement line whose `maps_to`
+     * names it (step 4.8c); a payment line that no Procurement line maps to is not pre-filled.
      *
-     * @param  list<array{key: string, label: string}>  $items
+     * @param  list<array{key: string, label: string}>  $paymentItems
      * @return array<string, array{label: string, state: string, note: string|null, set_by: int|null, by: string|null}>
      */
-    public function finalMarks(PurchaseOrder $po, array $items): array
+    public function finalMarks(PurchaseOrder $po, array $paymentItems): array
     {
         $rows = $this->rows($po);
+        $source = [];
+
+        foreach (PoChecklistForm::resolve($po)['items'] as $item) {
+            if ($item['maps_to'] !== null) {
+                $source[$item['maps_to']] ??= $item['key'];
+            }
+        }
+
         $marks = [];
 
-        foreach ($items as $item) {
-            $row = $rows->get($item['key']);
+        foreach ($paymentItems as $item) {
+            $row = isset($source[$item['key']]) ? $rows->get($source[$item['key']]) : null;
 
             if ($row?->finalState() !== null) {
                 $marks[$item['key']] = [
@@ -192,6 +216,104 @@ class PoChecklistService
         }
 
         return $marks;
+    }
+
+    /**
+     * Pick another form for this PO, or null for automatic. Marks of papers that exist in both forms (same key) stay;
+     * the others are kept but hidden. Allowed for whoever may mark (side()), until the PO is closed; after Verified a reason is needed.
+     *
+     * @return int how many marked papers the new form does not list
+     *
+     * @throws ValidationException
+     */
+    public function chooseForm(PurchaseOrder $purchaseOrder, ?string $formKey, ?string $reason, User $actor): int
+    {
+        return DB::transaction(function () use ($purchaseOrder, $formKey, $reason, $actor): int {
+            $po = PurchaseOrder::query()->whereKey($purchaseOrder->getKey())->lockForUpdate()->firstOrFail();
+            abort_if($this->side($po, $actor) === null, 403);
+
+            $formKey = trim((string) $formKey);
+            $formKey = $formKey === '' || $formKey === 'auto' ? null : $formKey;
+
+            if ($formKey !== null && ! PoChecklistForm::exists($formKey)) {
+                throw ValidationException::withMessages(['form' => 'This form is not in the list.']);
+            }
+
+            if (($po->procurement_form ?: null) === $formKey) {
+                return 0;
+            }
+
+            $reason = $this->requireReason($po, $reason);
+            $before = PoChecklistForm::resolve($po);
+
+            $po->forceFill(['procurement_form' => $formKey])->save();
+            $after = PoChecklistForm::resolve($po);
+            $shown = array_column($after['items'], 'key');
+            $hidden = $this->rows($po)
+                ->filter(fn (PoChecklistItem $row) => $row->finalState() !== null && ! in_array($row->item_key, $shown, true))
+                ->count();
+
+            Audit::log(
+                event: 'po_checklist_form_changed',
+                subject: $po,
+                description: "Changed the checklist form of PO {$po->po_number}",
+                old: ['checklist_form' => PoChecklistForm::name($before['key'])],
+                new: ['checklist_form' => PoChecklistForm::name($after['key']).($formKey === null ? ' (automatic)' : ''), 'hidden_marks' => $hidden],
+                reason: $reason,
+                causer: $actor,
+                log: 'po',
+            );
+
+            return $hidden;
+        });
+    }
+
+    /**
+     * The one "Remarks" box of the paper form (optional, up to 1000 characters). Same who/when/reason rules as the marks.
+     *
+     * @throws ValidationException
+     */
+    public function saveRemarks(PurchaseOrder $purchaseOrder, ?string $remarks, ?string $reason, User $actor): void
+    {
+        DB::transaction(function () use ($purchaseOrder, $remarks, $reason, $actor): void {
+            $po = PurchaseOrder::query()->whereKey($purchaseOrder->getKey())->lockForUpdate()->firstOrFail();
+            abort_if($this->side($po, $actor) === null, 403);
+
+            $remarks = trim((string) $remarks);
+            $remarks = $remarks === '' ? null : mb_substr($remarks, 0, 1000);
+
+            if (($po->checklist_remarks ?: null) === $remarks) {
+                return;
+            }
+
+            $reason = $this->requireReason($po, $reason);
+            $old = $po->checklist_remarks;
+            $po->forceFill(['checklist_remarks' => $remarks])->save();
+
+            Audit::log(
+                event: 'po_checklist_remarks_saved',
+                subject: $po,
+                description: "Saved the checklist remarks of PO {$po->po_number}",
+                old: $old === null ? [] : ['checklist_remarks' => $old],
+                new: ['checklist_remarks' => $remarks ?? '(cleared)'],
+                reason: $reason,
+                causer: $actor,
+                log: 'po',
+            );
+        });
+    }
+
+    /** After Verified every change needs a reason; returns the trimmed reason or null. */
+    private function requireReason(PurchaseOrder $po, ?string $reason): ?string
+    {
+        $reason = trim((string) $reason);
+        $min = (int) config('mms.review.checklist_reason_min', 5);
+
+        if ($this->needsReason($po) && mb_strlen($reason) < $min) {
+            throw ValidationException::withMessages(['reason' => "This PO is already verified. Say why the checklist changes (at least {$min} characters)."]);
+        }
+
+        return $reason === '' ? null : $reason;
     }
 
     /** @return Collection<string, PoChecklistItem> */

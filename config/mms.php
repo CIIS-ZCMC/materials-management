@@ -270,7 +270,7 @@ return [
 
         'types' => [
             ['key' => 'po_bundle', 'label' => 'PO Bundle', 'required' => true, 'stage' => 'po', 'sort' => 10],
-            ['key' => 'supplier_document_checklist', 'label' => 'Supplier Document Checklist', 'required' => false, 'stage' => 'po', 'sort' => 20],
+            ['key' => 'supplier_document_checklist', 'label' => 'Procurement Checklist (scanned form)', 'required' => false, 'stage' => 'po', 'sort' => 20],
             ['key' => 'guarantee_letter', 'label' => 'Guarantee Letter', 'required' => false, 'stage' => 'po', 'sort' => 30],
             // Step 8.1b: also offered on the Termination tab (stage exception); stored there with termination_request_id.
             ['key' => 'supporting_document', 'label' => 'Supporting Document', 'required' => false, 'stage' => ['po', 'delivery', 'exception'], 'sort' => 40],
@@ -291,6 +291,135 @@ return [
             // pull_out_form is Flow B (step 8.2b) and is not offered on the Termination tab.
             ['key' => 'notice_of_termination', 'label' => 'Notice of Termination', 'required' => false, 'stage' => 'exception', 'sort' => 210],
             ['key' => 'pull_out_form', 'label' => 'Pull-Out Form', 'required' => false, 'stage' => 'exception', 'sort' => 220],
+        ],
+    ],
+
+    /*
+    | Step 4.8c: the PROCUREMENT checklist of a PO = the LEFT half ("Purchase Order") of the office form ZCMC-F-ACCTG-06.
+    | The RIGHT half ("Payment") stays in dv.supplier_checklist and is used by the payment review. Read only through
+    | App\Support\PoChecklistForm. PROVISIONAL: typed from three scanned forms; which lines are required is a GUESS
+    | (everything is required except lines that say "if applicable", "for stocking", Consulting, Infra and the FDA lines).
+    | sample          true until MMS confirms the lists and the required lines.
+    | mode_map        the PO's "Mode of procurement" text => a form FAMILY (compared without case). Emergency Cases use the
+    |                 Small Value form for now (assumed).
+    | fallback_family used when the PO has no mode, or one that is not in mode_map. The panel says so.
+    | forms           family, label, form_no, revision, effectivity (text shown), effective_from (Y-m-d, used to pick the
+    |                 revision from the PO date), footnote and items. An item key is a PAPER KIND: the same paper has the same
+    |                 key in every form, so marks carry over when the form changes. maps_to = the key of the matching line of
+    |                 the PAYMENT checklist (used to pre-fill a payment review), or null when there is none.
+    | Revision rule   the newest form of the family whose effective_from is on or before the PO date; a PO date before every
+    |                 revision (or no PO date) gets the oldest or newest respectively. A person may pick another form on the PO.
+    */
+    'procurement_checklists' => [
+        'sample' => true,
+
+        'mode_map' => [
+            'Competitive/Public Bidding' => 'competitive',
+            'Nego. Proc. - Small Value Procurement' => 'small_value',
+            'Nego. Proc. - Emergency Cases' => 'small_value',
+        ],
+
+        'fallback_family' => 'competitive',
+
+        'forms' => [
+            'competitive_r3' => [
+                'family' => 'competitive',
+                'label' => 'Checklist for Alternative Procurement: Competitive',
+                'form_no' => 'ZCMC-F-ACCTG-06-G',
+                'revision' => '3',
+                'effectivity' => 'July 21, 2026',
+                'effective_from' => '2026-07-21',
+                'footnote' => 'GPPB Resolution No. 06-2026 dated 3 February 2026; Section 27, 34 and 54.2 of RA No 12009; FDA Circular (FC) No. 2021-002-A, FC No. 2024-003.',
+                'items' => [
+                    ['key' => 'purchase_order', 'label' => 'Purchase Order (PO)', 'required' => true, 'maps_to' => 'po_conformed'],
+                    ['key' => 'burs_obr', 'label' => 'BUR\'s / OBR\'s', 'required' => true, 'maps_to' => 'burs_obr'],
+                    ['key' => 'stock_position', 'label' => 'Stock Position (for stocking)', 'required' => false, 'maps_to' => 'stock_position'],
+                    ['key' => 'delivery_schedule', 'label' => 'Delivery Schedule (if applicable)', 'required' => false, 'maps_to' => 'delivery_schedule'],
+                    ['key' => 'coa_transmittal', 'label' => 'COA Transmittal', 'required' => true, 'maps_to' => 'coa_transmittal'],
+                    ['key' => 'fda_cpr', 'label' => 'FDA Certificate of Product Registration (for Drugs and Meds) / Certificate of Medical Devices Registration (for Medical Supplies, Equipments and Instruments)', 'required' => false, 'maps_to' => 'fda_cpr'],
+                    ['key' => 'fda_lto', 'label' => 'FDA License to Operate (for Drugs and Meds, Medical Supplies, Equipments and Instruments)', 'required' => false, 'maps_to' => 'fda_lto'],
+                    ['key' => 'philgeps_cert', 'label' => 'PhilGEPS Certificate of Registration (Platinum)', 'required' => true, 'maps_to' => 'philgeps_cert'],
+                    ['key' => 'oss', 'label' => 'Omnibus Sworn Statements (OSS)', 'required' => true, 'maps_to' => 'oss'],
+                    ['key' => 'mayors_permit', 'label' => 'Mayor\'s / Business Permit (for an expired permit, the old permit and the receipt for renewal can be attached)', 'required' => true, 'maps_to' => 'mayors_permit'],
+                    ['key' => 'bac_resolution', 'label' => 'BAC Resolutions', 'required' => true, 'maps_to' => 'bac_resolution'],
+                    ['key' => 'abstract_of_bids', 'label' => 'Abstract of Bids', 'required' => true, 'maps_to' => 'abstract_of_bids'],
+                    ['key' => 'sealed_bids', 'label' => 'Sealed Bids', 'required' => true, 'maps_to' => 'sealed_bids'],
+                    ['key' => 'purchase_request', 'label' => 'Purchase Request (PR)', 'required' => true, 'maps_to' => 'purchase_request'],
+                    ['key' => 'caf', 'label' => 'Certification as to Availability of Funds (CAF)', 'required' => true, 'maps_to' => 'caf'],
+                    ['key' => 'philgeps_posting_itb', 'label' => 'PhilGEPS posting of Invitation to Bid', 'required' => true, 'maps_to' => 'philgeps_posting_itb'],
+                    ['key' => 'website_posting_itb', 'label' => 'Website posting of Invitation to Bid', 'required' => true, 'maps_to' => 'website_posting_itb'],
+                    ['key' => 'philgeps_posting_award', 'label' => 'PhilGEPS Posting of Award', 'required' => true, 'maps_to' => 'philgeps_award_posting'],
+                    ['key' => 'ntp_unsigned', 'label' => 'Notice to Proceed (Unsigned)', 'required' => true, 'maps_to' => null],
+                    ['key' => 'noa_signed', 'label' => 'Notice of Award (Signed)', 'required' => true, 'maps_to' => 'noa_signed'],
+                ],
+            ],
+            'small_value_r3' => [
+                'family' => 'small_value',
+                'label' => 'Checklist for Alternative Procurement: Small Value (P2,000,000.00 below)',
+                'form_no' => 'ZCMC-F-ACCTG-06-C',
+                'revision' => '3',
+                'effectivity' => 'July 21, 2026',
+                'effective_from' => '2026-07-21',
+                'footnote' => 'GPPB Resolution No. 06-2026 dated 3 February 2026; Section 27, 34 and 54.2 of RA No 12009; FDA Circular (FC) No. 2021-002-A, FC No. 2024-003.',
+                'items' => [
+                    ['key' => 'purchase_order', 'label' => 'Purchase Order (PO)', 'required' => true, 'maps_to' => 'po_conformed'],
+                    ['key' => 'burs_obr', 'label' => 'BUR\'s / OBR\'s', 'required' => true, 'maps_to' => 'burs_obr'],
+                    ['key' => 'bac_resolution', 'label' => 'BAC Resolution', 'required' => true, 'maps_to' => 'bac_resolution'],
+                    ['key' => 'stock_position', 'label' => 'Stock Position (for stocking items)', 'required' => false, 'maps_to' => 'stock_position'],
+                    ['key' => 'abstract_of_quotations', 'label' => 'Abstract of Quotations with validation', 'required' => true, 'maps_to' => 'abstract_of_quotations'],
+                    ['key' => 'evaluation', 'label' => 'Evaluation (if not the lowest bidder / tie bids)', 'required' => false, 'maps_to' => 'evaluation'],
+                    ['key' => 'technical_specs', 'label' => 'Technical Specifications (if applicable)', 'required' => false, 'maps_to' => 'technical_specs'],
+                    ['key' => 'price_quotations', 'label' => 'Price Quotations with validation (at least 3)', 'required' => true, 'maps_to' => 'price_quotations'],
+                    ['key' => 'document_request_list', 'label' => 'Document Request List (at least 3 suppliers)', 'required' => true, 'maps_to' => 'document_request_list'],
+                    ['key' => 'philgeps_cert', 'label' => 'PhilGEPS Organization ID / PhilGEPS Certification (for Red Membership - Merchant Details from PhilGEPS)', 'required' => true, 'maps_to' => 'philgeps_cert'],
+                    ['key' => 'philgeps_posting_itb', 'label' => 'PhilGEPS posting of Invitation to Bid', 'required' => true, 'maps_to' => 'philgeps_posting_itb'],
+                    ['key' => 'website_posting_itb', 'label' => 'Website posting of Invitation to Bid', 'required' => true, 'maps_to' => 'website_posting_itb'],
+                    ['key' => 'mayors_permit', 'label' => 'Mayor\'s / Business Permit (for an expired permit, the old permit and the receipt for renewal can be attached)', 'required' => true, 'maps_to' => 'mayors_permit'],
+                    ['key' => 'professional_license', 'label' => 'Professional License / CV (Consulting)', 'required' => false, 'maps_to' => null],
+                    ['key' => 'pcab_license', 'label' => 'PCAB License and Registration (Infra)', 'required' => false, 'maps_to' => null],
+                    ['key' => 'fda_cpr', 'label' => 'FDA Certificate of Product Registration (for Drugs and Meds) / Certificate of Medical Devices Registration (for Medical Supplies, Equipment and Instruments)', 'required' => false, 'maps_to' => 'fda_cpr'],
+                    ['key' => 'fda_lto', 'label' => 'FDA License to Operate (for Drugs and Meds, Medical Supplies, Equipments and Instruments)', 'required' => false, 'maps_to' => 'fda_lto'],
+                    ['key' => 'itr', 'label' => 'Annual Income / Business Tax Return (for ABC of 500,000 and above)', 'required' => true, 'maps_to' => 'itr'],
+                    ['key' => 'oss', 'label' => 'Omnibus Sworn Statement (for ABC above 50,000)', 'required' => true, 'maps_to' => 'oss'],
+                    ['key' => 'purchase_request', 'label' => 'Purchase Request (PR)', 'required' => true, 'maps_to' => 'purchase_request'],
+                    ['key' => 'caf', 'label' => 'Certification as to Availability of Funds (CAF)', 'required' => true, 'maps_to' => 'caf'],
+                    ['key' => 'philgeps_posting_award', 'label' => 'PhilGEPS Posting of Award (for ABC above 50,000)', 'required' => true, 'maps_to' => 'philgeps_award_posting'],
+                    ['key' => 'certification_svp', 'label' => 'Certification for Small Value Procurement', 'required' => true, 'maps_to' => 'certification_svp'],
+                    ['key' => 'ntp_unsigned', 'label' => 'Notice to Proceed (Unsigned)', 'required' => true, 'maps_to' => null],
+                    ['key' => 'noa_signed', 'label' => 'Notice of Award (Signed)', 'required' => true, 'maps_to' => 'noa_signed'],
+                ],
+            ],
+            'small_value_r2' => [
+                'family' => 'small_value',
+                'label' => 'Checklist for Alternative Procurement: Small Value',
+                'form_no' => 'ZCMC-F-ACCTG-06-C',
+                'revision' => '2',
+                'effectivity' => 'June 22, 2023',
+                'effective_from' => '2023-06-22',
+                'footnote' => 'Updated 2016 Revised IRR of RA No. 9184 (as of 15 April 2023); Manual of Procedures for the Procurement of Good and Services.',
+                'items' => [
+                    ['key' => 'purchase_order', 'label' => 'Purchase Order (PO)', 'required' => true, 'maps_to' => 'po_conformed'],
+                    ['key' => 'burs_obr', 'label' => 'BUR\'s / OBR\'s', 'required' => true, 'maps_to' => 'burs_obr'],
+                    ['key' => 'bac_resolution', 'label' => 'BAC Resolution', 'required' => true, 'maps_to' => 'bac_resolution'],
+                    ['key' => 'abstract_of_quotations', 'label' => 'Abstract of Quotations', 'required' => true, 'maps_to' => 'abstract_of_quotations'],
+                    ['key' => 'evaluation', 'label' => 'Evaluation (if not the lowest bidder / tie bids)', 'required' => false, 'maps_to' => 'evaluation'],
+                    ['key' => 'price_quotations', 'label' => 'Price Quotations with validation', 'required' => true, 'maps_to' => 'price_quotations'],
+                    ['key' => 'document_request_list', 'label' => 'Document Request List (at least 3 suppliers)', 'required' => true, 'maps_to' => 'document_request_list'],
+                    ['key' => 'philgeps_cert', 'label' => 'PhilGEPS Registration Number', 'required' => true, 'maps_to' => 'philgeps_cert'],
+                    ['key' => 'philgeps_posting_itb', 'label' => 'PhilGEPS posting of Invitation to Bid', 'required' => true, 'maps_to' => 'philgeps_posting_itb'],
+                    ['key' => 'website_posting_itb', 'label' => 'Website posting of Invitation to Bid', 'required' => true, 'maps_to' => 'website_posting_itb'],
+                    ['key' => 'mayors_permit', 'label' => 'Mayor\'s / Business Permit (in cases where permits are expired, old permit and receipt for renewal)', 'required' => true, 'maps_to' => 'mayors_permit'],
+                    ['key' => 'fda_cpr', 'label' => 'FDA Certificate of Product Registration / Certificate of Medical Devices Registration (if applicable)', 'required' => false, 'maps_to' => 'fda_cpr'],
+                    ['key' => 'fda_lto', 'label' => 'FDA License to Operate (if applicable)', 'required' => false, 'maps_to' => 'fda_lto'],
+                    ['key' => 'itr', 'label' => 'Annual Income Tax Return (above 500,000 php)', 'required' => true, 'maps_to' => 'itr'],
+                    ['key' => 'oss', 'label' => 'Omnibus Sworn Statements (above 50,000 php)', 'required' => true, 'maps_to' => 'oss'],
+                    ['key' => 'purchase_request', 'label' => 'Purchase Request (PR)', 'required' => true, 'maps_to' => 'purchase_request'],
+                    ['key' => 'caf', 'label' => 'Certification as to Availability of Funds (CAF)', 'required' => true, 'maps_to' => 'caf'],
+                    ['key' => 'philgeps_posting_award', 'label' => 'PhilGEPS Posting of Award', 'required' => true, 'maps_to' => 'philgeps_award_posting'],
+                    ['key' => 'ntp_unsigned', 'label' => 'Notice to Proceed (Unsigned)', 'required' => true, 'maps_to' => null],
+                    ['key' => 'noa_signed', 'label' => 'Notice of Award (Signed)', 'required' => true, 'maps_to' => 'noa_signed'],
+                ],
+            ],
         ],
     ],
 
@@ -870,6 +999,8 @@ return [
             'dv_review_created' => 'Payment review started',
             'dv_review_saved' => 'Supplier checklist saved',
             'po_checklist_saved' => 'PO checklist saved',
+            'po_checklist_form_changed' => 'PO checklist form changed',
+            'po_checklist_remarks_saved' => 'PO checklist remarks saved',
             'dv_override_recorded' => 'Override recorded',
             'dv_generated' => 'DV generated',
             'dv_updated' => 'DV edited',

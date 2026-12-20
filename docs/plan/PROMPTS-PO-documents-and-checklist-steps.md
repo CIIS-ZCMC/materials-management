@@ -1,6 +1,6 @@
 # PROMPTS 4.8a to 4.8g: send back to Procurement, PO checklist, checklist lists, page marking, extra uploads, payment review
 
-Written 2026-12-17 after the MMS Head's suggestions; REVISED 2026-12-18 after a talk with an MMS staff member of the DV Team and three real scanned checklists (see "What changed on 2026-12-18" and the Appendix). 4.8a and 4.8b are DONE (2026-12-17). 4.8c to 4.8f are not built; 4.8g and 4.8h are optional. Use ONE new chat per step, in this order: 4.8c, 4.8d, 4.8e, 4.8f. The next free decision number is 77 (check CONTEXT.md first).
+Written 2026-12-17 after the MMS Head's suggestions; REVISED 2026-12-18 after a talk with an MMS staff member of the DV Team and three real scanned checklists (see "What changed on 2026-12-18" and the Appendix). 4.8a and 4.8b are DONE (2026-12-17) and 4.8c is DONE (2026-12-20, CONTEXT decision 77; the next free decision number is 78). 4.8d to 4.8f are not built; 4.8g and 4.8h are optional. Use ONE new chat per step, in this order: 4.8c, 4.8d, 4.8e, 4.8f. Check CONTEXT.md for the next free decision number first.
 
 All remaining steps share these rules (they are repeated inside each prompt):
 - The MMS Head's questions are still unanswered (file `MMS-Questions-PO-Workflow-Changes.docx`), and the new questions at the end of this file too. Everything below is PROVISIONAL: keep each choice in config or one small place, tell the user which defaults you chose, and add them to "Assumptions to confirm" in CONTEXT.md.
@@ -86,7 +86,7 @@ Give complete files in the project folder structure in ONE zip, exact PowerShell
 
 ---
 
-## Step 4.8c: The Procurement checklist lists (left half of the office forms) and the paper kinds
+## Step 4.8c: The Procurement checklist lists (left half of the office forms) and the paper kinds - DONE 2026-12-20
 
 ### Attach
 - Everything `findstr /s /i /m "PoChecklist" app\*.php resources\js\*.tsx tests\*.php` lists, `app/Support/PaymentReadinessRule.php`, `app/Services/PaymentReviewService.php`

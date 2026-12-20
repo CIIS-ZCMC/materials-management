@@ -27,6 +27,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $pr_no
  * @property string|null $caf_no
  * @property string|null $mode_of_procurement
+ * @property string|null $procurement_form
+ * @property string|null $checklist_remarks
  * @property string|null $remarks
  * @property PurchaseOrderSource $source
  * @property string|null $external_id

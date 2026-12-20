@@ -38,7 +38,7 @@ enum PoDocumentType: string
     {
         return PoDocumentChecklist::label($this->value) ?? match ($this) {
             self::PoBundle => 'PO Bundle',
-            self::SupplierDocumentChecklist => 'Supplier Document Checklist',
+            self::SupplierDocumentChecklist => 'Procurement Checklist (scanned form)',
             self::DeliveryReceipt => 'DR',
             self::OfficialReceipt => 'OR',
             self::Iar => 'IAR',

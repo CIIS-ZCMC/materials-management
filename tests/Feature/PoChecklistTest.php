@@ -22,6 +22,8 @@ use App\Support\NextStepRule;
 
 /*
 | Step 4.8b: the supplier papers checklist of a PO. Helper names start with "pochk_".
+| Step 4.8c: the PO list is now the Procurement checklist, so the first paper is "purchase_order"; the payment review
+| line it fills (through maps_to) is still "po_conformed".
 */
 
 beforeEach(function () {
@@ -144,14 +146,14 @@ function pochk_status(string $status): PurchaseOrder
     return PurchaseOrder::factory()->create(['status' => $status]);
 }
 
-function pochk_save(User $user, PurchaseOrder $po, string $state, string $key = 'po_conformed', ?string $reason = null)
+function pochk_save(User $user, PurchaseOrder $po, string $state, string $key = 'purchase_order', ?string $reason = null)
 {
     return test()->actingAs($user)->put("/purchase-orders/{$po->id}/checklist", ['items' => [['key' => $key, 'state' => $state]], 'reason' => $reason]);
 }
 
 function pochk_row(PurchaseOrder $po): PoChecklistItem
 {
-    return PoChecklistItem::query()->where('purchase_order_id', $po->id)->where('item_key', 'po_conformed')->firstOrFail();
+    return PoChecklistItem::query()->where('purchase_order_id', $po->id)->where('item_key', 'purchase_order')->firstOrFail();
 }
 
 it('lets Procurement mark a draft and the Reviewer correct it, keeping both', function () {

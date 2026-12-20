@@ -333,6 +333,7 @@ class PaymentReviewService
                 }
 
                 $snapshot = PaymentReadinessRule::checklistSnapshot($po);
+                // Step 4.8c: the PO's Procurement checklist fills the payment lines it maps to (maps_to).
                 $poMarks = app(PoChecklistService::class)->finalMarks($po, $snapshot['items']);
 
                 $review = new PaymentReview;

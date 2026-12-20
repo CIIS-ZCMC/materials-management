@@ -16,6 +16,7 @@ use App\Models\IarNumber;
 use App\Models\IarSeries;
 use App\Models\Item;
 use App\Models\ItemCategory;
+use App\Models\PoChecklistItem;
 use App\Models\PoDocument;
 use App\Models\PoScheduleItem;
 use App\Models\PurchaseOrder;
@@ -25,7 +26,10 @@ use App\Models\Supplier;
 use App\Models\TerminationRequest;
 use App\Models\Unit;
 use App\Models\User;
+use App\Services\PoConsolidatedPdfService;
+use App\Support\Audit;
 use App\Support\DueDate;
+use App\Support\PoChecklistForm;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -38,7 +42,7 @@ use Illuminate\Support\Str;
  * Run it after SupplierSeeder, CatalogSeeder and DummyUserSeeder.
  * Skips itself when purchase orders already exist (use migrate:fresh --seed).
  *
- * 60 POs shaped like the sample sheet, over all 8 statuses, with due dates in
+ * 100 POs shaped like the sample sheet (60 until 2026-12-18), over all 8 statuses, with due dates in
  * the past and the future so overdue and past-grace cases can be tested later.
  * Status and closed_at are written directly because this is seed data; real
  * changes go through StatusTransition::apply().
@@ -58,7 +62,7 @@ use Illuminate\Support\Str;
  *   cancelled / terminated    a finalized request with the matching outcome (the 8.1b columns, filled the simple way)
  * Dates follow the request: received a few days after the due date, then verified, sent and decided on the next days.
  *
- * Step 8.2a: DELIVERIES (demo data only). Every verified PO is given one of the DELIVERY_SCENARIOS in turn, so the screens that
+ * Step 8.2a: DELIVERIES (demo data only). Every verified PO is given one of the DELIVERY_SCENARIOS in turn (ten, 2026-12-18: also one fully delivered in a single delivery and one with two partial deliveries), so the screens that
  * depend on delivered goods have something to show: a PO with nothing delivered, a delivery still "For uploading", a
  * delivery with complete documents but no quantities yet, a partly delivered PO, a fully delivered PO (two deliveries), a voided
  * delivery next to a real one, and a partly delivered PO with a replacement request. The POs "for termination approval" and
@@ -67,6 +71,18 @@ use Illuminate\Support\Str;
  * the delivered rows, and (when complete) small dummy PDFs for DR, IAR and OR on the private disk. Written directly because this
  * is seed data; real changes go through DeliveryService, DeliveryItemService and ReplacementRequestService.
  * Nothing is paid: no payment review or DV is seeded, so a fully delivered PO stays open.
+ *
+ * Step 4.8 (2026-12-18): what PROCUREMENT did on every PO, so the PO pages have something to show from the first screen.
+ *   - Documents: every PO except the drafts "not emailed yet" gets a dummy PO Bundle (2 to 4 pages, uploaded by Dummy Procurement);
+ *     some also get a Supplier Document Checklist or a Supporting Document, and some uploaded or returned POs also carry a VOIDED
+ *     wrong file with its reason. The files are real small PDFs on the private disk; the combined PDF is then built the normal way
+ *     (PoConsolidatedPdfService, needs qpdf; when qpdf is missing the PO just shows "not built yet" and Rebuild works later).
+ *   - History: a "Draft to Uploaded" entry (and "Uploaded to Verified" where it applies) for every submitted PO; every returned PO
+ *     (status escalated, now "Returned to Procurement") has the Reviewer's reason and what needs correcting, dated now, so Dummy
+ *     Procurement sees "PO returned to you" in What's new.
+ *   - Supplier papers checklist (step 4.8b): marked by Procurement on draft, uploaded, returned, verified and termination POs. Every
+ *     fifth is left half-marked (the soft "x of y required marked"), some uploaded POs have a paper the Reviewer changed to Missing,
+ *     some verified POs have a paper that Procurement updated after verification (with its reason).
  *
  * Due-date bands are approximate: with term_counting = "working" the due date
  * can land a day or two before the band's target.
@@ -77,24 +93,25 @@ use Illuminate\Support\Str;
  */
 class PurchaseOrderSeeder extends Seeder
 {
-    /** status => [due-date band => how many POs]. 60 in total. */
+    /** status => [due-date band => how many POs]. 100 in total. */
     private const PLAN = [
-        'draft' => ['none' => 4, 'due_in_10_45' => 2],
-        'uploaded' => ['due_in_10_45' => 3, 'due_in_1_3' => 2, 'late_1_3' => 1, 'late_12_60' => 2],
-        'escalated' => ['due_in_10_45' => 2, 'due_in_1_3' => 1, 'late_12_60' => 1],
+        'draft' => ['none' => 5, 'due_in_10_45' => 3],
+        'uploaded' => ['due_in_10_45' => 5, 'due_in_1_3' => 3, 'late_1_3' => 2, 'late_4_7' => 1, 'late_12_60' => 3],
+        'escalated' => ['due_in_10_45' => 3, 'due_in_1_3' => 2, 'late_1_3' => 1, 'late_12_60' => 2],
         'verified' => [
-            'due_in_10_45' => 7, 'due_in_1_3' => 4, 'due_today' => 2,
-            'late_1_3' => 3, 'late_4_7' => 3, 'late_12_60' => 6, 'none' => 3,
+            'due_in_10_45' => 12, 'due_in_1_3' => 6, 'due_today' => 3,
+            'late_1_3' => 5, 'late_4_7' => 5, 'late_12_60' => 9, 'none' => 7,
         ],
-        'for_termination_approval' => ['late_12_60' => 4],
-        'for_termination' => ['late_12_60' => 3],
-        'cancelled' => ['due_in_10_45' => 1, 'late_1_3' => 1, 'late_12_60' => 2],
-        'terminated' => ['late_12_60' => 3],
+        'for_termination_approval' => ['late_12_60' => 6],
+        'for_termination' => ['late_12_60' => 5],
+        'cancelled' => ['due_in_10_45' => 2, 'late_1_3' => 2, 'late_12_60' => 3],
+        'terminated' => ['late_12_60' => 5],
     ];
 
     /** Step 8.2a: what a verified PO gets, in turn (see the class comment). */
     private const DELIVERY_SCENARIOS = [
         'none', 'uploading', 'awaiting_items', 'partial', 'full_two', 'partial_voided', 'partial_replacement', 'none',
+        'full_one', 'partial_two',
     ];
 
     private const INSPECTOR_POSITIONS = ['Pharmacist II', 'Medical Technologist III', 'Nurse III', 'Engineer II', 'Supply Officer II'];
@@ -107,7 +124,10 @@ class PurchaseOrderSeeder extends Seeder
     ];
 
     /** Donation and contract style numbers (no PO date, emailed date or term in the sheet). */
-    private const SPECIAL_NUMBERS = ['DRF NO. 2026-11-901', 'DRF NO. 2026-11-902', 'CONTRACT 26-001'];
+    private const SPECIAL_NUMBERS = [
+        'DRF NO. 2026-11-901', 'DRF NO. 2026-11-902', 'CONTRACT 26-001',
+        'DRF NO. 2026-12-903', 'DRF NO. 2026-12-904', 'CONTRACT 26-002', 'CONTRACT 26-003',
+    ];
 
     /** BizBox lines that are not in our catalog: description => [category name, unit name, unit price]. */
     private const BIZBOX_LINES = [
@@ -152,6 +172,25 @@ class PurchaseOrderSeeder extends Seeder
     ];
 
     private ?User $reviewer = null;
+
+    /** Step 4.8: Dummy Procurement (uploads the PO documents and marks the checklist). Falls back to the reviewer. */
+    private ?User $procurement = null;
+
+    /** Step 4.8: [reason, what needs correcting] a returned PO gets, in turn (decision 75). */
+    private const RETURN_REASONS = [
+        ['Wrong supplier on the PO, please correct it.', ['details']],
+        ['The BUR / OBR is missing from the PO Bundle.', ['documents']],
+        ['Quantities do not match the signed PO and a page is missing.', ['details', 'documents']],
+        ['The uploaded file is not the signed PO. Please replace it.', ['documents']],
+        ['Please check this PO again.', []],
+    ];
+
+    /** Step 4.8: how many dummy PO files were made, how many returned POs, and how many combined PDFs could not be built. */
+    private int $poFilesMade = 0;
+
+    private int $returnsSeen = 0;
+
+    private int $combinedFailed = 0;
 
     /** Step 8.2a: the Encoder (records deliveries). Falls back to the reviewer. */
     private ?User $encoder = null;
@@ -198,6 +237,7 @@ class PurchaseOrderSeeder extends Seeder
         $this->unitIds = Unit::query()->pluck('id', 'name');
         $this->reviewer = User::query()->where('employee_no', 'DUMMY-0003')->first() ?? User::query()->first();
         $this->encoder = User::query()->where('employee_no', 'DUMMY-0004')->first() ?? $this->reviewer;
+        $this->procurement = User::query()->where('employee_no', 'DUMMY-0002')->first() ?? $this->reviewer;
 
         $n = 0;
         foreach (self::PLAN as $status => $bands) {
@@ -208,7 +248,11 @@ class PurchaseOrderSeeder extends Seeder
             }
         }
 
-        $this->command?->info("Fake purchase orders seeded: {$n}, deliveries: {$this->deliveriesMade}");
+        $this->command?->info("Fake purchase orders seeded: {$n}, deliveries: {$this->deliveriesMade}, PO files: {$this->poFilesMade}");
+
+        if ($this->combinedFailed > 0) {
+            $this->command?->warn("{$this->combinedFailed} combined PDFs could not be built (is qpdf installed?). Use Rebuild on the Documents tab later.");
+        }
     }
 
     private function createPurchaseOrder(int $n, PurchaseOrderStatus $status, string $band): void
@@ -282,8 +326,14 @@ class PurchaseOrderSeeder extends Seeder
             $this->createSplit($po);
         }
 
+        // Step 4.8: Procurement's side first (documents, history, checklist), then the later steps add their own files.
+        $this->createProcurementDocuments($po, $status, $poDate, $n, $band);
+        $this->createHistory($po, $status, $poDate, $n);
+        $this->createChecklist($po, $status, $poDate, $n);
+
         $this->createTermination($po, $status, $due);
         $this->createDeliveries($po, $status, $poDate, $n);
+        $this->buildCombinedPdf($po);
 
         if ($withExtension) {
             $po->extensions()->create([
@@ -475,6 +525,219 @@ class PurchaseOrderSeeder extends Seeder
         return ['specifications' => fake()->randomElement([null, 'Standard quality, new and unused'])];
     }
 
+    // ---- step 4.8: what Procurement did -----------------------------------------------------------
+
+    /** Dummy PO Bundle (and sometimes more files) uploaded by Procurement; see the class comment. */
+    private function createProcurementDocuments(PurchaseOrder $po, PurchaseOrderStatus $status, ?Carbon $poDate, int $n, string $band): void
+    {
+        if ($this->procurement === null || ($status === PurchaseOrderStatus::Draft && $band === 'none')) {
+            return;
+        }
+
+        $at = $this->submittedAt($poDate)->setTime(8, fake()->numberBetween(0, 59));
+        $slug = Str::slug($po->po_number) ?: 'po';
+
+        // A wrong file that was voided with a reason (only possible once submitted), then the right one.
+        $voidedFirst = ($status === PurchaseOrderStatus::Escalated && $n % 2 === 0)
+            || ($status === PurchaseOrderStatus::Uploaded && $n % 4 === 0);
+
+        if ($voidedFirst) {
+            $this->makePoFile($po, 'po_bundle', "{$slug}-wrong-file.pdf", 1, $at, 'Wrong file, the signed PO was not in it.');
+            $at = $at->copy()->addMinutes(3);
+        }
+
+        $this->makePoFile($po, 'po_bundle', "{$slug}-PO-Bundle.pdf", fake()->numberBetween(2, 4), $at->copy()->addMinutes(2));
+
+        if ($n % 3 === 0) {
+            $this->makePoFile($po, 'supplier_document_checklist', "{$slug}-supplier-checklist.pdf", 2, $at->copy()->addMinutes(2));
+        }
+
+        if ($n % 5 === 0) {
+            $this->makePoFile($po, 'supporting_document', "{$slug}-supplier-letter.pdf", 1, $at->copy()->addMinutes(2));
+        }
+    }
+
+    /** One dummy PO file (several pages) on the private disk and its po_documents row. A voided one carries its reason. */
+    private function makePoFile(PurchaseOrder $po, string $type, string $name, int $pages, CarbonInterface $at, ?string $voidReason = null): void
+    {
+        $label = strtoupper(str_replace('_', ' ', $type));
+        $path = 'po-documents/'.$po->id.'/'.Str::uuid().'.pdf';
+        $pdf = $this->tinyPdf("DEMO {$label} - PO {$po->po_number}", $pages);
+
+        Storage::disk('local')->put($path, $pdf);
+
+        $this->documentOrder[$po->id] = ($this->documentOrder[$po->id] ?? 0) + 1;
+
+        $document = new PoDocument;
+        $document->forceFill([
+            'purchase_order_id' => $po->id,
+            'delivery_id' => null,
+            'type' => $type,
+            'original_name' => $name,
+            'stored_path' => $path,
+            'original_path' => null,
+            'mime' => 'application/pdf',
+            'size_bytes' => strlen($pdf),
+            'uploaded_by' => $this->procurement->id,
+            'sort_order' => $this->documentOrder[$po->id],
+            'page_count' => $pages,
+            'status' => $voidReason === null ? 'active' : 'void',
+            'void_reason' => $voidReason,
+            'voided_by' => $voidReason === null ? null : $this->procurement->id,
+            'voided_at' => $voidReason === null ? null : $at->copy()->addMinutes(1),
+            'created_at' => $at,
+            'updated_at' => $at,
+        ])->save();
+
+        $this->poFilesMade++;
+    }
+
+    /** When Procurement submitted the PO: the PO date, but never in the future. */
+    private function submittedAt(?Carbon $poDate): Carbon
+    {
+        $at = ($poDate ?? Carbon::today()->subDays(3))->copy();
+
+        return $at->gt(Carbon::today()) ? Carbon::today()->copy() : $at;
+    }
+
+    /**
+     * The History of the PO: submitted (and verified) entries dated back to the PO date; a returned PO also gets the Reviewer's
+     * reason and what needs correcting, dated now. Written with Audit::log because this is seed data (no real status change).
+     */
+    private function createHistory(PurchaseOrder $po, PurchaseOrderStatus $status, ?Carbon $poDate, int $n): void
+    {
+        if ($this->procurement === null || $this->reviewer === null || $status === PurchaseOrderStatus::Draft) {
+            return;
+        }
+
+        $submitted = $this->submittedAt($poDate)->setTime(9, 5);
+        $documents = PoDocument::query()->where('purchase_order_id', $po->id)->where('status', 'active')->count();
+
+        $this->logStatus($po, 'Draft', 'Uploaded', $this->procurement, $submitted, null, $documents > 0 ? ['documents' => $documents] : []);
+
+        if ($status === PurchaseOrderStatus::Escalated) {
+            [$reason, $needs] = self::RETURN_REASONS[$this->returnsSeen++ % count(self::RETURN_REASONS)];
+
+            $this->logStatus($po, 'Uploaded', 'Returned to Procurement', $this->reviewer, now()->subMinutes(5 + $this->returnsSeen), $reason, $needs === [] ? [] : ['needs' => $needs]);
+
+            return;
+        }
+
+        if ($status !== PurchaseOrderStatus::Uploaded) {
+            $this->logStatus($po, 'Uploaded', 'Verified', $this->reviewer, $submitted->copy()->addDay()->min(now())->setTime(14, 20));
+        }
+    }
+
+    /** @param  array<string, mixed>  $extra */
+    private function logStatus(PurchaseOrder $po, string $from, string $to, User $causer, CarbonInterface $when, ?string $reason = null, array $extra = []): void
+    {
+        $activity = Audit::log(
+            event: 'status_changed',
+            subject: $po,
+            description: "Status changed: {$po->po_number} ({$from} to {$to})",
+            old: ['status' => $from],
+            new: ['status' => $to],
+            reason: $reason,
+            extra: $extra,
+            causer: $causer,
+            log: 'po',
+        );
+
+        $activity?->forceFill(['created_at' => $when, 'updated_at' => $when])->save();
+    }
+
+    /**
+     * The supplier papers checklist (step 4.8b) as Procurement marked it; see the class comment for the variations.
+     * Written directly because this is seed data; real saves go through PoChecklistService.
+     */
+    private function createChecklist(PurchaseOrder $po, PurchaseOrderStatus $status, ?Carbon $poDate, int $n): void
+    {
+        $marks = in_array($status, [
+            PurchaseOrderStatus::Draft, PurchaseOrderStatus::Uploaded, PurchaseOrderStatus::Escalated, PurchaseOrderStatus::Verified,
+            PurchaseOrderStatus::ForTerminationApproval, PurchaseOrderStatus::ForTermination,
+        ], true);
+
+        if (! $marks || $this->procurement === null || $this->reviewer === null) {
+            return;
+        }
+
+        if ($status === PurchaseOrderStatus::Draft && ($po->documents()->doesntExist() || $n % 2 !== 0)) {
+            return;
+        }
+
+        $items = PoChecklistForm::resolve($po->fresh())['items'];
+        $incomplete = $status === PurchaseOrderStatus::Draft || $n % 5 === 0;
+        $count = $incomplete ? (int) ceil(count($items) * 0.6) : count($items);
+        $at = $this->submittedAt($poDate)->setTime(8, 45);
+        $rows = [];
+
+        foreach (array_slice($items, 0, $count) as $item) {
+            $row = new PoChecklistItem;
+            $row->forceFill([
+                'purchase_order_id' => $po->id,
+                'item_key' => $item['key'],
+                'label' => mb_substr($item['label'], 0, 200),
+                'state' => $item['required'] ? 'ok' : 'na',
+                'set_by' => $this->procurement->id,
+                'set_at' => $at,
+                'created_at' => $at,
+                'updated_at' => $at,
+            ]);
+            $rows[] = $row;
+        }
+
+        $required = array_values(array_filter($rows, fn (PoChecklistItem $row) => $row->state === 'ok'));
+
+        // The Reviewer found a required paper missing in the bundle (a returned PO, or some uploaded ones).
+        if ($required !== [] && ($status === PurchaseOrderStatus::Escalated || ($status === PurchaseOrderStatus::Uploaded && $n % 4 === 0))) {
+            $required[0]->forceFill([
+                'review_state' => 'missing',
+                'review_note' => 'Not found in the PO Bundle',
+                'reviewed_by' => $this->reviewer->id,
+                'reviewed_at' => $at->copy()->addHour()->min(now()),
+            ]);
+        }
+
+        if ($status === PurchaseOrderStatus::Verified) {
+            // A paper Procurement said would come with the delivery.
+            if ($n % 6 === 0 && count($required) > 1) {
+                $required[1]->forceFill(['state' => 'missing', 'note' => 'The supplier will bring it with the delivery']);
+            }
+
+            // A paper updated after verification: the Reviewer's mark was replaced, and the reason is kept.
+            if ($n % 9 === 0 && $required !== []) {
+                $required[0]->forceFill([
+                    'reviewed_by' => $this->reviewer->id,
+                    'reviewed_at' => $at->copy()->addHour()->min(now()),
+                    'last_reason' => 'The supplier sent it after the PO was verified.',
+                    'set_at' => $at->copy()->addDays(2)->min(now()),
+                ]);
+            }
+        }
+
+        foreach ($rows as $row) {
+            $row->save();
+        }
+    }
+
+    /** Builds the combined PDF the normal way (needs qpdf). A failure is counted and the PO shows "not built yet". */
+    private function buildCombinedPdf(PurchaseOrder $po): void
+    {
+        if (! PoDocument::query()->where('purchase_order_id', $po->id)->where('status', 'active')->exists()) {
+            return;
+        }
+
+        try {
+            app(PoConsolidatedPdfService::class)->rebuild($po->fresh());
+
+            if ($po->fresh()->consolidated_stale) {
+                $this->combinedFailed++;
+            }
+        } catch (\Throwable) {
+            $this->combinedFailed++;
+        }
+    }
+
     // ---- step 8.2a: deliveries -----------------------------------------------------------------
 
     /** Picks the scenario of this PO (see the class comment) and builds it. */
@@ -524,6 +787,23 @@ class PurchaseOrderSeeder extends Seeder
 
                 break;
 
+            case 'full_one':
+                // The whole order in ONE delivery: fully delivered (nothing is paid, so the PO stays open).
+                $this->makeDelivery($po, $firstDate, DeliveryStatus::Complete, $this->shares($lines, 'full'), ['dr', 'iar', 'or']);
+
+                break;
+
+            case 'partial_two':
+                // Two partial deliveries (a third of every line each): delivered but not complete.
+                $this->makeDelivery($po, $firstDate, DeliveryStatus::Complete, $this->shares($lines, 'third'), ['dr', 'iar', 'or']);
+                $more = $this->shares($lines, 'third');
+
+                if ($more !== []) {
+                    $this->makeDelivery($po, $secondDate, DeliveryStatus::Complete, $more, ['dr', 'iar', 'or']);
+                }
+
+                break;
+
             case 'full_two':
                 $this->makeDelivery($po, $firstDate, DeliveryStatus::Complete, $this->shares($lines, 'first_half'), ['dr', 'iar', 'or']);
                 $rest = $this->shares($lines, 'second_half');
@@ -559,6 +839,8 @@ class PurchaseOrderSeeder extends Seeder
             $quantity = match ($kind) {
                 'first_half' => (int) ceil($ordered / 2),
                 'second_half' => $ordered - (int) ceil($ordered / 2),
+                'full' => $ordered,
+                'third' => (int) floor($ordered / 3),
                 default => min(max(1, (int) floor($ordered * fake()->randomFloat(2, 0.3, 0.6))), $ordered - 1),
             };
 
@@ -829,26 +1111,36 @@ class PurchaseOrderSeeder extends Seeder
         return $from->copy()->addDays($days > 0 ? fake()->numberBetween(0, $days) : 0);
     }
 
-    /** A valid one-page A4 PDF with one line of text (enough for the viewer and for qpdf). */
-    private function tinyPdf(string $text): string
+    /** A valid A4 PDF with one line of text on each page (enough for the viewer and for qpdf). */
+    private function tinyPdf(string $text, int $pages = 1): string
     {
         $text = str_replace(['\\', '(', ')'], ' ', $text);
-        $stream = "BT /F1 14 Tf 56 780 Td ({$text}) Tj ET";
+        $pages = max(1, $pages);
+        $font = 3 + 2 * $pages;
 
-        $objects = [
-            '<< /Type /Catalog /Pages 2 0 R >>',
-            '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
-            '<< /Length '.strlen($stream)." >>\nstream\n{$stream}\nendstream",
-            '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-        ];
+        // 1 catalog, 2 page list, then (page, content) for every page, then the font.
+        $kids = [];
+        $objects = [1 => '<< /Type /Catalog /Pages 2 0 R >>'];
+
+        for ($i = 0; $i < $pages; $i++) {
+            $page = 3 + 2 * $i;
+            $kids[] = "{$page} 0 R";
+            $stream = 'BT /F1 14 Tf 56 780 Td ('.$text.' - page '.($i + 1).' of '.$pages.') Tj ET';
+
+            $objects[$page] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ".($page + 1)." 0 R /Resources << /Font << /F1 {$font} 0 R >> >> >>";
+            $objects[$page + 1] = '<< /Length '.strlen($stream)." >>\nstream\n{$stream}\nendstream";
+        }
+
+        $objects[2] = '<< /Type /Pages /Kids ['.implode(' ', $kids)."] /Count {$pages} >>";
+        $objects[$font] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
+        ksort($objects);
 
         $pdf = "%PDF-1.4\n";
         $offsets = [];
 
-        foreach ($objects as $i => $body) {
-            $offsets[$i + 1] = strlen($pdf);
-            $pdf .= ($i + 1)." 0 obj\n{$body}\nendobj\n";
+        foreach ($objects as $id => $body) {
+            $offsets[$id] = strlen($pdf);
+            $pdf .= "{$id} 0 obj\n{$body}\nendobj\n";
         }
 
         $xref = strlen($pdf);
@@ -893,8 +1185,9 @@ class PurchaseOrderSeeder extends Seeder
 
     private function finalDue(Carbon $emailed, int $term, int $extraDays): Carbon
     {
-        $due = DueDate::fromTerm($emailed, $term);
+        $due = DueDate::fromTerm($emailed, $term) ?? $emailed;
+        $finalDue = $extraDays > 0 ? DueDate::extend($due, $extraDays) : $due;
 
-        return $extraDays > 0 ? DueDate::extend($due, $extraDays) : $due;
+        return Carbon::instance($finalDue ?? $due);
     }
 }
