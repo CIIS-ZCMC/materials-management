@@ -473,7 +473,7 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                             <PoDocumentsPanel poId={po.id} isDraft={po.status.value === 'draft'} isReturned={po.status.value === 'escalated'} documents={po.documents} />
                         </div>
                         <div className="order-first xl:sticky xl:top-4 xl:order-last xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto xl:rounded-xl">
-                            <PoChecklistPanel poId={po.id} checklist={po.checklist} />
+                            <PoChecklistPanel poId={po.id} checklist={po.checklist} sections={po.documents.sections} />
                         </div>
                     </div>
                 )}

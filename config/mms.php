@@ -266,6 +266,10 @@ return [
     'documents' => [
         'checklist_is_sample' => true,
 
+        // Step 4.8d (PROVISIONAL): a PO file with MORE pages than this and no page marks shows the hint "Mark what is inside?".
+        // A hint only: marking is optional and never blocks anything.
+        'contents_hint_pages' => 10,
+
         'delivery_in_pdf' => env('MMS_DELIVERY_IN_PDF', 'on_upload'),
 
         'types' => [

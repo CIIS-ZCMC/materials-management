@@ -8,6 +8,7 @@ use App\Http\Requests\UploadPoDocumentRequest;
 use App\Http\Requests\VoidPoDocumentRequest;
 use App\Models\Delivery;
 use App\Models\PoDocument;
+use App\Models\PoDocumentSection;
 use App\Models\PurchaseOrder;
 use App\Services\PoConsolidatedPdfService;
 use App\Services\PoDocumentService;
@@ -87,9 +88,11 @@ class PoDocumentController extends Controller
         $this->ensureBelongs($purchaseOrder, $document);
         Gate::authorize('removeDocument', $purchaseOrder);
 
+        $marked = $this->hasPageMarks($document);
+
         $this->documents->remove($purchaseOrder, $document, $request->user());
 
-        return $this->afterChange($purchaseOrder, 'The file was removed.');
+        return $this->afterChange($purchaseOrder, 'The file was removed.'.($marked ? ' Its page marks were removed too.' : ''));
     }
 
     /** Move a file one place up or down. Who may, and at which PO status: PoDocumentRule::REORDER (step 4.2d). */
@@ -110,15 +113,19 @@ class PoDocumentController extends Controller
     {
         $this->ensureBelongs($purchaseOrder, $document);
 
+        $marked = $this->hasPageMarks($document);
+
         $this->documents->void($purchaseOrder, $document, (string) $request->validated('reason'), $request->user());
 
-        return $this->afterChange($purchaseOrder, 'The document was voided. Its pages are no longer in the combined PDF.');
+        return $this->afterChange($purchaseOrder, 'The document was voided. Its pages are no longer in the combined PDF.'.($marked ? ' Its page marks were removed.' : ''));
     }
 
     /** Replace a wrong document: void it with a reason and put the new file in its place. */
     public function replace(ReplacePoDocumentRequest $request, PurchaseOrder $purchaseOrder, PoDocument $document): RedirectResponse
     {
         $this->ensureBelongs($purchaseOrder, $document);
+
+        $marked = $this->hasPageMarks($document);
 
         $this->documents->replace(
             $purchaseOrder,
@@ -128,7 +135,7 @@ class PoDocumentController extends Controller
             $request->user(),
         );
 
-        return $this->afterChange($purchaseOrder, 'The document was replaced. The new file is in the same place in the combined PDF.');
+        return $this->afterChange($purchaseOrder, 'The document was replaced. The new file is in the same place in the combined PDF.'.($marked ? ' The old file\'s page marks were removed; mark what is inside the new file if needed.' : ''));
     }
 
     /** "Rebuild combined PDF": a retry after a failed rebuild. Repeatable and harmless, at any PO status. */
@@ -193,6 +200,12 @@ class PoDocumentController extends Controller
         }
 
         return $this->back($purchaseOrder, $message);
+    }
+
+    /** Step 4.8d: whether the file has page marks (they are removed when it is removed, voided or replaced). */
+    private function hasPageMarks(PoDocument $document): bool
+    {
+        return PoDocumentSection::query()->where('po_document_id', $document->getKey())->exists();
     }
 
     private function back(PurchaseOrder $purchaseOrder, string $message): RedirectResponse

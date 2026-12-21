@@ -7,6 +7,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { goToCombinedPage } from '@/components/purchase-orders/po-page-ranges';
+import type { PaperContent, SectionsData } from '@/components/purchase-orders/po-page-ranges';
 import { cn } from '@/lib/utils';
 
 // Step 4.8b: the supplier papers checklist of a PO. Who may mark, and the reason rule, are decided on the server.
@@ -58,7 +60,7 @@ const CHOICES = [
     { value: 'na', label: 'N/A', on: 'border-foreground bg-foreground text-background' },
 ];
 
-export default function PoChecklistPanel({ poId, checklist }: { poId: number; checklist: PoChecklistData }) {
+export default function PoChecklistPanel({ poId, checklist, sections }: { poId: number; checklist: PoChecklistData; sections?: SectionsData }) {
     const complete = checklist.required_marked === checklist.required_total;
     // Open at once only where it sits in a side column (wide screens); on narrower screens it starts as a closed bar.
     const [open, setOpen] = useState(() => checklist.can_edit && !complete && typeof window !== 'undefined' && window.matchMedia('(min-width: 1280px)').matches);
@@ -77,7 +79,7 @@ export default function PoChecklistPanel({ poId, checklist }: { poId: number; ch
     const remarksValue = remarks ?? checklist.remarks ?? '';
     const remarksChanged = remarks !== null && remarks.trim() !== (checklist.remarks ?? '').trim();
 
-    function put(path: string, data: Record<string, unknown>, done: () => void) {
+    function put(path: string, data: Record<string, string | null>, done: () => void) {
         router.put(`/purchase-orders/${poId}/checklist/${path}`, data, {
             preserveScroll: true,
             preserveState: true,
@@ -89,6 +91,43 @@ export default function PoChecklistPanel({ poId, checklist }: { poId: number; ch
             onError: (errors: Record<string, string>) => setError(Object.values(errors)[0] ?? 'This could not be saved.'),
             onFinish: () => setBusy(false),
         });
+    }
+
+    // Step 4.8d: "mark the papers found in the bundle as OK" (only papers that have pages and no mark yet; never a block).
+    const [foundReason, setFoundReason] = useState('');
+    const wouldMark = sections?.would_mark ?? 0;
+
+    function markFound() {
+        router.post(`/purchase-orders/${poId}/checklist/found`, { reason: foundReason.trim() }, {
+            preserveScroll: true,
+            preserveState: true,
+            onStart: () => {
+                setBusy(true);
+                setError(null);
+            },
+            onSuccess: () => setFoundReason(''),
+            onError: (errors: Record<string, string>) => setError(Object.values(errors)[0] ?? 'This could not be saved.'),
+            onFinish: () => setBusy(false),
+        });
+    }
+
+    // Go-to buttons of one paper: one per range (a paper may sit in two places).
+    function goToButtons(entries: PaperContent[] | undefined) {
+        const jumps = (entries ?? []).filter((entry) => entry.combined_from !== null);
+
+        if (jumps.length === 0) {
+            return null;
+        }
+
+        return (
+            <div className="flex flex-wrap items-center gap-1">
+                {jumps.map((entry, index) => (
+                    <Button key={`${entry.file_id}-${entry.from}-${index}`} type="button" size="sm" variant="outline" onClick={() => goToCombinedPage(entry.combined_from)}>
+                        Go to page {entry.combined_from}
+                    </Button>
+                ))}
+            </div>
+        );
     }
 
     const stored = (item: Item): Mark => ({ state: item.state ?? '', note: item.note ?? '' });
@@ -237,12 +276,36 @@ export default function PoChecklistPanel({ poId, checklist }: { poId: number; ch
                         </div>
                     )}
 
+                    {checklist.can_edit && wouldMark > 0 && (
+                        <div className="space-y-2 rounded-lg border bg-muted/30 p-3 text-sm">
+                            <p>
+                                {wouldMark} {wouldMark === 1 ? 'paper has' : 'papers have'} pages marked in the bundle and no mark here yet.
+                            </p>
+                            {checklist.needs_reason && (
+                                <input
+                                    value={foundReason}
+                                    onChange={(e) => setFoundReason(e.target.value)}
+                                    maxLength={500}
+                                    placeholder="Reason (this PO is already verified)"
+                                    aria-label="Reason"
+                                    className="h-9 w-full rounded-md border bg-background px-2"
+                                />
+                            )}
+                            <Button type="button" size="sm" variant="outline" disabled={busy || (checklist.needs_reason && foundReason.trim().length < 5)} onClick={markFound}>
+                                Mark the papers found in the bundle as OK
+                            </Button>
+                        </div>
+                    )}
+
                     <ul className="space-y-2">
                         {checklist.items.map((item) => {
                             const mark = markOf(item);
 
                             return (
                                 <li key={item.key} className="space-y-2 rounded-lg border bg-background p-3">
+                                    {mark.state === 'missing' && (sections?.by_paper[item.key]?.length ?? 0) > 0 && (
+                                        <p className="text-xs text-amber-700 dark:text-amber-400">Marked Missing, but pages are marked for it in the bundle.</p>
+                                    )}
                                     <div className="flex flex-wrap items-start justify-between gap-2">
                                         <p className="min-w-0 flex-1 basis-56 text-sm break-words">
                                             {item.label}
@@ -270,6 +333,7 @@ export default function PoChecklistPanel({ poId, checklist }: { poId: number; ch
                                             {item.by && <span>Marked by {item.by}</span>}
                                         </p>
                                     )}
+                                    {goToButtons(sections?.by_paper[item.key])}
                                     {item.reason && (
                                         <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-sm break-words">
                                             <span className="font-medium">Changed after verification:</span> {item.reason}

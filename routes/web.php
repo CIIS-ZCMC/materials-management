@@ -17,6 +17,7 @@ use App\Http\Controllers\PaymentReviewController;
 use App\Http\Controllers\PersonnelController;
 use App\Http\Controllers\PoChecklistController;
 use App\Http\Controllers\PoDocumentController;
+use App\Http\Controllers\PoDocumentSectionController;
 use App\Http\Controllers\PoPrintController;
 use App\Http\Controllers\PropertyDocumentController;
 use App\Http\Controllers\PropertyPrintController;
@@ -127,6 +128,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('{document}/replace', 'replace')->whereNumber(['purchaseOrder', 'document'])->name('replace');
             Route::delete('{document}', 'destroy')->whereNumber(['purchaseOrder', 'document'])->name('destroy');
         });
+
+    // Step 4.8d: what is inside a PO file (page marks per paper of the Procurement checklist), and the one-click
+    // "mark the papers found as OK". PoDocumentSectionService decides who may (the checklist's rule). Information only.
+    Route::middleware('can:section.purchase-orders')->group(function () {
+        Route::put('purchase-orders/{purchaseOrder}/documents/{document}/sections', [PoDocumentSectionController::class, 'save'])
+            ->whereNumber(['purchaseOrder', 'document'])
+            ->name('purchase-orders.documents.sections');
+        Route::post('purchase-orders/{purchaseOrder}/checklist/found', [PoDocumentSectionController::class, 'markFound'])
+            ->whereNumber('purchaseOrder')
+            ->name('purchase-orders.checklist-found');
+    });
 
     // Step 4.6: "Print PO" (form ZCMC-F-PROC-13). po.view and PoPrintRule are checked by PurchaseOrderPolicy::printOrder
     // (a BizBox PO is refused). The PDF is generated on each call, never stored, and every call is audited (po_printed).

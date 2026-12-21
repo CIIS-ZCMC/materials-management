@@ -7,6 +7,7 @@ use App\Enums\PoDocumentType;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
@@ -38,7 +39,7 @@ use Illuminate\Support\Carbon;
  *
  * Not mass-assignable on purpose: status, void_reason, voided_by, voided_at (only
  * PoDocumentService::void() and replace() set them, with a reason) and page_count (only the
- * consolidated PDF builder sets it).
+ * consolidated PDF builder sets it, and, for a file that has none yet, PoDocumentSectionService, step 4.8d).
  *
  * Files live on the PRIVATE disk (storage/app/private). Never expose
  * stored_path to the browser; files are streamed through authorized routes.
@@ -117,6 +118,17 @@ class PoDocument extends Model
     public function replacementRequest(): BelongsTo
     {
         return $this->belongsTo(ReplacementRequest::class);
+    }
+
+    /**
+     * Step 4.8d: the page marks of this file (which paper of the Procurement checklist sits on which pages).
+     * Deleted with the file; removed by PoDocumentService when the file is voided or replaced.
+     *
+     * @return HasMany<PoDocumentSection, $this>
+     */
+    public function sections(): HasMany
+    {
+        return $this->hasMany(PoDocumentSection::class, 'po_document_id');
     }
 
     /**

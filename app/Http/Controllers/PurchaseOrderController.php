@@ -30,6 +30,7 @@ use App\Services\DisbursementVoucherService;
 use App\Services\PaymentReviewService;
 use App\Services\PoChecklistService;
 use App\Services\PoConsolidatedPdfService;
+use App\Services\PoDocumentSectionService;
 use App\Services\PoDocumentService;
 use App\Services\PoAccessReopenService;
 use App\Services\PoExtensionService;
@@ -74,6 +75,7 @@ class PurchaseOrderController extends Controller
         private readonly DeliveryService $deliveries,
         private readonly PaymentReviewService $payments,
         private readonly PoChecklistService $checklist,
+        private readonly PoDocumentSectionService $sections,
         private readonly DisbursementVoucherService $vouchers,
         private readonly TerminationRequestService $terminations,
         private readonly PoAccessReopenService $reopens,
@@ -700,6 +702,8 @@ class PurchaseOrderController extends Controller
     private function documentsInfo(PurchaseOrder $po): array
     {
         $user = request()->user();
+        $rows = $this->documents->rowsFor($po, includeVoid: $user?->canAny(['po.upload-files', 'documents.void', 'documents.view-originals', 'delivery.upload-docs']) ?? false);
+        $consolidated = $this->consolidated->info($po);
 
         return [
             'can_upload' => $user?->can('uploadDocument', $po) ?? false,
@@ -721,8 +725,10 @@ class PurchaseOrderController extends Controller
             'max_total_mb' => (int) floor(((int) config('mms.uploads.max_request_kb')) / 1024),
             'types' => PoDocumentChecklist::selectable(),
             'checklist' => PoDocumentChecklist::progress($po),
-            'consolidated' => $this->consolidated->info($po),
-            'rows' => $this->documents->rowsFor($po, includeVoid: $user?->canAny(['po.upload-files', 'documents.void', 'documents.view-originals', 'delivery.upload-docs']) ?? false),
+            'consolidated' => $consolidated,
+            'rows' => $rows,
+            // Step 4.8d: what is inside each file (page marks), for the Contents list, the editor and the checklist's Go-to buttons.
+            'sections' => $this->sections->data($po, $user, $rows, $consolidated),
         ];
     }
 

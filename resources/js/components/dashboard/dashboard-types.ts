@@ -157,6 +157,7 @@ export type DashboardWidgets = {
             dvs: number;
             terminations: number;
             replacements: number;
+            returned: number; // step 4.8a: POs returned to Procurement
             deliveries_can_open: boolean;
         };
     } | null;

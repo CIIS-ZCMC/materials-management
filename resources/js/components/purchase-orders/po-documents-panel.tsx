@@ -1,10 +1,13 @@
 import { router } from '@inertiajs/react';
 import { ArrowDown, ArrowUp, Ban, Download, ExternalLink, Eye, FolderOpen, RefreshCw, Trash2, X } from 'lucide-react';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import PoDocumentTypesPanel from '@/components/purchase-orders/po-document-types-panel';
 import type { ChecklistData } from '@/components/purchase-orders/po-document-types-panel';
 import PoDocumentUploadForm from '@/components/purchase-orders/po-document-upload-form';
 import type { UploadType } from '@/components/purchase-orders/po-document-upload-form';
+import PoFileContents from '@/components/purchase-orders/po-file-contents';
+import { GOTO_EVENT } from '@/components/purchase-orders/po-page-ranges';
+import type { SectionsData } from '@/components/purchase-orders/po-page-ranges';
 import { orDash } from '@/components/purchase-orders/po-format';
 import { Notice, SectionCard } from '@/components/section-card';
 import { Badge } from '@/components/ui/badge';
@@ -62,6 +65,7 @@ export type PoDocumentsData = {
     checklist: ChecklistData; // information only, never blocks Submit
     consolidated: ConsolidatedInfo;
     rows: PoDocumentRow[];
+    sections: SectionsData; // step 4.8d: what is inside each file (page marks per paper of the Procurement checklist)
 };
 
 type Props = { poId: number; isDraft: boolean; isReturned: boolean; documents: PoDocumentsData };
@@ -106,6 +110,7 @@ export default function PoDocumentsPanel({ poId, isDraft, isReturned, documents 
     // - "busy" blocks the buttons while a request runs; "actionError" is the server's message for a button.
     // (Submit to Reviewer is not here any more: it is the header button of the PO page, PoSubmitButton.)
     const [typeFilter, setTypeFilter] = useState('all');
+    const [paperFilter, setPaperFilter] = useState('all'); // step 4.8d: show only the files that contain this paper
     const [addTo, setAddTo] = useState<string | null>(null);
     // The real <input type="file"> of the replace form is hidden; the visible "Choose file" button clicks it through this ref.
     const replaceInput = useRef<HTMLInputElement>(null);
@@ -124,6 +129,23 @@ export default function PoDocumentsPanel({ poId, isDraft, isReturned, documents 
 
     const base = `/purchase-orders/${poId}/documents`;
     const rows = documents.rows;
+
+    // Step 4.8d: a "Go to page" button elsewhere on the page (a checklist line, a contents list) asks this panel to move the viewer.
+    useEffect(() => {
+        function onGoTo(event: Event) {
+            const page = (event as CustomEvent<{ page: number }>).detail?.page;
+
+            if (typeof page === 'number') {
+                goToPage(page);
+            }
+        }
+
+        window.addEventListener(GOTO_EVENT, onGoTo);
+
+        return () => window.removeEventListener(GOTO_EVENT, onGoTo);
+        // goToPage only uses state setters and a ref, so one listener for the life of the panel is enough.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     // A returned PO: how many active files each type already has, so the upload form can suggest Replace.
     const existing: Record<string, number> = {};
@@ -164,9 +186,15 @@ export default function PoDocumentsPanel({ poId, isDraft, isReturned, documents 
 
     const typeOptions = [...typeCounts.entries()].sort((a, b) => a[1].label.localeCompare(b[1].label));
     const activeFilter = typeFilter !== 'all' && typeCounts.has(typeFilter) ? typeFilter : 'all';
-    const shownRows = activeFilter === 'all' ? rows : rows.filter((row) => row.type_key === activeFilter);
+    // Step 4.8d: the papers that have page marks, for the second filter.
+    const sections = documents.sections;
+    const paperOptions = Object.entries(sections.by_paper).map(([key, list]) => ({ key, label: list[0]?.label ?? key, files: new Set(list.map((entry) => entry.file_id)) }));
+    const activePaper = paperFilter !== 'all' && paperOptions.some((option) => option.key === paperFilter) ? paperFilter : 'all';
+    const paperFiles = paperOptions.find((option) => option.key === activePaper)?.files;
+    const typeRows = activeFilter === 'all' ? rows : rows.filter((row) => row.type_key === activeFilter);
+    const shownRows = paperFiles ? typeRows.filter((row) => paperFiles.has(row.id)) : typeRows;
     // The server moves a file past its neighbour in the WHOLE list, so with a filter on (neighbours hidden) the arrows are off.
-    const reorderLocked = activeFilter !== 'all';
+    const reorderLocked = activeFilter !== 'all' || activePaper !== 'all';
 
     // Shared by every button that talks to the server. A server message for the button comes back as errors.form
     // (the void / replace form can also get errors.reason and errors.file).
@@ -512,12 +540,32 @@ export default function PoDocumentsPanel({ poId, isDraft, isReturned, documents 
                                     </option>
                                 ))}
                             </select>
+                            {paperOptions.length > 0 && (
+                                <>
+                                    <Label htmlFor="po-doc-paper-filter" className="text-sm">
+                                        Paper
+                                    </Label>
+                                    <select
+                                        id="po-doc-paper-filter"
+                                        value={activePaper}
+                                        onChange={(e) => setPaperFilter(e.target.value)}
+                                        className="rounded-md border bg-background px-3 py-1.5 text-sm"
+                                    >
+                                        <option value="all">All papers</option>
+                                        {paperOptions.map((option) => (
+                                            <option key={option.key} value={option.key}>
+                                                {option.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </>
+                            )}
                         </div>
                     )
                 }
             >
                 {reorderLocked && documents.can_reorder && (
-                    <p className="text-sm text-muted-foreground">Showing {typeCounts.get(activeFilter)?.label} only. Show all documents to change the order.</p>
+                    <p className="text-sm text-muted-foreground">A filter is on. Show all documents to change the order.</p>
                 )}
 
                 {shownRows.length === 0 ? (
@@ -557,6 +605,16 @@ export default function PoDocumentsPanel({ poId, isDraft, isReturned, documents 
                                     </div>
 
                                     <div className="border-t pt-3">{renderActions(d)}</div>
+
+                                    {(() => {
+                                        const file = sections.files.find((entry) => entry.id === d.id);
+
+                                        return d.status === 'active' && d.delivery_id === null && file ? (
+                                            <div className="border-t pt-3">
+                                                <PoFileContents poId={poId} file={file} sections={sections} />
+                                            </div>
+                                        ) : null;
+                                    })()}
 
                                     {isCorrecting && correction && renderCorrectionForm(correction)}
 
