@@ -88,6 +88,14 @@ function bundle_doc(PurchaseOrder $po, int $pages, int $order = 1, string $name 
     return $document;
 }
 
+/** Page marks as they were saved before step 4.8e: written directly, so no checklist mark comes with them. */
+function bundle_old_marks(PoDocument $document, array $pages): void
+{
+    foreach ($pages as $key => $page) {
+        (new PoDocumentSection)->forceFill(['po_document_id' => $document->id, 'paper_key' => $key, 'from_page' => $page, 'to_page' => $page])->save();
+    }
+}
+
 /** @param  array<string, string|null>  $pages */
 function bundle_save(User $user, PurchaseOrder $po, PoDocument $document, array $pages, ?string $reason = null)
 {
@@ -287,21 +295,13 @@ it('does not rebuild the combined PDF, change the file or run qpdf when marking'
         ->and($doc->fresh()->stored_path)->toBe($stored);
 });
 
-it('never changes a checklist mark by saving page marks', function () {
-    $po = bundle_po();
-    $doc = bundle_doc($po, 12);
-
-    bundle_save(bundle_procurement(), $po, $doc, ['purchase_order' => '1-3', 'noa_signed' => '5'])->assertSessionHasNoErrors();
-
-    expect(PoChecklistItem::query()->where('purchase_order_id', $po->id)->count())->toBe(0);
-});
 
 it('marks found papers OK only where there is no mark yet, and says how many', function () {
     $po = bundle_po();
     $doc = bundle_doc($po, 12);
     $user = bundle_procurement();
     (new PoChecklistItem)->forceFill(['purchase_order_id' => $po->id, 'item_key' => 'burs_obr', 'label' => 'BUR/OBR', 'state' => 'missing', 'set_by' => $user->id, 'set_at' => now()])->save();
-    bundle_save($user, $po, $doc, ['purchase_order' => '1-3', 'burs_obr' => '4', 'noa_signed' => '5'])->assertSessionHasNoErrors();
+    bundle_old_marks($doc, ['purchase_order' => 1, 'burs_obr' => 4, 'noa_signed' => 5]);
 
     $this->actingAs($user)->get("/purchase-orders/{$po->id}")->assertInertia(fn (Assert $page) => $page
         ->where('purchaseOrder.documents.sections.would_mark', 2));
@@ -326,7 +326,7 @@ it('writes the Reviewer\'s side when the Reviewer marks the found papers', funct
     $po = bundle_po('uploaded');
     $doc = bundle_doc($po, 12);
     $reviewer = bundle_reviewer();
-    bundle_save($reviewer, $po, $doc, ['purchase_order' => '1-3'])->assertSessionHasNoErrors();
+    bundle_old_marks($doc, ['purchase_order' => 1]);
 
     bundle_found($reviewer, $po)->assertSessionHasNoErrors();
 
@@ -346,10 +346,12 @@ it('asks for a reason after Verified, for page marks and for the found-papers bu
     bundle_save($reviewer, $po, $doc, ['purchase_order' => '1-3'], 'Marked for the DV check')->assertSessionHasNoErrors();
     expect(PoDocumentSection::query()->count())->toBe(1);
 
+    // A paper with old page marks and no mark yet still needs the reason for the button.
+    bundle_old_marks($doc, ['noa_signed' => 5]);
     bundle_found($reviewer, $po)->assertSessionHasErrors('reason');
     bundle_found($reviewer, $po, 'Papers found in the bundle')->assertSessionHasNoErrors();
 
-    expect(PoChecklistItem::query()->where('purchase_order_id', $po->id)->where('item_key', 'purchase_order')->value('review_state'))->toBe('ok');
+    expect(PoChecklistItem::query()->where('purchase_order_id', $po->id)->where('item_key', 'noa_signed')->value('review_state'))->toBe('ok');
 });
 
 it('lets Procurement and the Reviewer mark, and nobody else, and not a closed PO', function () {
@@ -433,5 +435,5 @@ it('shows the paper marks to everyone who can open the PO, read-only for readers
     $this->actingAs(bundle_reader())->get("/purchase-orders/{$po->id}")->assertInertia(fn (Assert $page) => $page
         ->where('purchaseOrder.documents.sections.can_edit', false)
         ->where('purchaseOrder.documents.sections.files.0.sections.0.paper_key', 'purchase_order')
-        ->where('purchaseOrder.documents.sections.would_mark', 1));
+        ->where('purchaseOrder.documents.sections.would_mark', 0));
 });

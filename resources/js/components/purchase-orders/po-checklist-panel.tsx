@@ -22,6 +22,7 @@ type Item = {
     note: string | null;
     by: string | null;
     changed_by_reviewer: boolean;
+    from_pages: boolean;
     updated_since_review: boolean;
     reason: string | null;
 };
@@ -326,8 +327,9 @@ export default function PoChecklistPanel({ poId, checklist, sections }: { poId: 
                                             ))}
                                         </div>
                                     </div>
-                                    {(item.by || item.changed_by_reviewer || item.updated_since_review) && (
+                                    {(item.by || item.from_pages || item.changed_by_reviewer || item.updated_since_review) && (
                                         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                            {item.from_pages && <Badge variant="secondary">From page marks</Badge>}
                                             {item.changed_by_reviewer && <Badge variant="secondary">Changed by the Reviewer</Badge>}
                                             {item.updated_since_review && <Badge variant="secondary">Updated since review</Badge>}
                                             {item.by && <span>Marked by {item.by}</span>}

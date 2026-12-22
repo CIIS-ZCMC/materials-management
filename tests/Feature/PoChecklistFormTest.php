@@ -72,11 +72,10 @@ it('picks the form from the mode of procurement and the PO date', function () {
     expect(PoChecklistForm::resolve(pclist_po('Competitive/Public Bidding'))['key'])->toBe('competitive_r3')
         ->and(PoChecklistForm::resolve(pclist_po('Nego. Proc. - Small Value Procurement', '2026-08-01'))['key'])->toBe('small_value_r3')
         ->and(PoChecklistForm::resolve(pclist_po('Nego. Proc. - Small Value Procurement', '2026-07-21'))['key'])->toBe('small_value_r3')
-        ->and(PoChecklistForm::resolve(pclist_po('Nego. Proc. - Small Value Procurement', '2026-07-20'))['key'])->toBe('small_value_r2')
-        ->and(PoChecklistForm::resolve(pclist_po('Nego. Proc. - Small Value Procurement', '2022-01-01'))['key'])->toBe('small_value_r2')
-        // Emergency Cases use the Small Value form (assumed).
-        ->and(PoChecklistForm::resolve(pclist_po('Nego. Proc. - Emergency Cases', '2026-08-01'))['key'])->toBe('small_value_r3')
-        // Competitive has only Rev 3, used for every date.
+        ->and(PoChecklistForm::resolve(pclist_po('Nego. Proc. - Small Value Procurement', '2022-01-01'))['key'])->toBe('small_value_r3')
+        // Step 4.8e: Emergency Cases have their own form (Rev 4).
+        ->and(PoChecklistForm::resolve(pclist_po('Nego. Proc. - Emergency Cases', '2026-08-01'))['key'])->toBe('emergency_r4')
+        // One revision per family, used for every date.
         ->and(PoChecklistForm::resolve(pclist_po('Competitive/Public Bidding', '2024-01-01'))['key'])->toBe('competitive_r3')
         // The mode text is compared without case.
         ->and(PoChecklistForm::resolve(pclist_po('nego. proc. - small value procurement', '2026-08-01'))['key'])->toBe('small_value_r3');
@@ -98,11 +97,11 @@ it('uses the newest revision when the PO has no date', function () {
 });
 
 it('builds the title with the form name, revision and effectivity date', function () {
-    $form = PoChecklistForm::resolve(pclist_po('Nego. Proc. - Small Value Procurement', '2026-03-01'));
+    $form = PoChecklistForm::resolve(pclist_po('Nego. Proc. - Emergency Cases', '2026-08-01'));
 
-    expect($form['title'])->toBe('Checklist for Alternative Procurement: Small Value, Rev 2, effective June 22, 2023')
-        ->and($form['form_no'])->toBe('ZCMC-F-ACCTG-06-C')
-        ->and($form['items'])->toHaveCount(20);
+    expect($form['title'])->toBe('Checklist for Alternative Procurement: Emergency, Rev 4, effective July 21, 2026')
+        ->and($form['form_no'])->toBe('ZCMC-F-ACCTG-06-D')
+        ->and($form['items'])->toHaveCount(17);
 });
 
 it('has valid lists: unique keys, the three sizes, and every maps_to is a line of the payment checklist', function () {
@@ -131,7 +130,7 @@ it('has valid lists: unique keys, the three sizes, and every maps_to is a line o
         }
     }
 
-    expect($sizes)->toBe(['competitive_r3' => 20, 'small_value_r3' => 25, 'small_value_r2' => 20]);
+    expect($sizes)->toBe(['competitive_r3' => 21, 'small_value_r3' => 26, 'emergency_r4' => 17]);
 });
 
 it('keeps the payment checklist on its own list', function () {
@@ -148,7 +147,7 @@ it('shows the Procurement list on the PO page', function () {
         ->where('purchaseOrder.checklist.form.fallback', false)
         ->where('purchaseOrder.checklist.form.chosen', false)
         ->where('purchaseOrder.checklist.items.0.key', 'purchase_order')
-        ->has('purchaseOrder.checklist.items', 25)
+        ->has('purchaseOrder.checklist.items', 26)
         ->has('purchaseOrder.checklist.form.options', 3)
         ->where('purchaseOrder.checklist.required_total', fn ($n) => $n > 0));
 });
@@ -157,9 +156,9 @@ it('lets Procurement pick another form, keeps it, and goes back to automatic', f
     $po = pclist_po('Nego. Proc. - Small Value Procurement', '2026-08-01');
     $user = pclist_procurement();
 
-    pclist_choose($user, $po, 'small_value_r2')->assertSessionHasNoErrors();
-    expect($po->fresh()->procurement_form)->toBe('small_value_r2')
-        ->and(PoChecklistForm::resolve($po->fresh())['key'])->toBe('small_value_r2')
+    pclist_choose($user, $po, 'competitive_r3')->assertSessionHasNoErrors();
+    expect($po->fresh()->procurement_form)->toBe('competitive_r3')
+        ->and(PoChecklistForm::resolve($po->fresh())['key'])->toBe('competitive_r3')
         ->and(PoChecklistForm::resolve($po->fresh())['chosen'])->toBeTrue()
         ->and(Activity::query()->where('event', 'po_checklist_form_changed')->count())->toBe(1);
 
@@ -176,10 +175,10 @@ it('refuses an unknown form, people without the permission and a closed PO', fun
     $po = pclist_po(null);
 
     pclist_choose(pclist_procurement(), $po, 'made_up')->assertSessionHasErrors('form');
-    pclist_choose(pclist_user('Finance'), $po, 'small_value_r2')->assertForbidden();
+    pclist_choose(pclist_user('Finance'), $po, 'emergency_r4')->assertForbidden();
 
     $po->forceFill(['closed_at' => now()])->save();
-    pclist_choose(pclist_procurement(), $po, 'small_value_r2')->assertForbidden();
+    pclist_choose(pclist_procurement(), $po, 'emergency_r4')->assertForbidden();
     expect($po->fresh()->procurement_form)->toBeNull();
 });
 
@@ -187,11 +186,11 @@ it('needs a reason to change the form after the PO is verified', function () {
     $po = pclist_po('Nego. Proc. - Small Value Procurement', '2026-08-01', 'verified');
     $user = pclist_procurement();
 
-    pclist_choose($user, $po, 'small_value_r2')->assertSessionHasErrors('reason');
-    pclist_choose($user, $po, 'small_value_r2', 'The supplier used the older form')->assertSessionHasNoErrors();
+    pclist_choose($user, $po, 'emergency_r4')->assertSessionHasErrors('reason');
+    pclist_choose($user, $po, 'emergency_r4', 'It was an emergency purchase')->assertSessionHasNoErrors();
 
-    expect($po->fresh()->procurement_form)->toBe('small_value_r2')
-        ->and(Activity::query()->where('event', 'po_checklist_form_changed')->first()->properties['reason'])->toBe('The supplier used the older form');
+    expect($po->fresh()->procurement_form)->toBe('emergency_r4')
+        ->and(Activity::query()->where('event', 'po_checklist_form_changed')->first()->properties['reason'])->toBe('It was an emergency purchase');
 });
 
 it('keeps the marks of papers in both forms and hides, not deletes, the others', function () {
@@ -202,10 +201,10 @@ it('keeps the marks of papers in both forms and hides, not deletes, the others',
     // Only in Small Value Rev 3.
     pclist_mark($user, $po, 'pcab_license', 'na')->assertSessionHasNoErrors();
 
-    pclist_choose($user, $po, 'small_value_r2')->assertSessionHasNoErrors();
+    pclist_choose($user, $po, 'emergency_r4')->assertSessionHasNoErrors();
 
     $this->actingAs($user)->get("/purchase-orders/{$po->id}")->assertInertia(fn (Assert $page) => $page
-        ->has('purchaseOrder.checklist.items', 20)
+        ->has('purchaseOrder.checklist.items', 17)
         ->where('purchaseOrder.checklist.items.0.state', 'ok')
         ->where('purchaseOrder.checklist.hidden_marks', 1));
 
@@ -215,14 +214,14 @@ it('keeps the marks of papers in both forms and hides, not deletes, the others',
     pclist_choose($user, $po, 'auto')->assertSessionHasNoErrors();
 
     $this->actingAs($user)->get("/purchase-orders/{$po->id}")->assertInertia(fn (Assert $page) => $page
-        ->has('purchaseOrder.checklist.items', 25)
+        ->has('purchaseOrder.checklist.items', 26)
         ->where('purchaseOrder.checklist.hidden_marks', 0));
 });
 
 it('refuses a mark on a paper the chosen form does not list', function () {
     $po = pclist_po('Nego. Proc. - Small Value Procurement', '2026-03-01');
 
-    pclist_mark(pclist_procurement(), $po, 'pcab_license')->assertSessionHasErrors('items.0.key');
+    pclist_mark(pclist_procurement(), $po, 'coa_transmittal')->assertSessionHasErrors('items.0.key');
 });
 
 it('saves the Remarks box, audits it and shows it to everyone who opens the PO', function () {

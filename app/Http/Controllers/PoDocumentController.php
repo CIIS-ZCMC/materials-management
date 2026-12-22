@@ -92,7 +92,7 @@ class PoDocumentController extends Controller
 
         $this->documents->remove($purchaseOrder, $document, $request->user());
 
-        return $this->afterChange($purchaseOrder, 'The file was removed.'.($marked ? ' Its page marks were removed too.' : ''));
+        return $this->afterChange($purchaseOrder, 'The file was removed.'.($marked ? ' Its page marks, and any checklist OK that came only from them, were removed too.' : ''));
     }
 
     /** Move a file one place up or down. Who may, and at which PO status: PoDocumentRule::REORDER (step 4.2d). */
@@ -117,7 +117,7 @@ class PoDocumentController extends Controller
 
         $this->documents->void($purchaseOrder, $document, (string) $request->validated('reason'), $request->user());
 
-        return $this->afterChange($purchaseOrder, 'The document was voided. Its pages are no longer in the combined PDF.'.($marked ? ' Its page marks were removed.' : ''));
+        return $this->afterChange($purchaseOrder, 'The document was voided. Its pages are no longer in the combined PDF.'.($marked ? ' Its page marks, and any checklist OK that came only from them, were removed.' : ''));
     }
 
     /** Replace a wrong document: void it with a reason and put the new file in its place. */
@@ -135,7 +135,7 @@ class PoDocumentController extends Controller
             $request->user(),
         );
 
-        return $this->afterChange($purchaseOrder, 'The document was replaced. The new file is in the same place in the combined PDF.'.($marked ? ' The old file\'s page marks were removed; mark what is inside the new file if needed.' : ''));
+        return $this->afterChange($purchaseOrder, 'The document was replaced. The new file is in the same place in the combined PDF.'.($marked ? ' The old file\'s page marks, and any checklist OK that came only from them, were removed; mark what is inside the new file if needed.' : ''));
     }
 
     /** "Rebuild combined PDF": a retry after a failed rebuild. Repeatable and harmless, at any PO status. */

@@ -10,8 +10,8 @@ use App\Services\PoDocumentSectionService;
 use Illuminate\Http\RedirectResponse;
 
 /**
- * Step 4.8d: "what is inside this file". Marking is information only: it never rebuilds the combined PDF, never changes a
- * checklist mark and never blocks anything. The service decides who may mark (the checklist's rule).
+ * Step 4.8d: "what is inside this file". It never rebuilds the combined PDF and never blocks anything. Step 4.8e: it keeps
+ * the checklist OKs that come from page marks up to date. The service decides who may mark (the checklist's rule).
  */
 class PoDocumentSectionController extends Controller
 {
@@ -25,7 +25,21 @@ class PoDocumentSectionController extends Controller
 
         $changed = $this->sections->save($purchaseOrder, $document, (array) $request->validated('pages'), $request->validated('reason'), $request->user());
 
-        return back()->with('success', $changed === 0 ? 'Nothing changed.' : 'Saved what is inside the file.');
+        if ($changed['papers'] === 0) {
+            return back()->with('success', 'Nothing changed.');
+        }
+
+        $message = 'Saved what is inside the file.';
+
+        if ($changed['marked'] > 0) {
+            $message .= $changed['marked'] === 1 ? ' 1 paper was marked OK on the checklist.' : " {$changed['marked']} papers were marked OK on the checklist.";
+        }
+
+        if ($changed['cleared'] > 0) {
+            $message .= $changed['cleared'] === 1 ? ' 1 OK was taken back from the checklist.' : " {$changed['cleared']} OKs were taken back from the checklist.";
+        }
+
+        return back()->with('success', $message);
     }
 
     public function markFound(MarkFoundPapersRequest $request, PurchaseOrder $purchaseOrder): RedirectResponse

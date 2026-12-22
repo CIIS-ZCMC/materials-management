@@ -8,7 +8,7 @@ import type { Range, SectionFile, SectionsData } from '@/components/purchase-ord
 
 // Step 4.8d: what is inside ONE file. A Contents list ("Notice of Award: pages 3 to 4", with Go-to buttons) and, for people who
 // may mark, the editor: one "Pages" box per line of the Procurement checklist. Information only: the PDF is never changed and a
-// checklist mark is never changed by saving here. The server checks every rule again.
+// paper with pages and no mark yet is marked OK on the checklist by the server (step 4.8e). The server checks every rule again.
 
 const MIN_REASON = 5;
 
@@ -175,7 +175,7 @@ export default function PoFileContents({ poId, file, sections }: { poId: number;
                 <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
                     <p className="font-medium">What is inside {file.name}?</p>
                     <p className="text-muted-foreground">
-                        Type the pages of each paper, for example 4-6 or 2, 9-10. The papers do not have to be in the same order as the checklist, and a paper may be in two places. Leave a paper empty if it is not in this file.
+                        Type the pages of each paper, for example 4-6 or 2, 9-10. The papers do not have to be in the same order as the checklist, and a paper may be in two places. Leave a paper empty if it is not in this file. A paper you give pages to is marked OK on the checklist, unless it already has a mark.
                     </p>
 
                     <ul className="space-y-2">

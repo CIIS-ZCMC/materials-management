@@ -275,7 +275,9 @@ return [
         'types' => [
             ['key' => 'po_bundle', 'label' => 'PO Bundle', 'required' => true, 'stage' => 'po', 'sort' => 10],
             ['key' => 'supplier_document_checklist', 'label' => 'Procurement Checklist (scanned form)', 'required' => false, 'stage' => 'po', 'sort' => 20],
-            ['key' => 'guarantee_letter', 'label' => 'Guarantee Letter', 'required' => false, 'stage' => 'po', 'sort' => 30],
+            // Step 4.8e: the Guarantee Letter is now a line of the Procurement checklist, so it is no longer an upload type.
+            // 'retired' = not offered for new uploads; files already stored under it keep their label and still show.
+            ['key' => 'guarantee_letter', 'label' => 'Guarantee Letter', 'required' => false, 'stage' => 'retired', 'sort' => 30],
             // Step 8.1b: also offered on the Termination tab (stage exception); stored there with termination_request_id.
             ['key' => 'supporting_document', 'label' => 'Supporting Document', 'required' => false, 'stage' => ['po', 'delivery', 'exception'], 'sort' => 40],
             ['key' => 'other', 'label' => 'Others', 'required' => false, 'stage' => 'po', 'sort' => 99],
@@ -305,7 +307,7 @@ return [
     | (everything is required except lines that say "if applicable", "for stocking", Consulting, Infra and the FDA lines).
     | sample          true until MMS confirms the lists and the required lines.
     | mode_map        the PO's "Mode of procurement" text => a form FAMILY (compared without case). Emergency Cases use the
-    |                 Small Value form for now (assumed).
+    |                 Emergency form (step 4.8e).
     | fallback_family used when the PO has no mode, or one that is not in mode_map. The panel says so.
     | forms           family, label, form_no, revision, effectivity (text shown), effective_from (Y-m-d, used to pick the
     |                 revision from the PO date), footnote and items. An item key is a PAPER KIND: the same paper has the same
@@ -320,7 +322,7 @@ return [
         'mode_map' => [
             'Competitive/Public Bidding' => 'competitive',
             'Nego. Proc. - Small Value Procurement' => 'small_value',
-            'Nego. Proc. - Emergency Cases' => 'small_value',
+            'Nego. Proc. - Emergency Cases' => 'emergency',
         ],
 
         'fallback_family' => 'competitive',
@@ -355,6 +357,7 @@ return [
                     ['key' => 'philgeps_posting_award', 'label' => 'PhilGEPS Posting of Award', 'required' => true, 'maps_to' => 'philgeps_award_posting'],
                     ['key' => 'ntp_unsigned', 'label' => 'Notice to Proceed (Unsigned)', 'required' => true, 'maps_to' => null],
                     ['key' => 'noa_signed', 'label' => 'Notice of Award (Signed)', 'required' => true, 'maps_to' => 'noa_signed'],
+                    ['key' => 'guarantee_letter', 'label' => 'Guarantee Letter', 'required' => true, 'maps_to' => 'guarantee_letter'],
                 ],
             ],
             'small_value_r3' => [
@@ -391,37 +394,36 @@ return [
                     ['key' => 'certification_svp', 'label' => 'Certification for Small Value Procurement', 'required' => true, 'maps_to' => 'certification_svp'],
                     ['key' => 'ntp_unsigned', 'label' => 'Notice to Proceed (Unsigned)', 'required' => true, 'maps_to' => null],
                     ['key' => 'noa_signed', 'label' => 'Notice of Award (Signed)', 'required' => true, 'maps_to' => 'noa_signed'],
+                    ['key' => 'guarantee_letter', 'label' => 'Guarantee Letter', 'required' => true, 'maps_to' => 'guarantee_letter'],
                 ],
             ],
-            'small_value_r2' => [
-                'family' => 'small_value',
-                'label' => 'Checklist for Alternative Procurement: Small Value',
-                'form_no' => 'ZCMC-F-ACCTG-06-C',
-                'revision' => '2',
-                'effectivity' => 'June 22, 2023',
-                'effective_from' => '2023-06-22',
-                'footnote' => 'Updated 2016 Revised IRR of RA No. 9184 (as of 15 April 2023); Manual of Procedures for the Procurement of Good and Services.',
+            // Step 4.8e (PROVISIONAL): form ZCMC-F-ACCTG-06-D, left half "Purchase Order", plus the Guarantee Letter.
+            'emergency_r4' => [
+                'family' => 'emergency',
+                'label' => 'Checklist for Alternative Procurement: Emergency',
+                'form_no' => 'ZCMC-F-ACCTG-06-D',
+                'revision' => '4',
+                'effectivity' => 'July 21, 2026',
+                'effective_from' => '2026-07-21',
+                'footnote' => 'GPPB Resolution No. 06-2026 dated 3 February 2026; Section 26 and 35.2 of RA No 12009; FDA Circular (FC) No. 2021-002-A, FC No. 2024-003.',
                 'items' => [
                     ['key' => 'purchase_order', 'label' => 'Purchase Order (PO)', 'required' => true, 'maps_to' => 'po_conformed'],
                     ['key' => 'burs_obr', 'label' => 'BUR\'s / OBR\'s', 'required' => true, 'maps_to' => 'burs_obr'],
                     ['key' => 'bac_resolution', 'label' => 'BAC Resolution', 'required' => true, 'maps_to' => 'bac_resolution'],
-                    ['key' => 'abstract_of_quotations', 'label' => 'Abstract of Quotations', 'required' => true, 'maps_to' => 'abstract_of_quotations'],
-                    ['key' => 'evaluation', 'label' => 'Evaluation (if not the lowest bidder / tie bids)', 'required' => false, 'maps_to' => 'evaluation'],
+                    ['key' => 'stock_position', 'label' => 'Stock Position (if applicable)', 'required' => false, 'maps_to' => 'stock_position'],
                     ['key' => 'price_quotations', 'label' => 'Price Quotations with validation', 'required' => true, 'maps_to' => 'price_quotations'],
-                    ['key' => 'document_request_list', 'label' => 'Document Request List (at least 3 suppliers)', 'required' => true, 'maps_to' => 'document_request_list'],
-                    ['key' => 'philgeps_cert', 'label' => 'PhilGEPS Registration Number', 'required' => true, 'maps_to' => 'philgeps_cert'],
-                    ['key' => 'philgeps_posting_itb', 'label' => 'PhilGEPS posting of Invitation to Bid', 'required' => true, 'maps_to' => 'philgeps_posting_itb'],
-                    ['key' => 'website_posting_itb', 'label' => 'Website posting of Invitation to Bid', 'required' => true, 'maps_to' => 'website_posting_itb'],
-                    ['key' => 'mayors_permit', 'label' => 'Mayor\'s / Business Permit (in cases where permits are expired, old permit and receipt for renewal)', 'required' => true, 'maps_to' => 'mayors_permit'],
-                    ['key' => 'fda_cpr', 'label' => 'FDA Certificate of Product Registration / Certificate of Medical Devices Registration (if applicable)', 'required' => false, 'maps_to' => 'fda_cpr'],
-                    ['key' => 'fda_lto', 'label' => 'FDA License to Operate (if applicable)', 'required' => false, 'maps_to' => 'fda_lto'],
-                    ['key' => 'itr', 'label' => 'Annual Income Tax Return (above 500,000 php)', 'required' => true, 'maps_to' => 'itr'],
-                    ['key' => 'oss', 'label' => 'Omnibus Sworn Statements (above 50,000 php)', 'required' => true, 'maps_to' => 'oss'],
+                    ['key' => 'fda_cpr', 'label' => 'FDA Certificate of Product Registration (for Drugs and Meds) / Certificate of Medical Devices Registration', 'required' => false, 'maps_to' => 'fda_cpr'],
+                    ['key' => 'fda_lto', 'label' => 'FDA License to Operate', 'required' => false, 'maps_to' => 'fda_lto'],
+                    ['key' => 'itr', 'label' => 'Annual Income / Business Tax Return (for ABC of 500,000 and above)', 'required' => true, 'maps_to' => 'itr'],
+                    ['key' => 'oss', 'label' => 'Omnibus Sworn Statement (for ABC above 50,000)', 'required' => true, 'maps_to' => 'oss'],
+                    ['key' => 'mayors_permit', 'label' => 'Mayor\'s / Business Permit (for an expired permit, the old permit and the receipt for renewal can be attached)', 'required' => true, 'maps_to' => 'mayors_permit'],
+                    ['key' => 'certificate_of_emergency', 'label' => 'Certificate of Emergency', 'required' => true, 'maps_to' => 'certificate_of_emergency'],
+                    ['key' => 'stocking_justification', 'label' => 'Justification for Stocking Items for More Than One Month', 'required' => false, 'maps_to' => 'stocking_justification'],
                     ['key' => 'purchase_request', 'label' => 'Purchase Request (PR)', 'required' => true, 'maps_to' => 'purchase_request'],
                     ['key' => 'caf', 'label' => 'Certification as to Availability of Funds (CAF)', 'required' => true, 'maps_to' => 'caf'],
-                    ['key' => 'philgeps_posting_award', 'label' => 'PhilGEPS Posting of Award', 'required' => true, 'maps_to' => 'philgeps_award_posting'],
                     ['key' => 'ntp_unsigned', 'label' => 'Notice to Proceed (Unsigned)', 'required' => true, 'maps_to' => null],
                     ['key' => 'noa_signed', 'label' => 'Notice of Award (Signed)', 'required' => true, 'maps_to' => 'noa_signed'],
+                    ['key' => 'guarantee_letter', 'label' => 'Guarantee Letter', 'required' => true, 'maps_to' => 'guarantee_letter'],
                 ],
             ],
         ],

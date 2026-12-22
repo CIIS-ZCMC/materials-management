@@ -311,7 +311,7 @@ final class PoDocumentService
             $paths = array_values(array_filter([$target->stored_path, $target->original_path]));
 
             // Step 4.8d: the page marks of the file go with it (the foreign key would do it too; this keeps the count for the audit).
-            $marksRemoved = PoDocumentSectionService::forgetFor($target);
+            $forgotten = PoDocumentSectionService::forgetFor($locked, $target, $actor);
 
             $target->delete();
 
@@ -330,8 +330,9 @@ final class PoDocumentService
                 event: 'document_removed',
                 subject: $locked,
                 description: "Removed {$summary} from PO {$locked->po_number}",
-                old: ['documents' => $summary],
-                extra: ['document_id' => $document->getKey(), 'sort_order' => $position, 'page_marks_removed' => $marksRemoved],
+                old: ['documents' => $summary] + $forgotten['old'],
+                new: $forgotten['new'],
+                extra: ['document_id' => $document->getKey(), 'sort_order' => $position, 'page_marks_removed' => $forgotten['marks']],
                 causer: $actor,
                 log: 'po',
             );
@@ -444,15 +445,16 @@ final class PoDocumentService
 
             $this->markVoid($target, $reason, $actor);
             // Step 4.8d: a voided file keeps no page marks (the history is in the audit entry below).
-            $marksRemoved = PoDocumentSectionService::forgetFor($target);
+            $forgotten = PoDocumentSectionService::forgetFor($locked, $target, $actor, $reason);
 
             Audit::log(
                 event: 'document_voided',
                 subject: $locked,
                 description: "Voided {$summary} in PO {$locked->po_number}",
-                old: ['documents' => $summary],
+                old: ['documents' => $summary] + $forgotten['old'],
+                new: $forgotten['new'],
                 reason: $reason,
-                extra: ['document_id' => $target->getKey(), 'sort_order' => $target->sort_order, 'page_marks_removed' => $marksRemoved],
+                extra: ['document_id' => $target->getKey(), 'sort_order' => $target->sort_order, 'page_marks_removed' => $forgotten['marks']],
                 causer: $actor,
                 log: 'po',
             );
@@ -527,7 +529,7 @@ final class PoDocumentService
 
                 $this->markVoid($old, $reason, $actor);
                 // Step 4.8d: the new file starts unmarked; the old file's page marks are removed.
-                $marksRemoved = PoDocumentSectionService::forgetFor($old);
+                $forgotten = PoDocumentSectionService::forgetFor($locked, $old, $actor, $reason);
 
                 Audit::log(
                     event: 'document_replaced',
@@ -535,10 +537,10 @@ final class PoDocumentService
                     description: $lockedDelivery === null
                         ? "Replaced {$oldSummary} with {$new->original_name} in PO {$locked->po_number}"
                         : "Replaced {$oldSummary} with {$new->original_name} in delivery {$lockedDelivery->iar_number} of PO {$locked->po_number}",
-                    old: ['documents' => $oldSummary],
-                    new: ['documents' => $newSummary],
+                    old: ['documents' => $oldSummary] + $forgotten['old'],
+                    new: ['documents' => $newSummary] + $forgotten['new'],
                     reason: $reason,
-                    extra: ['old_document_id' => $old->getKey(), 'document_id' => $new->getKey(), 'sort_order' => $new->sort_order, 'purchase_order_id' => $locked->getKey(), 'page_marks_removed' => $marksRemoved],
+                    extra: ['old_document_id' => $old->getKey(), 'document_id' => $new->getKey(), 'sort_order' => $new->sort_order, 'purchase_order_id' => $locked->getKey(), 'page_marks_removed' => $forgotten['marks']],
                     causer: $actor,
                     log: $lockedDelivery === null ? 'po' : 'delivery',
                 );

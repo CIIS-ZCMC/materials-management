@@ -5,7 +5,10 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** One supplier paper of a PO's checklist (step 4.8b). Written only by PoChecklistService. */
+/**
+ * One supplier paper of a PO's checklist (step 4.8b). Written only by PoChecklistService.
+ * state_source (step 4.8e): 'pages' = the mark came from page marks; null = a person saved it.
+ */
 class PoChecklistItem extends Model
 {
     protected $table = 'po_checklist_items';

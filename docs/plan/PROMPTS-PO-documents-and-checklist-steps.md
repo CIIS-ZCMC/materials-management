@@ -1,12 +1,14 @@
-# PROMPTS 4.8a to 4.8g: send back to Procurement, PO checklist, checklist lists, page marking, extra uploads, payment review
+# PROMPTS 4.8a to 4.8j: send back to Procurement, PO checklist, checklist lists, page marking, linking uploads to the checklist, payment review
 
-Written 2026-12-17 after the MMS Head's suggestions; REVISED 2026-12-18 after a talk with an MMS staff member of the DV Team and three real scanned checklists (see "What changed on 2026-12-18" and the Appendix). 4.8a and 4.8b are DONE (2026-12-17) and 4.8c is DONE (2026-12-20, CONTEXT decision 77; the next free decision number is 78). 4.8d to 4.8f are not built; 4.8g and 4.8h are optional. Use ONE new chat per step, in this order: 4.8c, 4.8d, 4.8e, 4.8f. Check CONTEXT.md for the next free decision number first.
+**UPDATE 2026-12-22 (later the same day):** 4.8e Batch 1 (Parts 1 and 2) is DONE and tested (CONTEXT decision 79; the next free decision number is 80). Parts 3 to 5 of 4.8e are still to be built.
+
+Written 2026-12-17 after the MMS Head's suggestions; REVISED 2026-12-18 after a talk with an MMS staff member of the DV Team and three real scanned checklists (see "What changed on 2026-12-18" and the Appendix). 4.8a and 4.8b are DONE (2026-12-17) and 4.8c is DONE (2026-12-20, CONTEXT decision 77; the next free decision number is 78). **UPDATE 2026-12-22:** 4.8d is DONE (2026-12-21, CONTEXT decision 78; the next free decision number is 79). After the MMS Head saw the system on 2026-12-22, the old 4.8e was REVISED and moved to its own file `PROMPT-4.8e-bundle-and-checklist-link.md` (Rev 3 only, Guarantee Letter, auto-OK from page marks, red indicator, two upload ways, Submit gate). The Send Back changes are the new step 4.8i and the rest of the old 4.8e (order of pages, late papers) is step 4.8j. 4.8e to 4.8f are not built; 4.8g and 4.8h are optional. Use ONE new chat per step, in this order: 4.8e, 4.8i, 4.8j, 4.8f (4.8c and 4.8d are done). Check CONTEXT.md for the next free decision number first.
 
 All remaining steps share these rules (they are repeated inside each prompt):
 - The MMS Head's questions are still unanswered (file `MMS-Questions-PO-Workflow-Changes.docx`), and the new questions at the end of this file too. Everything below is PROVISIONAL: keep each choice in config or one small place, tell the user which defaults you chose, and add them to "Assumptions to confirm" in CONTEXT.md.
-- Nothing new may BLOCK a user. Warn, never stop (except what already blocks today).
+- Nothing new may BLOCK a user. Warn, never stop (except what already blocks today). EXCEPTION (2026-12-22): the MMS Head wants Submit to MMS blocked while a required paper is not identified (step 4.8e, behind a config switch).
 - User friendliness is the main goal: few clicks, sensible defaults, plain words, no codes in the screens.
-- Every step: evaluate first (no code), wait for the user's approval, then build. Tests in a new file with the prefix named in the step; php -l on every file; ONE zip in the project folder structure; PowerShell commands; PROGRESS.md and CONTEXT.md paste blocks.
+- Every step: evaluate first (no code), wait for the user's approval, then build. Tests in a new file with the prefix named in the step; php -l on every file; hand-over: NO zip (since 2026-12-21 the user copies the code from the chat): every new file in full, every changed file in full when under about 250 lines, otherwise exact find-and-replace blocks; PowerShell commands (`npx tsc --noEmit`, not npm scripts: the project has no `types` or `lint` script); PROGRESS.md and CONTEXT.md paste blocks.
 
 ## What changed on 2026-12-18 (read this first)
 
@@ -117,7 +119,7 @@ Give complete files in the project folder structure in ONE zip, exact PowerShell
 
 ---
 
-## Step 4.8d: Mark what is inside a file, by pages per paper (was 4.8c)
+## Step 4.8d: Mark what is inside a file, by pages per paper (was 4.8c) - DONE 2026-12-21
 
 ### Attach
 Everything from step 4.8c plus the files that step produced (its zip), and:
@@ -150,29 +152,9 @@ Give complete files in the project folder structure in ONE zip, exact PowerShell
 
 ---
 
-## Step 4.8e: Single-paper uploads join their paper; order of pages; late papers (was 4.8d)
+## Step 4.8e (REVISED 2026-12-22): link "Mark what is inside" and single-paper uploads to the checklist
 
-### Attach
-Everything from step 4.8d plus the files that step produced (its zip), and the reorder code (permission `documents.reorder`, decisions 38 and 39) with its tests.
-
-### Prompt
-```
-Step 4.8e of the MMS project: extra uploads and the order of pages. Read "What changed on 2026-12-18" of the prompts file and CONTEXT.md decisions 28 to 31, 37 to 41, 76 and the decisions of steps 4.8c and 4.8d first.
-
-Example: pages 1 to 3 of the Purchase Order were marked inside the PO Bundle; page 4 was forgotten and is uploaded later as a new file. It must be placed AFTER pages 1 to 3 of the same paper, automatically. The user can still move it earlier.
-
-Evaluate first (no code) and wait for my approval, then build. My recommendation:
-- The upload form gets, next to the file types of step 4.8c, a "Single paper" choice with a dropdown of THIS PO's checklist lines ("Which paper is this?"). Evaluate this against the existing type dropdown and tell me the friendliest version. A single paper is a whole file with a paper kind.
-- ITEM = a whole file (with or without a paper kind) or one marked section (page range) of a file. Bundles are NOT in checklist order, so do NOT sort the combined PDF in checklist order. Recommended order ("paper groups"): items of the same paper kind sit together; the groups keep the order in which each paper FIRST appears in the combined PDF (so the order of the bundle the DV Team knows is kept); a new single paper, or a new section, gets the NEXT position inside its paper group; a paper that does not appear yet goes at the end in upload order. qpdf builds the slices (`--pages file 1-3 file2 1-z`): reuse `Qpdf` and test with a real file; keep the build atomic as today. Items with no paper kind (old files, unmarked bundles, "other") keep EXACTLY today's order, so old POs do not change. Evaluate this against plain upload order (today) and tell me the friendliest default; add `documents.order` in config = "groups" or "upload".
-- Move up / move down on each item (not drag and drop), same permission rules as today's reorder plus: Procurement before Submit, the Reviewer after (say which permissions). The CONTENTS list of 4.8d is the place where the order is managed ("will appear in the combined PDF in this order").
-- Rebuild the combined PDF after every change, as today. Say what happens to "Go to page" buttons (derived from the new order).
-- LATE PAPERS after Verified: today documents are locked after Verified (add, void, replace). Evaluate allowing ADD ONLY after Verified, with a required reason, by Procurement or the PO Reviewer, placed at the end of its paper, audited, shown in the History, with a warning on the PO that the bundle changed after verification. Void and Replace stay locked. Recommend yes or no and say what the MMS Head must decide.
-- Voiding an item removes it from the order and the PDF; positions close up.
-
-Rules: provisional choices in config; add to "Assumptions to confirm"; tests prefix `grp_` in a new test file: automatic next position, a section plus an upload in one paper, move up and down, old POs unchanged (use the existing tests as the regression), void closes the gap, the combined PDF page count equals the sum of the items, late add with reason and without; php -l on every file.
-
-Give complete files in the project folder structure in ONE zip, exact PowerShell commands, how to test, and PROGRESS.md and CONTEXT.md paste blocks.
-```
+The old 4.8e was replaced after the MMS Head's comments of 2026-12-22. The full prompt, his comments, the attach list and the questions are in **`PROMPT-4.8e-bundle-and-checklist-link.md`**. Summary: Rev 3 only (Rev 2 removed); Guarantee Letter becomes a required paper; saving page marks marks the checklist paper OK automatically; a red "not identified yet" indicator for required papers; two upload ways (one PDF with several papers, or one paper per file) that feed the SAME checklist; Submit to MMS disabled until every required paper is identified (N/A exempt), behind the switch `MMS_REQUIRE_PAPERS_TO_SUBMIT`. The order of pages and late papers moved to step 4.8j below.
 
 ---
 
@@ -209,6 +191,40 @@ One of the sample scans was stored upside down (180 degrees). Idea: a "Rotate" a
 
 Not planned. Revisit only when the DV Team still finds marking too slow after 4.8d and 4.8e. Conditions: suggestions only (never an automatic change), a local reader on the server (no document leaves the hospital network), pages in any rotation, Filipino and English text, the user confirms every suggestion, and a measured hit rate on at least 20 real bundles before it is switched on.
 
+## Step 4.8i (later, small): Send Back to Procurement changes
+
+Not written yet; the assumptions are in section 5 of `PROMPT-4.8e-bundle-and-checklist-link.md`: the PO checklist shows OK / With Comments / N/A (no Missing button; a missing paper is the automatic red "not identified yet" warning; the stored value stays `missing`, only the label changes, read from config), "With Comments" asks for a note and does not count as identified, the payment review checklist is unchanged, and the Send Back modal lists the papers not identified or marked With Comments as a checklist the Reviewer ticks. Wait for the MMS Head's answer to question 2 of that file before building.
+
+---
+
+## Step 4.8j (later): order of pages and late papers (the rest of the old 4.8e, was 4.8d)
+
+NOTE 2026-12-22: the "single paper" upload choice and the paper dropdown of the old text below are now built in step 4.8e (a single-paper file is a file with ONE section row spanning all its pages). This step keeps only the ORDER of pages ("paper groups", move up/down per item) and the LATE papers after Verified. Re-read the prompt below with that in mind and use the tests prefix `grp_`.
+
+### Attach
+Everything from steps 4.8d and 4.8e plus the files those steps produced, and the reorder code (permission `documents.reorder`, decisions 38 and 39) with its tests.
+
+### Prompt
+```
+Step 4.8e of the MMS project: extra uploads and the order of pages. Read "What changed on 2026-12-18" of the prompts file and CONTEXT.md decisions 28 to 31, 37 to 41, 76 and the decisions of steps 4.8c and 4.8d first.
+
+Example: pages 1 to 3 of the Purchase Order were marked inside the PO Bundle; page 4 was forgotten and is uploaded later as a new file. It must be placed AFTER pages 1 to 3 of the same paper, automatically. The user can still move it earlier.
+
+Evaluate first (no code) and wait for my approval, then build. My recommendation:
+- The upload form gets, next to the file types of step 4.8c, a "Single paper" choice with a dropdown of THIS PO's checklist lines ("Which paper is this?"). Evaluate this against the existing type dropdown and tell me the friendliest version. A single paper is a whole file with a paper kind.
+- ITEM = a whole file (with or without a paper kind) or one marked section (page range) of a file. Bundles are NOT in checklist order, so do NOT sort the combined PDF in checklist order. Recommended order ("paper groups"): items of the same paper kind sit together; the groups keep the order in which each paper FIRST appears in the combined PDF (so the order of the bundle the DV Team knows is kept); a new single paper, or a new section, gets the NEXT position inside its paper group; a paper that does not appear yet goes at the end in upload order. qpdf builds the slices (`--pages file 1-3 file2 1-z`): reuse `Qpdf` and test with a real file; keep the build atomic as today. Items with no paper kind (old files, unmarked bundles, "other") keep EXACTLY today's order, so old POs do not change. Evaluate this against plain upload order (today) and tell me the friendliest default; add `documents.order` in config = "groups" or "upload".
+- Move up / move down on each item (not drag and drop), same permission rules as today's reorder plus: Procurement before Submit, the Reviewer after (say which permissions). The CONTENTS list of 4.8d is the place where the order is managed ("will appear in the combined PDF in this order").
+- Rebuild the combined PDF after every change, as today. Say what happens to "Go to page" buttons (derived from the new order).
+- LATE PAPERS after Verified: today documents are locked after Verified (add, void, replace). Evaluate allowing ADD ONLY after Verified, with a required reason, by Procurement or the PO Reviewer, placed at the end of its paper, audited, shown in the History, with a warning on the PO that the bundle changed after verification. Void and Replace stay locked. Recommend yes or no and say what the MMS Head must decide.
+- Voiding an item removes it from the order and the PDF; positions close up.
+
+Rules: provisional choices in config; add to "Assumptions to confirm"; tests prefix `grp_` in a new test file: automatic next position, a section plus an upload in one paper, move up and down, old POs unchanged (use the existing tests as the regression), void closes the gap, the combined PDF page count equals the sum of the items, late add with reason and without; php -l on every file.
+
+Give complete files in the project folder structure in ONE zip, exact PowerShell commands, how to test, and PROGRESS.md and CONTEXT.md paste blocks.
+```
+
+---
+
 ---
 
 ## After all steps
@@ -216,6 +232,8 @@ Not planned. Revisit only when the DV Team still finds marking too slow after 4.
 - Update the interview file with the answers the MMS office gave.
 
 ## Questions to ask the MMS Head and the DV Team (add the answers to "Assumptions to confirm")
+
+**New questions of 2026-12-22** (required papers per Rev 3 form, Submit to MMS label, the 25 checklist modes, OSS threshold, inspector and supplier lists, Missing versus With Comments): see section 4 of `PROMPT-4.8e-bundle-and-checklist-link.md`. **Superseded 2026-12-22:** the Rev 2 versus Rev 3 assumption below is dropped; use ONLY Rev 3.
 
 Answered by the user on 2026-12-18:
 - Are the papers of a bundle in the checklist order? NO, they differ from bundle to bundle. (Changed the marking design of 4.8d and the page order of 4.8e.)
@@ -232,6 +250,8 @@ Still open:
 4. Is the Remarks box of the paper form needed in the system (step 4.8c adds one, optional)?
 
 ## Appendix: the Procurement checklist lists, typed from the three scans (2026-12-18)
+
+**2026-12-22:** the Rev. 2 list below is NO LONGER USED (the MMS Head: use only Rev. 3). It stays here as a record of what was typed.
 
 Form ZCMC-F-ACCTG-06-G, left half "Purchase Order". Handwriting on the scans: a tick, "N/A", and a Remarks box. Which lines are required is a GUESS (everything is required except lines that say "if applicable", "for stocking", "(Consulting)", "(Infra)" or are FDA lines); MMS confirms.
 

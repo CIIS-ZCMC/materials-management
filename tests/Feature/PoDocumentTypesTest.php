@@ -375,7 +375,7 @@ it('sends the type of every row, keeps old rows working and offers only stage po
             ->where('purchaseOrder.documents.rows.1.type_key', 'iar')
             ->where('purchaseOrder.documents.rows.1.type', 'IAR')
             ->where('purchaseOrder.documents.types', fn ($types) => collect($types)->pluck('key')->all() === [
-                'po_bundle', 'supplier_document_checklist', 'guarantee_letter', 'supporting_document', 'other',
+                'po_bundle', 'supplier_document_checklist', 'supporting_document', 'other',
             ])
             ->where('purchaseOrder.documents.checklist.items', fn ($items) => collect($items)->contains(
                 fn ($item) => $item['key'] === 'iar' && $item['count'] === 1 && $item['selectable'] === false,

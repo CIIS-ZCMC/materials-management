@@ -21,8 +21,9 @@ use InvalidArgumentException;
 
 /**
  * Step 4.8d: "what is inside this file". Information about a PO file only: the PDF is never changed, the combined PDF is
- * never rebuilt, the file type is never changed, and a checklist mark is never changed by saving page marks (only the
- * separate "mark found papers OK" action writes marks, through PoChecklistService so its rules and audit apply).
+ * never rebuilt and the file type is never changed.
+ * Step 4.8e: saving page marks marks a paper OK when it has no mark yet, and takes such an OK back when its pages go away.
+ * PoChecklistService writes those marks (same side, same reason rule); they are part of the same audit entry.
  *
  * Which files: the PO's own active files (no delivery, termination or replacement file) with 2 or more pages.
  * Who may mark and when: the same people as the checklist (PoChecklistService::side()), so no new permission. After the
@@ -129,16 +130,17 @@ class PoDocumentSectionService
 
     /**
      * Saves ALL page marks of one file for the papers in $pages (paper key => text such as "1-3, 9"). Marks of a paper that is
-     * not in the editor (hidden by a form change, or a line marked N/A later) are kept. Returns the number of papers whose
-     * pages changed; 0 writes nothing (no audit entry).
+     * not in the editor (hidden by a form change, or a line marked N/A later) are kept. "papers" is the number of papers whose
+     * pages changed (0 writes nothing, no audit entry); "marked" / "cleared" are the checklist marks changed with them.
      *
      * @param  array<string, string|null>  $pages
+     * @return array{papers: int, marked: int, cleared: int}
      *
      * @throws ValidationException
      */
-    public function save(PurchaseOrder $purchaseOrder, PoDocument $document, array $pages, ?string $reason, User $actor): int
+    public function save(PurchaseOrder $purchaseOrder, PoDocument $document, array $pages, ?string $reason, User $actor): array
     {
-        return DB::transaction(function () use ($purchaseOrder, $document, $pages, $reason, $actor): int {
+        return DB::transaction(function () use ($purchaseOrder, $document, $pages, $reason, $actor): array {
             $po = PurchaseOrder::query()->whereKey($purchaseOrder->getKey())->lockForUpdate()->firstOrFail();
             abort_if($this->checklist->side($po, $actor) === null, 403);
 
@@ -233,6 +235,7 @@ class PoDocumentSectionService
 
             $before = [];
             $after = [];
+            $changedKeys = [];
 
             foreach ($parsed as $key => $ranges) {
                 $old = PageRanges::format(PageRanges::normalize($existing->where('paper_key', $key)->map(fn (PoDocumentSection $s) => [$s->from_page, $s->to_page])->values()->all()));
@@ -249,6 +252,7 @@ class PoDocumentSectionService
                 }
 
                 $after[$name] = $new === '' ? '(cleared)' : "pages {$new}";
+                $changedKeys[] = $key;
 
                 PoDocumentSection::query()->where('po_document_id', $target->getKey())->where('paper_key', $key)->delete();
 
@@ -264,29 +268,30 @@ class PoDocumentSectionService
             }
 
             if ($after === []) {
-                return 0;
+                return ['papers' => 0, 'marked' => 0, 'cleared' => 0];
             }
+
+            $checklist = $this->checklist->syncFromPages($po, $changedKeys, $actor, $reason);
 
             Audit::log(
                 event: 'po_document_sections_saved',
                 subject: $po,
                 description: "Marked what is inside {$target->original_name} of PO {$po->po_number}",
-                old: $before === [] ? [] : ['pages' => $this->flat($before)],
-                new: ['pages' => $this->flat($after)],
+                old: ($before === [] ? [] : ['pages' => $this->flat($before)]) + $checklist['old'],
+                new: ['pages' => $this->flat($after)] + $checklist['new'],
                 reason: $reason === '' ? null : $reason,
                 extra: ['document_id' => $target->getKey()],
                 causer: $actor,
                 log: 'po',
             );
 
-            return count($after);
+            return ['papers' => count($after), 'marked' => $checklist['marked'], 'cleared' => $checklist['cleared']];
         });
     }
 
     /**
-     * "Mark the papers found in this bundle as OK": only lines of this PO's form that have pages and NO mark yet. It goes
-     * through PoChecklistService::save(), so the side (Procurement or Reviewer), the reason after Verified and the audit entry
-     * are exactly those of a normal checklist save. Returns how many papers were marked.
+     * "Mark the papers found in this bundle as OK": only lines of this PO's form that have pages and NO mark yet (pages
+     * marked before step 4.8e, or after picking another form). Returns how many papers were marked.
      *
      * @throws ValidationException
      */
@@ -294,10 +299,21 @@ class PoDocumentSectionService
     {
         abort_if($this->checklist->side($po, $actor) === null, 403);
 
-        $form = PoChecklistForm::resolve($po);
         $marks = $this->marks($po);
+        $withPages = self::papersWithPages($po);
 
-        $withPages = PoDocumentSection::query()
+        $todo = array_values(array_filter(
+            array_column(PoChecklistForm::resolve($po)['items'], 'key'),
+            fn (string $key) => in_array($key, $withPages, true) && $marks->get($key)?->finalState() === null,
+        ));
+
+        return $todo === [] ? 0 : $this->checklist->markFromPages($po, $todo, $reason, $actor);
+    }
+
+    /** @return list<string> The paper keys that have pages in an active file of the PO itself. */
+    public static function papersWithPages(PurchaseOrder $po): array
+    {
+        return PoDocumentSection::query()
             ->whereIn('po_document_id', PoDocument::query()
                 ->where('purchase_order_id', $po->getKey())
                 ->where('status', PoDocumentStatus::Active->value)
@@ -305,29 +321,26 @@ class PoDocumentSectionService
                 ->select('id'))
             ->pluck('paper_key')
             ->unique()
+            ->values()
             ->all();
-
-        $todo = [];
-
-        foreach ($form['items'] as $item) {
-            if (in_array($item['key'], $withPages, true) && $marks->get($item['key'])?->finalState() === null) {
-                $todo[] = ['key' => $item['key'], 'state' => 'ok'];
-            }
-        }
-
-        if ($todo === []) {
-            return 0;
-        }
-
-        $this->checklist->save($po, $todo, $reason, $actor);
-
-        return count($todo);
     }
 
-    /** Deletes every page mark of a file (void, replace, remove). Returns how many marks were removed. */
-    public static function forgetFor(PoDocument $document): int
+    /**
+     * Deletes every page mark of a file that is being voided, replaced or removed, and takes back the checklist OKs that
+     * came only from them. Call it inside the caller's transaction, with the PO locked, AFTER the file is voided (or just
+     * before it is deleted). "old" / "new" go into the caller's audit entry.
+     *
+     * @return array{marks: int, old: array<string, string>, new: array<string, string>}
+     */
+    public static function forgetFor(PurchaseOrder $po, PoDocument $document, User $actor, ?string $reason = null): array
     {
-        return PoDocumentSection::query()->where('po_document_id', $document->getKey())->delete();
+        $query = PoDocumentSection::query()->where('po_document_id', $document->getKey());
+        $keys = (clone $query)->pluck('paper_key')->unique()->values()->all();
+        $count = $query->delete();
+
+        $checklist = app(PoChecklistService::class)->syncFromPages($po, $keys, $actor, $reason, mayMark: false);
+
+        return ['marks' => $count, 'old' => $checklist['old'], 'new' => $checklist['new']];
     }
 
     /** Pages of the file: the stored count, or read once with qpdf (a PO from before step 4.3). */
