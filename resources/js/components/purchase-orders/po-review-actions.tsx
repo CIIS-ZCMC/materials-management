@@ -5,6 +5,7 @@ import { useId, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import ConfirmDialog from '@/components/admin/confirm-dialog';
 import InputError from '@/components/input-error';
+import { SubmitBlocked } from '@/components/purchase-orders/po-submit-button';
 import { useAccess } from '@/hooks/use-access';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -25,6 +26,8 @@ type Props = {
     // The files that go to the Reviewer (active ones), shown before "Submit to Reviewer" again.
     files: { id: number; type: string; original_name: string }[];
     checklistNote: string | null;
+    // Step 4.8e part 5: required papers that stop Submit (empty when the gate is off).
+    blockedPapers?: string[];
 };
 
 type ReasonDialogProps = {
@@ -166,7 +169,7 @@ function ReasonDialog({ url, icon: Icon, triggerLabel, title, description, field
  * and "Submit to Reviewer" again (modal with an optional note). The server decides which of them are allowed
  * (`review` flags); a button the person may not use is simply not drawn.
  */
-export default function PoReviewActions({ poId, poNumber, dueDate, review, files, checklistNote }: Props) {
+export default function PoReviewActions({ poId, poNumber, dueDate, review, files, checklistNote, blockedPapers = [] }: Props) {
     const [verifyOpen, setVerifyOpen] = useState(false);
     const { can } = useAccess();
 
@@ -210,7 +213,9 @@ export default function PoReviewActions({ poId, poNumber, dueDate, review, files
                 />
             )}
 
-            {review.can_send_back && (
+            {review.can_send_back && blockedPapers.length > 0 && <SubmitBlocked papers={blockedPapers} />}
+
+            {review.can_send_back && blockedPapers.length === 0 && (
                 <>
                     {/* Admin backup: holds po.edit but does not upload PO files. */}
                     {!can('po.upload-files') && <span className="text-xs text-muted-foreground">Backup: Procurement normally does this</span>}

@@ -1,6 +1,6 @@
 # PROMPT 4.8e (REVISED 2026-12-22): link "Mark what is inside" and single-paper uploads to the checklist
 
-**STATUS 2026-12-23: Batch 1 (PART 1 and PART 2) is DONE and tested (CONTEXT decision 79). Do not build them again. Batch 2 (PART 3 and PART 4) is DONE and tested 2026-12-23 (decision 80). Left: PART 5, when asked.** Where Batch 1 differs from the text below, decision 79 wins: Emergency Cases use a new `emergency_r4` form (Emergency Rev 4), not `small_value_r3`; the upload type `guarantee_letter` is `retired`; its old files are counted as a single paper (done in PART 4).
+**STATUS 2026-12-23: Batch 1 (PART 1 and PART 2) is DONE and tested (CONTEXT decision 79). Do not build them again. Batch 2 (PART 3 and PART 4) is DONE and tested 2026-12-23 (decision 80). PART 5 is DONE and tested 2026-12-23 (decision 81). Step 4.8e is complete.** Where Batch 1 differs from the text below, decision 79 wins: Emergency Cases use a new `emergency_r4` form (Emergency Rev 4), not `small_value_r3`; the upload type `guarantee_letter` is `retired`; its old files are counted as a single paper (done in PART 4).
 
 Written 2026-12-22 after the MMS Head saw the system (his comments are in section 1). 4.8a to 4.8d are DONE (CONTEXT decisions 75 to 78; the next free decision number is **79**, check CONTEXT.md first). Use ONE new chat for this step.
 

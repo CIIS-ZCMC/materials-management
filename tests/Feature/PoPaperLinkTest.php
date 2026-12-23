@@ -439,3 +439,66 @@ it('shows no warning once the PO is verified, and mentions the count in the next
 
     expect($message)->toContain('3 required papers are not identified yet');
 });
+
+/* ---------------------------------------------------------------- Part 5: the submit gate */
+
+/** Marks every required paper of the PO as N/A (exempt) except the ones given. */
+function pidnt_exempt_all(User $user, PurchaseOrder $po, array $except = []): void
+{
+    foreach (PoChecklistForm::resolve($po)['items'] as $item) {
+        if ($item['required'] && ! in_array($item['key'], $except, true)) {
+            pidnt_mark($user, $po, $item['key'], 'na')->assertSessionHasNoErrors();
+        }
+    }
+}
+
+it('does not block Submit while the switch is off', function () {
+    config(['mms.review.require_papers_to_submit' => false]);
+    $po = pidnt_po();
+    pidnt_doc($po);
+
+    test()->actingAs(pidnt_procurement())->post("/purchase-orders/{$po->id}/documents/submit")->assertSessionHasNoErrors();
+
+    expect($po->fresh()->status->value)->toBe('uploaded');
+});
+
+it('refuses Submit on the server with the paper names, and lets it through once identified or N/A', function () {
+    config(['mms.review.require_papers_to_submit' => true]);
+    $po = pidnt_po();
+    $user = pidnt_procurement();
+    $doc = pidnt_doc($po);
+    pidnt_exempt_all($user, $po, ['purchase_order']);
+
+    test()->actingAs($user)->post("/purchase-orders/{$po->id}/documents/submit")->assertSessionHasErrors('form');
+
+    expect($po->fresh()->status->value)->toBe('draft')
+        ->and(app(PoChecklistService::class)->papersBlockReason($po->fresh()))->toContain('1 required paper is', 'Purchase Order (PO)');
+
+    pidnt_pages($user, $po, $doc, ['purchase_order' => '1-3'])->assertSessionHasNoErrors();
+    test()->actingAs($user)->post("/purchase-orders/{$po->id}/documents/submit")->assertSessionHasNoErrors();
+
+    expect($po->fresh()->status->value)->toBe('uploaded');
+});
+
+it('applies the same gate when a returned PO is submitted again', function () {
+    config(['mms.review.require_papers_to_submit' => true]);
+    $po = pidnt_po('escalated');
+    $user = pidnt_procurement();
+    $doc = pidnt_doc($po);
+    pidnt_exempt_all($user, $po, ['purchase_order']);
+
+    test()->actingAs($user)->post("/purchase-orders/{$po->id}/send-back")->assertSessionHasErrors('form');
+    expect($po->fresh()->status->value)->toBe('escalated');
+
+    pidnt_pages($user, $po, $doc, ['purchase_order' => '1-3'])->assertSessionHasNoErrors();
+    test()->actingAs($user)->post("/purchase-orders/{$po->id}/send-back")->assertSessionHasNoErrors();
+
+    expect($po->fresh()->status->value)->toBe('uploaded');
+});
+
+it('asks to identify the papers first in the next step when the gate is on', function () {
+    $facts = ['can_submit' => true, 'has_documents' => true, 'not_identified' => 2];
+
+    expect(NextStepRule::resolve('draft', $facts + ['papers_gate' => true])['key'])->toBe('identify_papers')
+        ->and(NextStepRule::resolve('draft', $facts + ['papers_gate' => false])['key'])->toBe('submit');
+});

@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { Send } from 'lucide-react';
+import { ChevronDown, CircleAlert, Send } from 'lucide-react';
 import { useState } from 'react';
 import ConfirmDialog from '@/components/admin/confirm-dialog';
 import type { ConsolidatedInfo } from '@/components/purchase-orders/po-documents-panel';
@@ -11,12 +11,39 @@ type Props = {
     canSubmit: boolean;
     consolidated: ConsolidatedInfo;
     checklistNote: string | null;
+    // Step 4.8e part 5: required papers that stop Submit (empty when the gate is off).
+    blockedPapers?: string[];
 };
 
-// The "Submit to Reviewer" button of the PO page header (shown on every tab). It asks first in the project's
-// confirmation modal, then calls the same submit route the Documents tab used before. Hiding the button is for
-// convenience; the policy and PoDocumentRule on the server stay the real protection.
-export default function PoSubmitButton({ poId, canSubmit, consolidated, checklistNote }: Props) {
+// A greyed-out Submit button with a small red chip beside it. The chip opens the list of papers as a floating box,
+// so the page header stays on one line. <details> is plain HTML: it opens and closes on click.
+export function SubmitBlocked({ papers }: { papers: string[] }) {
+    const count = `${papers.length} ${papers.length === 1 ? 'paper' : 'papers'} to identify`;
+
+    return (
+        <div className="flex items-center gap-2">
+            <details className="group relative">
+                <summary className="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-sm font-medium text-destructive [&::-webkit-details-marker]:hidden">
+                    <CircleAlert className="size-4" /> {count}
+                    <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="absolute top-full right-0 z-50 mt-2 w-[min(24rem,80vw)] rounded-md border bg-popover p-3 text-left text-sm text-popover-foreground shadow-lg">
+                    <p className="font-medium">Identify these before you submit:</p>
+                    <ul className="mt-2 max-h-64 list-disc space-y-1 overflow-y-auto pl-5">
+                        {papers.map((paper) => (
+                            <li key={paper}>{paper}</li>
+                        ))}
+                    </ul>
+                </div>
+            </details>
+            <Button type="button" size="sm" disabled>
+                <Send className="size-4" /> Submit to Reviewer
+            </Button>
+        </div>
+    );
+}
+
+export default function PoSubmitButton({ poId, canSubmit, consolidated, checklistNote, blockedPapers = [] }: Props) {
     // React state: "open" = the confirmation modal, "busy" = the request is running, "error" = the server's message.
     const [open, setOpen] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -24,6 +51,10 @@ export default function PoSubmitButton({ poId, canSubmit, consolidated, checklis
 
     if (!canSubmit) {
         return null;
+    }
+
+    if (blockedPapers.length > 0) {
+        return <SubmitBlocked papers={blockedPapers} />;
     }
 
     const pagesText =

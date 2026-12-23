@@ -555,6 +555,7 @@ class PurchaseOrderController extends Controller
             'checklist_left' => $data['checklist']['required_total'] - $data['checklist']['required_marked'],
             'checklist_updated' => $data['checklist']['updated'],
             'not_identified' => count($data['checklist']['not_identified']),
+            'papers_gate' => (bool) $data['checklist']['gate'],
             'can_edit' => (bool) $data['edit']['allowed'],
             'progress' => $data['journey']['progress'],
             'can_encode' => $user->can('delivery.encode'),

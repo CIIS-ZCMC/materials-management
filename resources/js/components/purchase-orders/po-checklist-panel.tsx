@@ -52,6 +52,7 @@ export type PoChecklistData = {
     required_marked: number;
     missing: number;
     not_identified: string[];
+    gate: boolean;
     updated: number;
 };
 

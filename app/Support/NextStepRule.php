@@ -79,6 +79,16 @@ final class NextStepRule
             );
         }
 
+        // Step 4.8e part 5: with the gate on, identifying the papers comes before Submit.
+        if (self::on($f, 'can_submit') && self::on($f, 'papers_gate') && (int) ($f['not_identified'] ?? 0) > 0) {
+            return self::action(
+                'identify_papers',
+                'Identify the required papers',
+                'You can submit when every required paper is identified.'.self::checklistHint($f),
+                tab: 'documents',
+            );
+        }
+
         if (self::on($f, 'can_submit')) {
             return self::action(
                 'submit',

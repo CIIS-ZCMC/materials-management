@@ -307,6 +307,11 @@ final class PoDocumentService
                 ]);
             }
 
+            // Step 4.8e part 5: only when the switch is on.
+            if (($reason = app(\App\Services\PoChecklistService::class)->papersBlockReason($locked)) !== null) {
+                throw ValidationException::withMessages(['form' => $reason]);
+            }
+
             StatusTransition::apply(
                 $locked,
                 'status',
@@ -780,23 +785,9 @@ final class PoDocumentService
         abort_unless($disk->exists($document->stored_path), 404);
 
         $base = pathinfo($document->original_name, PATHINFO_FILENAME);
-        $filename = ($base !== '' ? $base : 'document').'.pdf';
 
-        return new StreamedResponse(function () use ($disk, $document): void {
-            $stream = $disk->readStream($document->stored_path);
-
-            if (! is_resource($stream)) {
-                abort(404);
-            }
-
-            while (! feof($stream)) {
-                echo fread($stream, 8192);
-            }
-
-            fclose($stream);
-        }, 200, [
+        return $disk->response($document->stored_path, ($base !== '' ? $base : 'document').'.pdf', [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'inline; filename="'.$filename.'"',
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store',
         ]);

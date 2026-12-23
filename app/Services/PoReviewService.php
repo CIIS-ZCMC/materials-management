@@ -25,6 +25,7 @@ class PoReviewService
 {
     public function __construct(
         private readonly PurchaseOrderRepositoryInterface $orders,
+        private readonly PoChecklistService $checklists,
     ) {}
 
     /**
@@ -92,6 +93,11 @@ class PoReviewService
             $po = $this->orders->findLocked($purchaseOrder->id);
 
             if (($reason = PoReviewRule::sendBackBlockReason($po)) !== null) {
+                throw ValidationException::withMessages(['form' => $reason]);
+            }
+
+            // Step 4.8e part 5: the same papers gate as the first Submit.
+            if (($reason = $this->checklists->papersBlockReason($po)) !== null) {
                 throw ValidationException::withMessages(['form' => $reason]);
             }
 

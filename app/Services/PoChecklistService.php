@@ -57,6 +57,42 @@ class PoChecklistService
         return $state === PaymentReviewChecklistItem::NA || ($hasPages && $state !== PaymentReviewChecklistItem::MISSING);
     }
 
+    /** Step 4.8e part 5: the config switch. */
+    public function gateOn(): bool
+    {
+        return (bool) config('mms.review.require_papers_to_submit', false);
+    }
+
+    /** Why this PO may not be submitted yet because of its papers, or null. The server side of the gate. */
+    public function papersBlockReason(PurchaseOrder $po): ?string
+    {
+        if (! $this->gateOn()) {
+            return null;
+        }
+
+        $papers = $this->panel($po, null)['not_identified'];
+
+        if ($papers === []) {
+            return null;
+        }
+
+        $count = count($papers) === 1 ? '1 required paper is' : count($papers).' required papers are';
+
+        return "Not submitted. {$count} not identified yet: ".implode('; ', $papers)
+            .'. Upload the file or mark its pages with "Mark what is inside". A paper marked Missing needs its mark changed. Mark N/A only if it does not apply.';
+    }
+
+    /**
+     * The one place that says whether a paper is required. A later "required_when" rule (for example the OSS
+     * only above a PO amount, threshold not known yet) goes here and may use the PO.
+     *
+     * @param  array<string, mixed>  $item
+     */
+    private function isRequired(array $item, PurchaseOrder $po): bool
+    {
+        return (bool) $item['required'];
+    }
+
     /** After the PO is verified (or later) every change needs a reason. */
     public function needsReason(PurchaseOrder $po): bool
     {
@@ -74,15 +110,15 @@ class PoChecklistService
         $flag = ! $po->isClosed() && ! $this->needsReason($po);
         $withPages = PoDocumentSectionService::papersWithPages($po);
 
-        $items = array_map(function (array $item) use ($rows, $flag, $withPages): array {
+        $items = array_map(function (array $item) use ($po, $rows, $flag, $withPages): array {
             $row = $rows->get($item['key']);
             $state = $row?->finalState();
 
             return [
                 'key' => $item['key'],
                 'label' => $item['label'],
-                'required' => (bool) $item['required'],
-                'not_identified' => $flag && $item['required'] && ! $this->identified($state, in_array($item['key'], $withPages, true)),
+                'required' => $this->isRequired($item, $po),
+                'not_identified' => $flag && $this->isRequired($item, $po) && ! $this->identified($state, in_array($item['key'], $withPages, true)),
                 'state' => $state,
                 'note' => $row?->finalNote(),
                 'by' => $state === null ? null : $row->finalUser()?->name,
@@ -118,6 +154,8 @@ class PoChecklistService
             'can_edit' => $side !== null,
             'side' => $side,
             'needs_reason' => $this->needsReason($po),
+            // Step 4.8e part 5: true = the red papers also stop Submit (the screen disables the button).
+            'gate' => $this->gateOn(),
             'required_total' => count($required),
             'required_marked' => count(array_filter($required, fn (array $i) => $i['state'] !== null)),
             'missing' => count(array_filter($items, fn (array $i) => $i['state'] === PaymentReviewChecklistItem::MISSING)),

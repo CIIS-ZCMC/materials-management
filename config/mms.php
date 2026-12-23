@@ -872,6 +872,9 @@ return [
         'return_reason_min' => 5,                                  // shortest reason the Reviewer may give
         'resubmit_default_note' => 'Corrected and resubmitted',    // used when Procurement leaves the note empty
         'checklist_reason_min' => 5,                               // step 4.8b: reason for a checklist change after Verified
+        // Step 4.8e part 5: true = a PO cannot be submitted (or submitted again) while a required paper is not
+        // identified. OFF until the MMS Head confirms the required papers. Turn on in .env.
+        'require_papers_to_submit' => (bool) env('MMS_REQUIRE_PAPERS_TO_SUBMIT', false),
     ],
 
     'audit' => [

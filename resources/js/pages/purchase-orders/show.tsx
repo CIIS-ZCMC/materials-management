@@ -294,7 +294,7 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                     <Heading title={po.po_number} description={po.supplier} />
                     <div className="flex flex-wrap items-center gap-2">
                         {/* Verify / Send back to Procurement (PO Reviewer) and Submit again (Procurement). The server decides. */}
-                        <PoReviewActions poId={po.id} poNumber={po.po_number} dueDate={po.due_date} review={po.review} checklistNote={checklistNote} files={po.documents.rows.filter((row) => row.status === 'active')} />
+                        <PoReviewActions poId={po.id} poNumber={po.po_number} dueDate={po.due_date} review={po.review} checklistNote={checklistNote} files={po.documents.rows.filter((row) => row.status === 'active')} blockedPapers={po.checklist.gate ? po.checklist.not_identified : []} />
                         {/* Print PO (step 4.6): only a PO made in the system. Opens the PDF in a new tab; nothing is stored. */}
                         <PoPrintButton poId={po.id} source={po.source} />
                         {/* Payment review (step 7.1): the DV Processor starts one; people who may read reviews see the open ones. */}
@@ -307,7 +307,7 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                             </Button>
                         )}
                         {/* Submit to Reviewer (Procurement): on every tab once the PO has an active document. The server decides (documents.can_submit). */}
-                        <PoSubmitButton poId={po.id} canSubmit={po.documents.can_submit} consolidated={po.documents.consolidated} checklistNote={checklistNote} />
+                        <PoSubmitButton poId={po.id} canSubmit={po.documents.can_submit} consolidated={po.documents.consolidated} checklistNote={checklistNote} blockedPapers={po.checklist.gate ? po.checklist.not_identified : []} />
                         {/* A verified PO shows how much of it has arrived (derived on the server, never saved). */}
                         <PoProgressBadge status={po.status} progress={po.deliveries.progress} />
                     </div>
