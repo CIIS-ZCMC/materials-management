@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
 import { ListChecks } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { formatRanges, gapsText, goToCombinedPage, mergeRanges, pagesOf, parseRanges } from '@/components/purchase-orders/po-page-ranges';
@@ -16,14 +16,36 @@ function pagesText(from: number, to: number) {
     return from === to ? `page ${from}` : `pages ${from} to ${to}`;
 }
 
-export default function PoFileContents({ poId, file, sections }: { poId: number; file: SectionFile; sections: SectionsData }) {
+// "focus" comes from the checklist's Identify button: open the editor and put the cursor in that paper's box.
+export default function PoFileContents({ poId, file, sections, focus = null }: { poId: number; file: SectionFile; sections: SectionsData; focus?: { paper: string; nonce: number } | null }) {
     const [open, setOpen] = useState(false);
+    const [picked, setPicked] = useState<string | null>(null); // "Change paper" of a single-paper file
     const [text, setText] = useState<Record<string, string>>({});
     const [reason, setReason] = useState('');
     const [busy, setBusy] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
 
     const value = (key: string) => text[key] ?? file.texts[key] ?? '';
+
+    const nonce = focus?.nonce;
+
+    useEffect(() => {
+        if (!focus || file.single) {
+            return;
+        }
+
+        setOpen(true);
+        // Wait until the editor is drawn.
+        const timer = window.setTimeout(() => {
+            const box = document.getElementById(`pages-${file.id}-${focus.paper}`);
+            box?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            box?.focus({ preventScroll: true });
+        }, 100);
+
+        return () => window.clearTimeout(timer);
+        // Only a new click on Identify (a new nonce) should do this.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [nonce]);
 
     // Pages covered by what is typed now (a box with a typo counts as empty until it is fixed).
     const typed: Range[] = [];
@@ -106,7 +128,20 @@ export default function PoFileContents({ poId, file, sections }: { poId: number;
         sections.lines.forEach((line) => {
             pages[line.key] = value(line.key);
         });
+        put(pages);
+    }
 
+    // "Change paper": take every page off the old paper and give it to the new one, in one save.
+    function changePaper() {
+        if (picked === null) {
+            return;
+        }
+
+        const all = file.pages > 1 ? `1-${file.pages}` : '1';
+        put(file.paper_key ? { [file.paper_key]: '', [picked]: all } : { [picked]: all });
+    }
+
+    function put(pages: Record<string, string>) {
         router.put(`/purchase-orders/${poId}/documents/${file.id}/sections`, { pages, reason: reason.trim() }, {
             preserveScroll: true,
             preserveState: true,
@@ -118,6 +153,7 @@ export default function PoFileContents({ poId, file, sections }: { poId: number;
                 setOpen(false);
                 setText({});
                 setReason('');
+                setPicked(null);
             },
             onError: (e: Record<string, string>) => setErrors(e),
             onFinish: () => setBusy(false),
@@ -125,6 +161,67 @@ export default function PoFileContents({ poId, file, sections }: { poId: number;
     }
 
     const contents = file.sections;
+
+    if (file.single) {
+        const current = contents[0];
+
+        return (
+            <div className="space-y-2 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 break-words">
+                        <span className="font-medium">Paper:</span> {current?.label ?? 'not chosen'}
+                    </span>
+                    {current && current.combined_from !== null && (
+                        <Button type="button" size="sm" variant="outline" onClick={() => goToCombinedPage(current.combined_from)}>
+                            Go to page {current.combined_from}
+                        </Button>
+                    )}
+                </div>
+                {sections.can_edit && (
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Label htmlFor={`paper-${file.id}`} className="font-normal text-muted-foreground">
+                            Change paper
+                        </Label>
+                        <select
+                            id={`paper-${file.id}`}
+                            value={picked ?? file.paper_key ?? ''}
+                            disabled={busy}
+                            onChange={(e) => setPicked(e.target.value === file.paper_key ? null : e.target.value)}
+                            className="h-9 max-w-full rounded-md border bg-background px-2"
+                        >
+                            {!sections.lines.some((line) => line.key === file.paper_key) && <option value={file.paper_key ?? ''}>{current?.label ?? 'Choose...'}</option>}
+                            {sections.lines.map((line) => (
+                                <option key={line.key} value={line.key}>
+                                    {line.label}
+                                </option>
+                            ))}
+                        </select>
+                        {picked !== null && (
+                            <>
+                                {sections.needs_reason && (
+                                    <input
+                                        value={reason}
+                                        onChange={(e) => setReason(e.target.value)}
+                                        maxLength={500}
+                                        placeholder="Reason (this PO is already verified)"
+                                        aria-label="Reason"
+                                        className="h-9 min-w-0 flex-1 basis-48 rounded-md border bg-background px-2"
+                                    />
+                                )}
+                                <Button type="button" size="sm" disabled={busy || needsReason} onClick={changePaper}>
+                                    {busy ? 'Saving...' : 'Save'}
+                                </Button>
+                                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setPicked(null)}>
+                                    Cancel
+                                </Button>
+                            </>
+                        )}
+                    </div>
+                )}
+                {Object.values(errors)[0] && <p className="text-xs text-destructive">{Object.values(errors)[0]}</p>}
+            </div>
+        );
+    }
 
     return (
         <div className="space-y-2 text-sm">

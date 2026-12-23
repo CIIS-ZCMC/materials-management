@@ -554,6 +554,7 @@ class PurchaseOrderController extends Controller
             'return_needs' => $data['escalation']['needs'] ?? [],
             'checklist_left' => $data['checklist']['required_total'] - $data['checklist']['required_marked'],
             'checklist_updated' => $data['checklist']['updated'],
+            'not_identified' => count($data['checklist']['not_identified']),
             'can_edit' => (bool) $data['edit']['allowed'],
             'progress' => $data['journey']['progress'],
             'can_encode' => $user->can('delivery.encode'),

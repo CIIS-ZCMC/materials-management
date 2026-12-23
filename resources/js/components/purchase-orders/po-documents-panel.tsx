@@ -6,8 +6,8 @@ import type { ChecklistData } from '@/components/purchase-orders/po-document-typ
 import PoDocumentUploadForm from '@/components/purchase-orders/po-document-upload-form';
 import type { UploadType } from '@/components/purchase-orders/po-document-upload-form';
 import PoFileContents from '@/components/purchase-orders/po-file-contents';
-import { GOTO_EVENT } from '@/components/purchase-orders/po-page-ranges';
-import type { SectionsData } from '@/components/purchase-orders/po-page-ranges';
+import { GOTO_EVENT, IDENTIFY_EVENT } from '@/components/purchase-orders/po-page-ranges';
+import type { IdentifyRequest, SectionsData } from '@/components/purchase-orders/po-page-ranges';
 import { orDash } from '@/components/purchase-orders/po-format';
 import { Notice, SectionCard } from '@/components/section-card';
 import { Badge } from '@/components/ui/badge';
@@ -68,7 +68,8 @@ export type PoDocumentsData = {
     sections: SectionsData; // step 4.8d: what is inside each file (page marks per paper of the Procurement checklist)
 };
 
-type Props = { poId: number; isDraft: boolean; isReturned: boolean; documents: PoDocumentsData };
+// notIdentified = step 4.8e: names of the required papers with no pages and no file.
+type Props = { poId: number; isDraft: boolean; isReturned: boolean; documents: PoDocumentsData; notIdentified?: string[] };
 
 type Confirm = { kind: 'remove'; id: number } | null;
 
@@ -96,7 +97,7 @@ const MIN_REASON = 5;
 // The "Go to page N" buttons of the page index. Set to false to remove them (the Pages column stays).
 const SHOW_GO_TO_PAGE = true;
 
-export default function PoDocumentsPanel({ poId, isDraft, isReturned, documents }: Props) {
+export default function PoDocumentsPanel({ poId, isDraft, isReturned, documents, notIdentified = [] }: Props) {
     // React state, all of it only for this tab:
     // - the upload form (types, files, errors) keeps its own state in PoDocumentUploadForm;
     // - "typeFilter" is the type picked in the filter ("all" = everything); it only narrows the page index, the combined PDF stays whole;
@@ -129,6 +130,29 @@ export default function PoDocumentsPanel({ poId, isDraft, isReturned, documents 
 
     const base = `/purchase-orders/${poId}/documents`;
     const rows = documents.rows;
+
+    // Step 4.8e: the last "Identify" click on the checklist. "nonce" goes up so the same paper can be asked for twice.
+    const [identify, setIdentify] = useState<(IdentifyRequest & { nonce: number }) | null>(null);
+    const uploadBox = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        function onIdentify(event: Event) {
+            const detail = (event as CustomEvent<IdentifyRequest>).detail;
+
+            // Show every file again, so the one asked for is on screen.
+            setTypeFilter('all');
+            setPaperFilter('all');
+            setIdentify((last) => ({ ...detail, nonce: (last?.nonce ?? 0) + 1 }));
+
+            if (detail.fileId === null) {
+                uploadBox.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        }
+
+        window.addEventListener(IDENTIFY_EVENT, onIdentify);
+
+        return () => window.removeEventListener(IDENTIFY_EVENT, onIdentify);
+    }, []);
 
     // Step 4.8d: a "Go to page" button elsewhere on the page (a checklist line, a contents list) asks this panel to move the viewer.
     useEffect(() => {
@@ -459,16 +483,28 @@ export default function PoDocumentsPanel({ poId, isDraft, isReturned, documents 
             {documents.locked_reason && <p className="text-sm text-muted-foreground">{documents.locked_reason}</p>}
 
             {documents.can_upload && (
-                <PoDocumentUploadForm
-                    poId={poId}
-                    types={documents.types}
-                    accept={documents.accept}
-                    maxMb={documents.max_mb}
-                    maxFiles={documents.max_files}
-                    maxTotalMb={documents.max_total_mb}
-                    isDraft={isDraft}
-                    existing={existing}
-                />
+                <div ref={uploadBox}>
+                    <PoDocumentUploadForm
+                        poId={poId}
+                        types={documents.types}
+                        accept={documents.accept}
+                        maxMb={documents.max_mb}
+                        maxFiles={documents.max_files}
+                        maxTotalMb={documents.max_total_mb}
+                        isDraft={isDraft}
+                        existing={existing}
+                        papers={documents.sections.lines}
+                        filedPapers={Object.keys(documents.sections.by_paper)}
+                        preset={identify && identify.fileId === null ? identify : null}
+                    />
+                </div>
+            )}
+
+            {notIdentified.length > 0 && (
+                <Notice tone="danger">
+                    {notIdentified.length} required {notIdentified.length === 1 ? 'paper is' : 'papers are'} not identified yet: {notIdentified.join('; ')}. Upload the file, or mark its pages with
+                    "Mark what is inside".
+                </Notice>
             )}
 
             {actionError && <Notice tone="danger">{actionError}</Notice>}
@@ -611,7 +647,7 @@ export default function PoDocumentsPanel({ poId, isDraft, isReturned, documents 
 
                                         return d.status === 'active' && d.delivery_id === null && file ? (
                                             <div className="border-t pt-3">
-                                                <PoFileContents poId={poId} file={file} sections={sections} />
+                                                <PoFileContents poId={poId} file={file} sections={sections} focus={identify?.fileId === d.id ? identify : null} />
                                             </div>
                                         ) : null;
                                     })()}

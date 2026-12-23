@@ -48,6 +48,15 @@ class PoChecklistService
         return $user->can('po.upload-files') ? self::PROCUREMENT : null;
     }
 
+    /**
+     * Step 4.8e (PROVISIONAL, ask the MMS Head): a paper is identified when it is N/A (exempt), or has pages or its own file
+     * and is not marked Missing. A tick by hand with no file does not count. Step 5 (the Submit gate) will use this too.
+     */
+    private function identified(?string $state, bool $hasPages): bool
+    {
+        return $state === PaymentReviewChecklistItem::NA || ($hasPages && $state !== PaymentReviewChecklistItem::MISSING);
+    }
+
     /** After the PO is verified (or later) every change needs a reason. */
     public function needsReason(PurchaseOrder $po): bool
     {
@@ -61,7 +70,11 @@ class PoChecklistService
         $rows = $this->rows($po);
         $shown = array_column($form['items'], 'key');
 
-        $items = array_map(function (array $item) use ($rows): array {
+        // Step 4.8e: the red "not identified yet" mark, only while the PO is still being prepared and reviewed (not after Verified).
+        $flag = ! $po->isClosed() && ! $this->needsReason($po);
+        $withPages = PoDocumentSectionService::papersWithPages($po);
+
+        $items = array_map(function (array $item) use ($rows, $flag, $withPages): array {
             $row = $rows->get($item['key']);
             $state = $row?->finalState();
 
@@ -69,6 +82,7 @@ class PoChecklistService
                 'key' => $item['key'],
                 'label' => $item['label'],
                 'required' => (bool) $item['required'],
+                'not_identified' => $flag && $item['required'] && ! $this->identified($state, in_array($item['key'], $withPages, true)),
                 'state' => $state,
                 'note' => $row?->finalNote(),
                 'by' => $state === null ? null : $row->finalUser()?->name,
@@ -107,6 +121,7 @@ class PoChecklistService
             'required_total' => count($required),
             'required_marked' => count(array_filter($required, fn (array $i) => $i['state'] !== null)),
             'missing' => count(array_filter($items, fn (array $i) => $i['state'] === PaymentReviewChecklistItem::MISSING)),
+            'not_identified' => array_values(array_column(array_filter($items, fn (array $i) => $i['not_identified']), 'label')),
             'updated' => count(array_filter($items, fn (array $i) => $i['updated_since_review'])),
         ];
     }

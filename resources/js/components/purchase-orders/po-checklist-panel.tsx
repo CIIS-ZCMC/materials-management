@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { goToCombinedPage } from '@/components/purchase-orders/po-page-ranges';
+import { goToCombinedPage, identifyPaper } from '@/components/purchase-orders/po-page-ranges';
 import type { PaperContent, SectionsData } from '@/components/purchase-orders/po-page-ranges';
 import { cn } from '@/lib/utils';
 
@@ -23,6 +23,7 @@ type Item = {
     by: string | null;
     changed_by_reviewer: boolean;
     from_pages: boolean;
+    not_identified: boolean;
     updated_since_review: boolean;
     reason: string | null;
 };
@@ -50,6 +51,7 @@ export type PoChecklistData = {
     required_total: number;
     required_marked: number;
     missing: number;
+    not_identified: string[];
     updated: number;
 };
 
@@ -61,7 +63,11 @@ const CHOICES = [
     { value: 'na', label: 'N/A', on: 'border-foreground bg-foreground text-background' },
 ];
 
-export default function PoChecklistPanel({ poId, checklist, sections }: { poId: number; checklist: PoChecklistData; sections?: SectionsData }) {
+export default function PoChecklistPanel({ poId, checklist, sections, canUpload = false }: { poId: number; checklist: PoChecklistData; sections?: SectionsData; canUpload?: boolean }) {
+    // Step 4.8e: files whose page boxes can take a paper, and the row whose Identify choices are open.
+    const markable = sections?.can_edit ? sections.files.filter((file) => !file.single && file.pages >= 2) : [];
+    const [identifying, setIdentifying] = useState<string | null>(null);
+    const unknown = checklist.not_identified.length;
     const complete = checklist.required_marked === checklist.required_total;
     // Open at once only where it sits in a side column (wide screens); on narrower screens it starts as a closed bar.
     const [open, setOpen] = useState(() => checklist.can_edit && !complete && typeof window !== 'undefined' && window.matchMedia('(min-width: 1280px)').matches);
@@ -196,6 +202,11 @@ export default function PoChecklistPanel({ poId, checklist, sections }: { poId: 
                         {checklist.missing > 0 ? `, ${checklist.missing} missing` : ''}
                         {checklist.updated > 0 ? `, ${checklist.updated} updated since the Reviewer's mark` : ''}
                     </span>
+                    {unknown > 0 && (
+                        <span className="block text-sm font-medium text-destructive">
+                            {unknown} required {unknown === 1 ? 'paper' : 'papers'} not identified yet
+                        </span>
+                    )}
                 </span>
                 <ChevronDown className={cn('size-5 shrink-0 transition-transform', open && 'rotate-180')} />
             </button>
@@ -303,7 +314,7 @@ export default function PoChecklistPanel({ poId, checklist, sections }: { poId: 
                             const mark = markOf(item);
 
                             return (
-                                <li key={item.key} className="space-y-2 rounded-lg border bg-background p-3">
+                                <li key={item.key} className={cn('space-y-2 rounded-lg border bg-background p-3', item.not_identified && 'border-destructive/70')}>
                                     {mark.state === 'missing' && (sections?.by_paper[item.key]?.length ?? 0) > 0 && (
                                         <p className="text-xs text-amber-700 dark:text-amber-400">Marked Missing, but pages are marked for it in the bundle.</p>
                                     )}
@@ -336,6 +347,66 @@ export default function PoChecklistPanel({ poId, checklist, sections }: { poId: 
                                         </p>
                                     )}
                                     {goToButtons(sections?.by_paper[item.key])}
+                                    {item.not_identified && (
+                                        <div className="space-y-2">
+                                            <p className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+                                                <span className="size-2 rounded-full bg-destructive" aria-hidden />
+                                                Not identified yet
+                                                {(markable.length > 0 || canUpload) && identifying !== item.key && (
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        onClick={() => {
+                                                            // With nothing to mark, the only way is to upload: go there at once.
+                                                            if (markable.length === 0) {
+                                                                identifyPaper({ paper: item.key, fileId: null });
+                                                            } else {
+                                                                setIdentifying(item.key);
+                                                            }
+                                                        }}
+                                                    >
+                                                        Identify
+                                                    </Button>
+                                                )}
+                                            </p>
+                                            {identifying === item.key && (
+                                                <div className="flex flex-wrap gap-2">
+                                                    {markable.map((file) => (
+                                                        <Button
+                                                            key={file.id}
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="outline"
+                                                            className="h-auto max-w-full py-1 whitespace-normal"
+                                                            onClick={() => {
+                                                                identifyPaper({ paper: item.key, fileId: file.id });
+                                                                setIdentifying(null);
+                                                            }}
+                                                        >
+                                                            It is in {markable.length === 1 ? 'the uploaded PDF' : file.name}
+                                                        </Button>
+                                                    ))}
+                                                    {canUpload && (
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="outline"
+                                                            onClick={() => {
+                                                                identifyPaper({ paper: item.key, fileId: null });
+                                                                setIdentifying(null);
+                                                            }}
+                                                        >
+                                                            Upload its own file
+                                                        </Button>
+                                                    )}
+                                                    <Button type="button" size="sm" variant="ghost" onClick={() => setIdentifying(null)}>
+                                                        Cancel
+                                                    </Button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                     {item.reason && (
                                         <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-sm break-words">
                                             <span className="font-medium">Changed after verification:</span> {item.reason}

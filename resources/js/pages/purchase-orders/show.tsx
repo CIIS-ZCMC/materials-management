@@ -269,10 +269,14 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
     const [tab, setTab] = useState<TabKey>(() => (tabs.some((t) => t.key === requestedTab) ? (requestedTab as TabKey) : 'details'));
 
     // Step 4.8b: a soft reminder in the Submit dialogs. It never blocks.
+    const unknown = po.checklist.not_identified.length;
     const checklistNote =
-        po.checklist.required_marked < po.checklist.required_total
-            ? `Checklist: ${po.checklist.required_marked} of ${po.checklist.required_total} required papers marked.`
-            : null;
+        [
+            po.checklist.required_marked < po.checklist.required_total ? `Checklist: ${po.checklist.required_marked} of ${po.checklist.required_total} required papers marked.` : '',
+            unknown > 0 ? `${unknown} required ${unknown === 1 ? 'paper is' : 'papers are'} not identified yet.` : '',
+        ]
+            .filter(Boolean)
+            .join(' ') || null;
     const tabLabels = Object.fromEntries(TABS.map((t) => [t.key, t.label]));
 
     return (
@@ -470,10 +474,10 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                 {tab === 'documents' && (
                     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
                         <div className="min-w-0 space-y-5">
-                            <PoDocumentsPanel poId={po.id} isDraft={po.status.value === 'draft'} isReturned={po.status.value === 'escalated'} documents={po.documents} />
+                            <PoDocumentsPanel poId={po.id} isDraft={po.status.value === 'draft'} isReturned={po.status.value === 'escalated'} documents={po.documents} notIdentified={po.checklist.not_identified} />
                         </div>
                         <div className="order-first xl:sticky xl:top-4 xl:order-last xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto xl:rounded-xl">
-                            <PoChecklistPanel poId={po.id} checklist={po.checklist} sections={po.documents.sections} />
+                            <PoChecklistPanel poId={po.id} checklist={po.checklist} sections={po.documents.sections} canUpload={po.documents.can_upload} />
                         </div>
                     </div>
                 )}

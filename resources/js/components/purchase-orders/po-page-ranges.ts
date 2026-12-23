@@ -91,6 +91,16 @@ export function gapsText(covered: Range[], total: number): string {
 // "Go to page N" in the combined PDF viewer of the Documents panel, from any component (the checklist, the contents list).
 export const GOTO_EVENT = 'po-goto-page';
 
+// Step 4.8e: "Identify" on a checklist row. fileId = the file whose page boxes to open; null = upload a file for this paper.
+export const IDENTIFY_EVENT = 'po-identify-paper';
+export type IdentifyRequest = { paper: string; fileId: number | null };
+
+export function identifyPaper(detail: IdentifyRequest) {
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(IDENTIFY_EVENT, { detail }));
+    }
+}
+
 export function goToCombinedPage(page: number | null) {
     if (page !== null && typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent(GOTO_EVENT, { detail: { page } }));
@@ -107,6 +117,8 @@ export type SectionEntry = {
 };
 
 export type SectionFile = {
+    single: boolean; // step 4.8e: one file per paper
+    paper_key: string | null; // the paper of a single-paper file
     id: number;
     name: string;
     pages: number;

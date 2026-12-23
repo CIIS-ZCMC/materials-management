@@ -112,7 +112,7 @@ function po_types_url(PurchaseOrder $po): string
 }
 
 /**
- * The request body: ['po_bundle' => [file, file], 'supporting_document' => [file]] becomes two groups.
+ * The request body: ['po_bundle' => [file, file], 'other' => [file]] becomes two groups.
  *
  * @param  array<string, list<UploadedFile>>  $map
  * @return array{groups: list<array{type: string, files: list<UploadedFile>}>}
@@ -181,12 +181,12 @@ it('saves two types in one request, groups top to bottom', function () {
     $this->actingAs(po_types_user('Procurement'))
         ->post(po_types_url($po), po_types_body([
             'po_bundle' => [po_types_pdf('a.pdf'), po_types_pdf('b.pdf')],
-            'supporting_document' => [po_types_pdf('c.pdf')],
+            'other' => [po_types_pdf('c.pdf')],
         ]))
         ->assertSessionHasNoErrors();
 
     expect(po_types_names())->toBe(['a.pdf', 'b.pdf', 'c.pdf'])
-        ->and(po_types_type_keys())->toBe(['po_bundle', 'po_bundle', 'supporting_document']);
+        ->and(po_types_type_keys())->toBe(['po_bundle', 'po_bundle', 'other']);
 });
 
 it('refuses the same type in two groups of one request and stores nothing', function () {
@@ -241,7 +241,7 @@ it('adds more files to a type that is already stored, after the earlier files', 
 
     $this->actingAs($user)->post(po_types_url($po), po_types_body([
         'po_bundle' => [po_types_pdf('a.pdf')],
-        'supporting_document' => [po_types_pdf('b.pdf')],
+        'other' => [po_types_pdf('b.pdf')],
     ]))->assertSessionHasNoErrors();
 
     // The same request again, one group: "Add files" on the PO Bundle.
@@ -249,7 +249,7 @@ it('adds more files to a type that is already stored, after the earlier files', 
         ->assertSessionHasNoErrors();
 
     expect(po_types_names())->toBe(['a.pdf', 'b.pdf', 'c.pdf', 'd.pdf'])
-        ->and(po_types_type_keys())->toBe(['po_bundle', 'supporting_document', 'po_bundle', 'po_bundle'])
+        ->and(po_types_type_keys())->toBe(['po_bundle', 'other', 'po_bundle', 'po_bundle'])
         ->and(PoDocument::orderBy('sort_order')->pluck('sort_order')->all())->toBe([1, 2, 3, 4]);
 });
 
@@ -301,7 +301,7 @@ it('writes one audit entry per file, with the type in the text', function () {
     $this->actingAs(po_types_user('Procurement'))
         ->post(po_types_url($po), po_types_body([
             'po_bundle' => [po_types_pdf('a.pdf')],
-            'supporting_document' => [po_types_pdf('b.pdf')],
+            'other' => [po_types_pdf('b.pdf')],
         ]))
         ->assertSessionHasNoErrors();
 
@@ -309,7 +309,7 @@ it('writes one audit entry per file, with the type in the text', function () {
 
     expect($descriptions)->toBe([
         "Uploaded PO Bundle (a.pdf) to PO {$po->po_number}",
-        "Uploaded Supporting Document (b.pdf) to PO {$po->po_number}",
+        "Uploaded Others (b.pdf) to PO {$po->po_number}",
     ])->and(Activity::where('event', 'status_changed')->count())->toBe(0);
 });
 
@@ -375,7 +375,7 @@ it('sends the type of every row, keeps old rows working and offers only stage po
             ->where('purchaseOrder.documents.rows.1.type_key', 'iar')
             ->where('purchaseOrder.documents.rows.1.type', 'IAR')
             ->where('purchaseOrder.documents.types', fn ($types) => collect($types)->pluck('key')->all() === [
-                'po_bundle', 'supplier_document_checklist', 'supporting_document', 'other',
+                'po_bundle', 'supplier_document_checklist', 'other',
             ])
             ->where('purchaseOrder.documents.checklist.items', fn ($items) => collect($items)->contains(
                 fn ($item) => $item['key'] === 'iar' && $item['count'] === 1 && $item['selectable'] === false,

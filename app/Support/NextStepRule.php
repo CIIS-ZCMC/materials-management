@@ -74,7 +74,7 @@ final class NextStepRule
             return self::action(
                 'upload_bundle',
                 'Upload the PO Bundle',
-                'Add the signed PO and its attachments on the Documents tab. Then submit the PO to the PO Reviewer.',
+                'Add the signed PO and its attachments on the Documents tab, as one PDF or one file per paper. Then submit the PO to the PO Reviewer.',
                 tab: 'documents',
             );
         }
@@ -83,7 +83,7 @@ final class NextStepRule
             return self::action(
                 'submit',
                 'Submit the PO to the Reviewer',
-                'The PO Bundle is uploaded. Check the combined PDF on the Documents tab, then press Submit to Reviewer at the top of the page.'.self::checklistHint($f),
+                'The files are uploaded. Check the combined PDF on the Documents tab, then press Submit to Reviewer at the top of the page.'.self::checklistHint($f),
                 tab: 'documents',
             );
         }
@@ -963,6 +963,15 @@ final class NextStepRule
     /** @param  array<string, mixed>  $f */
     private static function checklistHint(array $f): string
     {
+        // Step 4.8e: papers with no pages and no file matter more than missing ticks.
+        $unknown = (int) ($f['not_identified'] ?? 0);
+
+        if ($unknown > 0) {
+            return $unknown === 1
+                ? ' 1 required paper is not identified yet (marked red on the checklist).'
+                : " {$unknown} required papers are not identified yet (marked red on the checklist).";
+        }
+
         $left = (int) ($f['checklist_left'] ?? 0);
 
         return $left > 0 ? " Also mark the supplier papers checklist ({$left} required not marked)." : '';

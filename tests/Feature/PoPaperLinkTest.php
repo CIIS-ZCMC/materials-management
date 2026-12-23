@@ -3,15 +3,18 @@
 use App\Enums\PoDocumentType;
 use App\Models\PoChecklistItem;
 use App\Models\PoDocument;
+use App\Models\PoDocumentSection;
 use App\Models\PurchaseOrder;
 use App\Models\User;
 use App\Services\PoChecklistService;
 use App\Services\PoDocumentService;
+use App\Support\NextStepRule;
 use App\Support\PaymentReadinessRule;
 use App\Support\PoChecklistForm;
 use App\Support\PoDocumentChecklist;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -20,13 +23,16 @@ use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
 
 /*
-| Step 4.8e, batch 1: the Rev 3 / Emergency Rev 4 lists with the Guarantee Letter, and page marks that mark the checklist
-| OK by themselves. Helper names start with "pidnt_".
+| Step 4.8e: the Rev 3 / Emergency Rev 4 lists with the Guarantee Letter, page marks that mark the checklist OK by
+| themselves, the "not identified yet" warning and "One paper per file". Helper names start with "pidnt_".
+| qpdf is faked; it answers 2 when asked how many pages a new file has.
 */
 
 beforeEach(function () {
     Storage::fake('local');
-    Process::fake();
+    Process::fake(['*' => fn (PendingProcess $process) => in_array('--show-npages', (array) $process->command, true)
+        ? Process::result('2')
+        : Process::result()]);
     config(['mms.pdf.qpdf_path' => 'qpdf-for-tests']);
     $this->seed(RolePermissionSeeder::class);
     app(PermissionRegistrar::class)->forgetCachedPermissions();
@@ -272,4 +278,164 @@ it('takes the automatic OK back when the file is removed or replaced', function 
     app(PoDocumentService::class)->replace($sent, $old, $new, 'Blurred scan', $admin);
 
     expect(pidnt_state($sent, 'purchase_order'))->toBeNull();
+});
+
+/* ---------------------------------------------------------------- Part 4: one paper per file */
+
+function pidnt_pdf(string $name): UploadedFile
+{
+    return UploadedFile::fake()->createWithContent($name, "%PDF-1.4\n%%EOF\n");
+}
+
+/** @param  list<array{0: string, 1: list<string>}>  $rows  [paper, file names] */
+function pidnt_upload(User $user, PurchaseOrder $po, array $rows)
+{
+    $groups = array_map(fn (array $row) => ['type' => 'single_paper', 'paper' => $row[0], 'files' => array_map('pidnt_pdf', $row[1])], $rows);
+
+    return test()->actingAs($user)->post("/purchase-orders/{$po->id}/documents", ['groups' => $groups]);
+}
+
+function pidnt_file(PurchaseOrder $po, string $name): PoDocument
+{
+    return PoDocument::query()->where('purchase_order_id', $po->id)->where('original_name', $name)->firstOrFail();
+}
+
+/** @return list<string> "paper:from-to" of one file */
+function pidnt_sections(PoDocument $document): array
+{
+    return PoDocumentSection::query()->where('po_document_id', $document->id)->orderBy('from_page')->get()
+        ->map(fn (PoDocumentSection $s) => "{$s->paper_key}:{$s->from_page}-{$s->to_page}")->all();
+}
+
+it('gives a single-paper file its paper on every page and ticks the checklist', function () {
+    $po = pidnt_po();
+    $user = pidnt_procurement();
+
+    pidnt_upload($user, $po, [['purchase_order', ['po.pdf']], ['noa_signed', ['noa.pdf']]])->assertSessionHasNoErrors();
+
+    expect(pidnt_sections(pidnt_file($po, 'po.pdf')))->toBe(['purchase_order:1-2'])
+        ->and(pidnt_file($po, 'po.pdf')->type)->toBe(PoDocumentType::SinglePaper)
+        ->and(pidnt_state($po, 'purchase_order'))->toBe('ok')
+        ->and(pidnt_row($po, 'noa_signed')->state_source)->toBe('pages')
+        ->and(Activity::query()->where('event', 'po_checklist_saved')->count())->toBe(0)
+        ->and(Activity::query()->where('event', 'document_uploaded')->get()->toJson())->toContain('Purchase Order (PO): OK (from page marks)');
+
+    $this->actingAs($user)->get("/purchase-orders/{$po->id}")->assertInertia(fn (Assert $page) => $page
+        ->where('purchaseOrder.documents.sections.files.0.single', true)
+        ->where('purchaseOrder.documents.sections.files.0.paper_key', 'purchase_order'));
+});
+
+it('joins two files of one paper, and keeps the OK while one of them is left', function () {
+    $po = pidnt_po();
+    $user = pidnt_procurement();
+    pidnt_upload($user, $po, [['price_quotations', ['q1.pdf', 'q2.pdf']]])->assertSessionHasNoErrors();
+
+    app(PoDocumentService::class)->remove($po, pidnt_file($po, 'q1.pdf'), pidnt_user('Admin'));
+    expect(pidnt_state($po, 'price_quotations'))->toBe('ok');
+
+    app(PoDocumentService::class)->remove($po, pidnt_file($po, 'q2.pdf'), pidnt_user('Admin'));
+    expect(pidnt_state($po, 'price_quotations'))->toBeNull();
+});
+
+it('refuses a single-paper row without a paper, with an unknown one, or a paper chosen twice', function () {
+    $po = pidnt_po();
+    $user = pidnt_procurement();
+
+    pidnt_upload($user, $po, [['', ['a.pdf']]])->assertSessionHasErrors('groups.0.paper');
+    pidnt_upload($user, $po, [['made_up', ['a.pdf']]])->assertSessionHasErrors('groups.0.paper');
+    pidnt_upload($user, $po, [['caf', ['a.pdf']], ['caf', ['b.pdf']]])->assertSessionHasErrors('groups.1.paper');
+
+    expect(PoDocument::query()->count())->toBe(0);
+});
+
+it('does not change a mark a person saved when a file for that paper arrives', function () {
+    $po = pidnt_po();
+    $user = pidnt_procurement();
+    pidnt_mark($user, $po, 'caf', 'missing')->assertSessionHasNoErrors();
+
+    pidnt_upload($user, $po, [['caf', ['caf.pdf']]])->assertSessionHasNoErrors();
+
+    expect(pidnt_state($po, 'caf'))->toBe('missing')
+        ->and(app(PoChecklistService::class)->panel($po->fresh(), $user)['not_identified'])->toContain('Certification as to Availability of Funds (CAF)');
+});
+
+it('changes the paper of a single-paper file and moves the OK with it', function () {
+    $po = pidnt_po();
+    $user = pidnt_procurement();
+    pidnt_upload($user, $po, [['caf', ['wrong.pdf']]])->assertSessionHasNoErrors();
+    $doc = pidnt_file($po, 'wrong.pdf');
+
+    pidnt_pages($user, $po, $doc, ['caf' => '1', 'purchase_request' => '2'])->assertSessionHasErrors('form');
+    pidnt_pages($user, $po, $doc, ['caf' => ''])->assertSessionHasErrors('form');
+
+    pidnt_pages($user, $po, $doc, ['caf' => '', 'purchase_request' => '1-2'])->assertSessionHasNoErrors();
+
+    expect(pidnt_sections($doc))->toBe(['purchase_request:1-2'])
+        ->and(pidnt_state($po, 'caf'))->toBeNull()
+        ->and(pidnt_state($po, 'purchase_request'))->toBe('ok');
+});
+
+it('keeps the paper and the OK when a single-paper file is replaced', function () {
+    $po = pidnt_po('uploaded');
+    $user = pidnt_procurement();
+    pidnt_upload($user, $po, [['caf', ['old.pdf']]])->assertSessionHasNoErrors();
+    $old = pidnt_file($po, 'old.pdf');
+
+    $new = app(PoDocumentService::class)->replace($po, $old, pidnt_pdf('new.pdf'), 'Blurred scan', pidnt_user('Admin'));
+
+    expect(pidnt_sections($new))->toBe(['caf:1-2'])
+        ->and(pidnt_sections($old))->toBe([])
+        ->and(pidnt_state($po, 'caf'))->toBe('ok');
+});
+
+it('no longer offers Supporting Document on the PO, and does not ask for a PO Bundle when papers come one per file', function () {
+    $po = pidnt_po();
+
+    expect(PoDocumentChecklist::isSelectable('supporting_document'))->toBeFalse()
+        ->and(PoDocumentChecklist::isSelectable('single_paper'))->toBeFalse()
+        ->and(PoDocumentChecklist::progress($po)['missing'])->toBe(['PO Bundle']);
+
+    pidnt_upload(pidnt_procurement(), $po, [['caf', ['caf.pdf']]])->assertSessionHasNoErrors();
+
+    expect(PoDocumentChecklist::progress($po)['missing'])->toBe([]);
+});
+
+it('counts an old Guarantee Letter file as that paper once the migration has run', function () {
+    $po = pidnt_po();
+    $doc = pidnt_doc($po);
+    $doc->forceFill(['type' => PoDocumentType::GuaranteeLetter])->save();
+
+    (require database_path('migrations/2026_12_23_100000_mark_old_guarantee_letter_files.php'))->up();
+
+    expect(pidnt_sections($doc))->toBe(['guarantee_letter:1-12'])
+        ->and(pidnt_state($po, 'guarantee_letter'))->toBeNull();
+});
+
+/* ---------------------------------------------------------------- Part 3: not identified yet */
+
+it('lists the required papers with no pages or file, leaving out N/A ones', function () {
+    $po = pidnt_po();
+    $user = pidnt_procurement();
+    $count = fn () => count(app(PoChecklistService::class)->panel($po->fresh(), $user)['not_identified']);
+
+    expect($count())->toBe(13);
+
+    // A tick by hand with no file does not identify a paper; N/A exempts it.
+    pidnt_mark($user, $po, 'purchase_order', 'ok')->assertSessionHasNoErrors();
+    expect($count())->toBe(13);
+
+    pidnt_mark($user, $po, 'burs_obr', 'na')->assertSessionHasNoErrors();
+    expect($count())->toBe(12);
+
+    // An optional paper never counts.
+    pidnt_upload($user, $po, [['stock_position', ['stock.pdf']], ['noa_signed', ['noa.pdf']]])->assertSessionHasNoErrors();
+    expect($count())->toBe(11);
+});
+
+it('shows no warning once the PO is verified, and mentions the count in the next step', function () {
+    expect(app(PoChecklistService::class)->panel(pidnt_po('verified'), pidnt_reviewer())['not_identified'])->toBe([]);
+
+    $message = NextStepRule::resolve('draft', ['can_submit' => true, 'has_documents' => true, 'checklist_left' => 2, 'not_identified' => 3])['message'];
+
+    expect($message)->toContain('3 required papers are not identified yet');
 });

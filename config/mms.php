@@ -279,7 +279,10 @@ return [
             // 'retired' = not offered for new uploads; files already stored under it keep their label and still show.
             ['key' => 'guarantee_letter', 'label' => 'Guarantee Letter', 'required' => false, 'stage' => 'retired', 'sort' => 30],
             // Step 8.1b: also offered on the Termination tab (stage exception); stored there with termination_request_id.
-            ['key' => 'supporting_document', 'label' => 'Supporting Document', 'required' => false, 'stage' => ['po', 'delivery', 'exception'], 'sort' => 40],
+            // Step 4.8e: no longer offered on the PO upload form (use "One paper per file" or "Others"). Old PO files still show.
+            ['key' => 'supporting_document', 'label' => 'Supporting Document', 'required' => false, 'stage' => ['delivery', 'exception'], 'sort' => 40],
+            // Step 4.8e: "One paper per file" on the PO upload form. Stage 'paper' = not in the document type list; the person picks the paper.
+            ['key' => 'single_paper', 'label' => 'Single paper', 'required' => false, 'stage' => 'paper', 'sort' => 50],
             ['key' => 'other', 'label' => 'Others', 'required' => false, 'stage' => 'po', 'sort' => 99],
 
             // Delivery documents (step 5.3). DR, OR and IAR are required; the rest are optional.
@@ -956,6 +959,8 @@ return [
             'sub_par_user' => 'Sub-PAR user',
             'deliveries' => 'Deliveries',
             'checklist' => 'Supplier checklist',
+            'paper' => 'Paper',
+            'pages' => 'Pages',
             'override_failures' => 'Waived checks',
             'checklist_form' => 'Checklist form',
             'dv_number' => 'DV number',

@@ -7,6 +7,7 @@ use App\Enums\PoDocumentType;
 use App\Enums\PurchaseOrderStatus;
 use App\Models\Delivery;
 use App\Models\PoDocument;
+use App\Models\PoDocumentSection;
 use App\Models\PurchaseOrder;
 use App\Models\ReplacementRequest;
 use App\Models\TerminationRequest;
@@ -105,7 +106,7 @@ final class PoDocumentService
      * and the totals; the type and the "once per request" rule are checked here again, because this is
      * the one place that writes.
      *
-     * @param  list<array{type: string, files: list<UploadedFile>}>  $groups
+     * @param  list<array{type: string, paper?: string, files: list<UploadedFile>}>  $groups  "paper" only for single_paper (step 4.8e)
      * @param  Delivery|null  $delivery  null = the PO's own files (PO types only); a delivery = its files (delivery types only)
      * @param  TerminationRequest|null  $termination  step 8.1b: the files of a termination request (exception types only);
      *                                                never together with a delivery
@@ -124,6 +125,8 @@ final class PoDocumentService
         $errors = [];
         $prepared = [];
         $seen = [];
+        $poFiles = $delivery === null && $termination === null && $replacement === null;
+        $papers = $poFiles ? PoDocumentSectionService::paperChoices($po) : [];
 
         foreach (array_values($groups) as $i => $group) {
             $type = PoDocumentType::tryFrom((string) ($group['type'] ?? ''));
@@ -132,8 +135,9 @@ final class PoDocumentService
                 $termination !== null => PoDocumentChecklist::isTerminationType($type->value),
                 $replacement !== null => PoDocumentChecklist::isReplacementType($type->value),
                 $delivery !== null => PoDocumentChecklist::isDeliveryType($type->value),
-                default => PoDocumentChecklist::isSelectable($type->value),
+                default => $type === PoDocumentType::SinglePaper || PoDocumentChecklist::isSelectable($type->value),
             };
+            $paper = $type === PoDocumentType::SinglePaper ? (string) ($group['paper'] ?? '') : '';
 
             if ($type === null || ! $accepted) {
                 $errors["groups.{$i}.type"] = 'This document type cannot be added here. Choose a type from the list.';
@@ -141,18 +145,28 @@ final class PoDocumentService
                 continue;
             }
 
-            if (isset($seen[$type->value])) {
+            if ($type === PoDocumentType::SinglePaper && ! isset($papers[$paper])) {
+                $errors["groups.{$i}.paper"] = 'Choose a paper of this PO\'s checklist.';
+
+                continue;
+            }
+
+            if (isset($seen["{$type->value}:{$paper}"])) {
                 $errors["groups.{$i}.type"] = 'Each document type can be chosen once in the same upload. Put all the files of that type in one row.';
 
                 continue;
             }
 
-            $seen[$type->value] = true;
+            $seen["{$type->value}:{$paper}"] = true;
 
             foreach (array_values((array) ($group['files'] ?? [])) as $j => $file) {
                 try {
                     $kind = $this->inspect($file);
+                    $pages = $paper === '' ? null : $this->countPages($file, $kind);
                     $prepared[] = [
+                        'paper' => $paper,
+                        'paper_label' => $paper === '' ? null : $papers[$paper],
+                        'pages' => $pages,
                         'type' => $type,
                         'file' => $file,
                         'kind' => $kind,
@@ -203,12 +217,32 @@ final class PoDocumentService
 
                 $order = (int) PoDocument::query()->where('purchase_order_id', $locked->getKey())->max('sort_order') + 1;
                 $created = [];
+                $sections = [];
 
-                foreach ($prepared as $item) {
+                // Step 4.8e: the pages of single-paper files are written for ALL files first, then the checklist follows once per paper.
+                $documents = [];
+
+                foreach ($prepared as $index => $item) {
+                    $documents[$index] = $this->persist($locked, $item['file'], $item['type'], $actor, $item['kind'], $item['pdf'], $disk, $directory, (string) Str::uuid(), $order + $index, $lockedDelivery?->getKey(), $written, $lockedTermination?->getKey(), $lockedReplacement?->getKey());
+
+                    if ($item['paper'] !== '') {
+                        PoDocumentSectionService::wholeFile($documents[$index], $item['paper'], (int) $item['pages'], $actor);
+                    }
+                }
+
+                foreach ($prepared as $index => $item) {
                     /** @var PoDocumentType $type */
                     $type = $item['type'];
-                    $document = $this->persist($locked, $item['file'], $type, $actor, $item['kind'], $item['pdf'], $disk, $directory, (string) Str::uuid(), $order, $lockedDelivery?->getKey(), $written, $lockedTermination?->getKey(), $lockedReplacement?->getKey());
+                    $document = $documents[$index];
                     $originalName = $document->original_name;
+                    $paper = $item['paper'];
+                    $checklist = ['old' => [], 'new' => []];
+
+                    // The same service call as "Mark what is inside". The result goes into this file's audit entry.
+                    if ($paper !== '' && ! isset($sections[$paper])) {
+                        $checklist = app(PoChecklistService::class)->syncFromPages($locked, [$paper], $actor);
+                        $sections[$paper] = true;
+                    }
 
                     Audit::log(
                         event: 'document_uploaded',
@@ -219,10 +253,10 @@ final class PoDocumentService
                             $lockedDelivery !== null => "Uploaded {$type->label()} ({$originalName}) to delivery {$lockedDelivery->iar_number} of PO {$locked->po_number}",
                             default => "Uploaded {$type->label()} ({$originalName}) to PO {$locked->po_number}",
                         },
-                        new: ['documents' => "{$type->label()}: {$originalName}"],
+                        new: ['documents' => "{$type->label()}: {$originalName}"] + ($paper === '' ? [] : ['paper' => $item['paper_label']]) + $checklist['new'],
                         extra: array_filter([
                             'document_id' => $document->getKey(),
-                            'sort_order' => $order,
+                            'sort_order' => $document->sort_order,
                             'batch' => $batch,
                             'files_in_request' => count($prepared),
                             'purchase_order_id' => $locked->getKey(),
@@ -234,7 +268,6 @@ final class PoDocumentService
                     );
 
                     $created[] = $document;
-                    $order++;
                 }
 
                 return $created;
@@ -491,6 +524,8 @@ final class PoDocumentService
     {
         $kind = $this->inspect($file);
         $pdfBytes = $kind === 'pdf' ? null : $this->imageToPdf($file, $kind);
+        // Step 4.8e: a single-paper file keeps its paper when replaced, so the new file's pages are counted here.
+        $newPages = $delivery === null && $document->type->isSinglePaper() ? $this->countPages($file, $kind) : null;
 
         $disk = Storage::disk(self::DISK);
         $directory = 'po-documents/'.$po->getKey();
@@ -498,7 +533,7 @@ final class PoDocumentService
         $written = [];
 
         try {
-            return DB::transaction(function () use ($po, $delivery, $document, $file, $reason, $actor, $kind, $pdfBytes, $disk, $directory, $name, &$written): PoDocument {
+            return DB::transaction(function () use ($po, $delivery, $document, $file, $reason, $actor, $kind, $pdfBytes, $newPages, $disk, $directory, $name, &$written): PoDocument {
                 $locked = $this->lock($po);
                 $lockedDelivery = $delivery === null ? null : $this->lockDelivery($locked, $delivery);
 
@@ -529,6 +564,15 @@ final class PoDocumentService
 
                 $this->markVoid($old, $reason, $actor);
                 // Step 4.8d: the new file starts unmarked; the old file's page marks are removed.
+                // Step 4.8e: except for a single-paper file, whose paper moves to the new file (so its OK stays).
+                if ($newPages !== null) {
+                    $paper = PoDocumentSection::query()->where('po_document_id', $old->getKey())->value('paper_key');
+
+                    if ($paper !== null) {
+                        PoDocumentSectionService::wholeFile($new, $paper, $newPages, $actor);
+                    }
+                }
+
                 $forgotten = PoDocumentSectionService::forgetFor($locked, $old, $actor, $reason);
 
                 Audit::log(
@@ -736,9 +780,23 @@ final class PoDocumentService
         abort_unless($disk->exists($document->stored_path), 404);
 
         $base = pathinfo($document->original_name, PATHINFO_FILENAME);
+        $filename = ($base !== '' ? $base : 'document').'.pdf';
 
-        return $disk->response($document->stored_path, ($base !== '' ? $base : 'document').'.pdf', [
+        return new StreamedResponse(function () use ($disk, $document): void {
+            $stream = $disk->readStream($document->stored_path);
+
+            if (! is_resource($stream)) {
+                abort(404);
+            }
+
+            while (! feof($stream)) {
+                echo fread($stream, 8192);
+            }
+
+            fclose($stream);
+        }, 200, [
             'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="'.$filename.'"',
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store',
         ]);
@@ -859,6 +917,18 @@ final class PoDocumentService
             'uploaded_by' => $actor->getKey(),
             'sort_order' => $order,
         ]);
+    }
+
+    /** Step 4.8e: pages of a new single-paper file (a photo is one page). Error key "file". */
+    private function countPages(UploadedFile $file, string $kind): int
+    {
+        $pages = $kind === 'pdf' ? Qpdf::pageCount((string) $file->getRealPath()) : 1;
+
+        if ($pages < 1) {
+            throw $this->fail('The pages of this PDF could not be counted. Try again, or upload it as one PDF with several papers and mark what is inside.');
+        }
+
+        return $pages;
     }
 
     /**

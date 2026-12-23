@@ -44,6 +44,7 @@ class PoDocumentController extends Controller
         $groups = collect((array) $request->validated('groups'))
             ->map(fn (array $group) => [
                 'type' => (string) $group['type'],
+                'paper' => (string) ($group['paper'] ?? ''),
                 'files' => array_values((array) $group['files']),
             ])
             ->values()

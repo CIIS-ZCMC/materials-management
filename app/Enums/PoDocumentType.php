@@ -33,6 +33,14 @@ enum PoDocumentType: string
     case SupportingDocument = 'supporting_document';
     case AdvanceNoticeLetter = 'advance_notice_letter';
     case Other = 'other';
+    // Step 4.8e: one checklist paper in its own file; which paper is in po_document_sections.
+    case SinglePaper = 'single_paper';
+
+    /** A PO file that holds exactly one paper. An old Guarantee Letter file counts as one (step 4.8e). */
+    public function isSinglePaper(): bool
+    {
+        return $this === self::SinglePaper || $this === self::GuaranteeLetter;
+    }
 
     public function label(): string
     {
@@ -49,6 +57,7 @@ enum PoDocumentType: string
             self::SupportingDocument => 'Supporting Document',
             self::AdvanceNoticeLetter => 'Advance Notice Letter (OMCC)',
             self::Other => 'Other',
+            self::SinglePaper => 'Single paper',
         };
     }
 }

@@ -26,6 +26,8 @@ use InvalidArgumentException;
  * PoChecklistService writes those marks (same side, same reason rule); they are part of the same audit entry.
  *
  * Which files: the PO's own active files (no delivery, termination or replacement file) with 2 or more pages.
+ * Step 4.8e: a single-paper file (PoDocumentType::isSinglePaper) has one paper over all its pages, 1 page or more; saving
+ * it here is "Change paper".
  * Who may mark and when: the same people as the checklist (PoChecklistService::side()), so no new permission. After the
  * PO is verified a reason is needed, as for the checklist. Marking never blocks any other action.
  */
@@ -100,6 +102,8 @@ class PoDocumentSectionService
             $total = (int) ($document->page_count ?? 0);
 
             $files[] = [
+                'single' => $document->type->isSinglePaper(),
+                'paper_key' => $sections->first()?->paper_key,
                 'id' => $document->id,
                 'name' => $document->original_name,
                 'pages' => $total,
@@ -155,8 +159,9 @@ class PoDocumentSectionService
             }
 
             $total = $this->pageCount($target);
+            $single = $target->type->isSinglePaper();
 
-            if ($total < 2) {
+            if ($total < ($single ? 1 : 2)) {
                 throw ValidationException::withMessages(['form' => 'Only a file of 2 or more pages can be marked.']);
             }
 
@@ -174,11 +179,13 @@ class PoDocumentSectionService
 
             $parsed = [];
             $errors = [];
+            $existing = PoDocumentSection::query()->where('po_document_id', $target->getKey())->orderBy('from_page')->get();
 
             foreach ($pages as $key => $text) {
                 $key = (string) $key;
 
-                if (! array_key_exists($key, $editor)) {
+                // Clearing a paper this file already holds is always allowed (a paper of another form, or one now N/A).
+                if (! array_key_exists($key, $editor) && ! (trim((string) $text) === '' && $existing->contains('paper_key', $key))) {
                     $errors["pages.{$key}"] = 'This paper is not in the list.';
 
                     continue;
@@ -204,7 +211,6 @@ class PoDocumentSectionService
             }
 
             // A paper that is in the editor but was not sent keeps its pages (nothing is cleared by leaving it out).
-            $existing = PoDocumentSection::query()->where('po_document_id', $target->getKey())->orderBy('from_page')->get();
             $kept = $existing->filter(fn (PoDocumentSection $s) => ! array_key_exists($s->paper_key, $parsed));
 
             // No page may belong to two papers.
@@ -229,6 +235,15 @@ class PoDocumentSectionService
                 }
             }
 
+            // A single-paper file always holds exactly one paper (remove the file to take the paper away).
+            if ($errors === [] && $single) {
+                $holds = $kept->pluck('paper_key')->merge(array_keys(array_filter($parsed)))->unique()->count();
+
+                if ($holds !== 1) {
+                    $errors['form'] = 'A single-paper file holds one paper. Pick one paper.';
+                }
+            }
+
             if ($errors !== []) {
                 throw ValidationException::withMessages($errors);
             }
@@ -245,7 +260,7 @@ class PoDocumentSectionService
                     continue;
                 }
 
-                $name = $editor[$key];
+                $name = $editor[$key] ?? $labels[$key] ?? Str::headline($key);
 
                 if ($old !== '') {
                     $before[$name] = "pages {$old}";
@@ -308,6 +323,34 @@ class PoDocumentSectionService
         ));
 
         return $todo === [] ? 0 : $this->checklist->markFromPages($po, $todo, $reason, $actor);
+    }
+
+    /** @return array<string, string> The papers a single-paper upload may be (the form's lines, without N/A). */
+    public static function paperChoices(PurchaseOrder $po): array
+    {
+        $na = PoChecklistItem::query()->where('purchase_order_id', $po->getKey())->get()
+            ->filter(fn (PoChecklistItem $row) => $row->finalState() === 'na')
+            ->pluck('item_key')
+            ->all();
+
+        return collect(PoChecklistForm::resolve($po)['items'])
+            ->reject(fn (array $item) => in_array($item['key'], $na, true))
+            ->pluck('label', 'key')
+            ->all();
+    }
+
+    /** Step 4.8e: says that every page of a single-paper file is $paperKey. The caller syncs the checklist. */
+    public static function wholeFile(PoDocument $document, string $paperKey, int $pages, User $actor): void
+    {
+        $document->forceFill(['page_count' => $pages])->save();
+
+        (new PoDocumentSection)->forceFill([
+            'po_document_id' => $document->getKey(),
+            'paper_key' => $paperKey,
+            'from_page' => 1,
+            'to_page' => $pages,
+            'created_by' => $actor->getKey(),
+        ])->save();
     }
 
     /** @return list<string> The paper keys that have pages in an active file of the PO itself. */

@@ -241,8 +241,15 @@ final class PoDocumentChecklist
         $missing = [];
         $listed = [];
 
+        // Step 4.8e: a PO uploaded as one file per paper needs no PO Bundle (the supplier papers checklist says what is left).
+        $perPaper = ($counts[PoDocumentType::SinglePaper->value] ?? 0) > 0;
+
         foreach (self::entries() as $entry) {
             $count = $counts[$entry['key']] ?? 0;
+
+            if ($perPaper && $entry['key'] === PoDocumentType::PoBundle->value) {
+                $entry['required'] = false;
+            }
             $inList = in_array(self::STAGE_PO, $entry['stages'], true);
 
             if (! $inList && $count === 0) {

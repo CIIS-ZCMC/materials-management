@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use App\Enums\PoDocumentType;
 use App\Models\PurchaseOrder;
 use App\Services\PoDocumentService;
+use App\Services\PoDocumentSectionService;
 use App\Support\PoDocumentChecklist;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
@@ -18,7 +19,9 @@ use Illuminate\Validation\Validator;
  * message otherwise).
  *
  * Step 4.2c: one request carries groups, each a document type and its files:
- *   groups[i][type]      a type of stage "po" (PoDocumentChecklist::selectable), once per request
+ *   groups[i][type]      a type of stage "po" (PoDocumentChecklist::selectable), once per request,
+ *                        or "single_paper" (step 4.8e), once per paper
+ *   groups[i][paper]     only for "single_paper": a paper of this PO's checklist
  *   groups[i][files][]   one or more files
  * Here only the shape, the type, the size of each file and the totals are checked; the real content
  * checks (PDF, JPG, PNG, HEIC, interlaced PNG, qpdf) are in PoDocumentService::uploadMany().
@@ -47,7 +50,8 @@ class UploadPoDocumentRequest extends FormRequest
     {
         return [
             'groups' => ['required', 'array', 'min:1'],
-            'groups.*.type' => ['required', 'string', 'distinct', $this->typeRule()],
+            'groups.*.type' => ['required', 'string', $this->typeRule()],
+            'groups.*.paper' => ['nullable', 'string', 'max:60', 'required_if:groups.*.type,'.PoDocumentType::SinglePaper->value],
             'groups.*.files' => ['required', 'array', 'min:1'],
             'groups.*.files.*' => ['required', 'file', 'max:'.(int) config('mms.uploads.max_size_kb')],
         ];
@@ -57,6 +61,8 @@ class UploadPoDocumentRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
+            $this->checkRepeats($validator);
+
             if ($validator->errors()->isNotEmpty()) {
                 return;
             }
@@ -79,6 +85,39 @@ class UploadPoDocumentRequest extends FormRequest
         });
     }
 
+    /** A type may be chosen once per upload; "single_paper" once per paper (step 4.8e). */
+    private function checkRepeats(Validator $validator): void
+    {
+        $seen = [];
+        $papers = null;
+
+        foreach ((array) $this->input('groups') as $i => $group) {
+            $type = is_array($group) && is_string($group['type'] ?? null) ? $group['type'] : '';
+            $single = $type === PoDocumentType::SinglePaper->value;
+            $paper = $single && is_string($group['paper'] ?? null) ? $group['paper'] : '';
+
+            if ($type === '') {
+                continue;
+            }
+
+            if ($single && $paper !== '') {
+                $papers ??= PoDocumentSectionService::paperChoices($this->route('purchaseOrder'));
+
+                if (! isset($papers[$paper])) {
+                    $validator->errors()->add("groups.{$i}.paper", 'This paper is not in the checklist of this PO.');
+                }
+            }
+
+            if (isset($seen["{$type}:{$paper}"])) {
+                $validator->errors()->add($single ? "groups.{$i}.paper" : "groups.{$i}.type", $single
+                    ? 'This paper is already in another row. Put all its files in one row.'
+                    : 'Each document type can be chosen once in the same upload. Put all the files of that type in one row.');
+            }
+
+            $seen["{$type}:{$paper}"] = true;
+        }
+    }
+
     /**
      * @return array<string, string>
      */
@@ -91,7 +130,7 @@ class UploadPoDocumentRequest extends FormRequest
             'groups.array' => 'Choose a document type and at least one file.',
             'groups.min' => 'Choose a document type and at least one file.',
             'groups.*.type.required' => 'Choose the document type.',
-            'groups.*.type.distinct' => 'Each document type can be chosen once in the same upload. Put all the files of that type in one row.',
+            'groups.*.paper.required_if' => 'Choose which paper these files are.',
             'groups.*.files.required' => 'Choose at least one file for this type.',
             'groups.*.files.array' => 'Choose at least one file for this type.',
             'groups.*.files.min' => 'Choose at least one file for this type.',
@@ -114,7 +153,7 @@ class UploadPoDocumentRequest extends FormRequest
                 return;
             }
 
-            if (! PoDocumentChecklist::isSelectable($type->value)) {
+            if ($type !== PoDocumentType::SinglePaper && ! PoDocumentChecklist::isSelectable($type->value)) {
                 $fail("{$type->label()} documents cannot be added here. Choose a type from the list.");
             }
         };
