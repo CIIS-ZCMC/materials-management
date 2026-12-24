@@ -29,6 +29,10 @@ class EscalatePurchaseOrderRequest extends FormRequest
             // Step 4.8a-2: what needs correcting. Optional, so it never blocks a return.
             'needs' => ['nullable', 'array'],
             'needs.*' => ['string', 'distinct', 'in:details,documents'],
+            // Step 4.8i: the papers the Reviewer ticked, each with an optional note. Optional too.
+            'papers' => ['nullable', 'array', 'max:100'],
+            'papers.*.key' => ['required', 'string', 'max:60', 'distinct'],
+            'papers.*.note' => ['nullable', 'string', 'max:200'],
         ];
     }
 

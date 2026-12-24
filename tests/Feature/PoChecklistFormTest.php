@@ -55,7 +55,7 @@ function pclist_po(?string $mode, ?string $poDate = '2026-08-01', string $status
 
 function pclist_mark(User $user, PurchaseOrder $po, string $key, string $state = 'ok', ?string $reason = null)
 {
-    return test()->actingAs($user)->put("/purchase-orders/{$po->id}/checklist", ['items' => [['key' => $key, 'state' => $state]], 'reason' => $reason]);
+    return test()->actingAs($user)->put("/purchase-orders/{$po->id}/checklist", ['items' => [['key' => $key, 'state' => $state, 'note' => $state === 'missing' ? 'See comment' : null]], 'reason' => $reason]);
 }
 
 function pclist_choose(User $user, PurchaseOrder $po, ?string $form, ?string $reason = null)

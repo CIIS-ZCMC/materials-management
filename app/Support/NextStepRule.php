@@ -125,6 +125,8 @@ final class NextStepRule
     {
         if (self::on($f, 'can_send_back') || self::on($f, 'can_edit')) {
             $needs = (array) ($f['return_needs'] ?? []);
+            // Step 4.8i: the Reviewer ticked papers; they are listed in the "Returned to Procurement" box.
+            $listed = (int) ($f['return_papers'] ?? 0) > 0 ? ' The papers to fix are listed below.' : '';
             $documents = in_array('documents', $needs, true);
             $details = in_array('details', $needs, true);
             $edit = isset($f['po_id']) ? '/purchase-orders/'.$f['po_id'].'/edit' : null;
@@ -133,7 +135,7 @@ final class NextStepRule
                 return self::action(
                     'fix_escalation',
                     'Fix the documents',
-                    'A file is wrong or missing (see the reason below). On the Documents tab, use Replace for a wrong file or upload the missing one, then press Submit to Reviewer.'.self::checklistHint($f),
+                    'A file is wrong or missing (see the reason below). On the Documents tab, use Replace for a wrong file or upload the missing one, then press Submit to Reviewer.'.$listed.self::checklistHint($f),
                     tab: 'documents',
                 );
             }
@@ -144,7 +146,7 @@ final class NextStepRule
                 default => ['Correct the returned PO', 'The PO Reviewer sent this PO back (see the reason below). Correct it with Edit or on the Documents tab, then press Submit to Reviewer.'],
             };
 
-            return self::action('fix_escalation', $title, $message.self::checklistHint($f), tab: $documents ? 'documents' : null, href: $edit, cta: 'Edit the PO');
+            return self::action('fix_escalation', $title, $message.$listed.self::checklistHint($f), tab: $documents ? 'documents' : null, href: $edit, cta: 'Edit the PO');
         }
 
         if (self::on($f, 'is_uploader') || self::on($f, 'can_verify')) {

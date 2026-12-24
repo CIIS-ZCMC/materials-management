@@ -28,7 +28,11 @@ type Props = {
     checklistNote: string | null;
     // Step 4.8e part 5: required papers that stop Submit (empty when the gate is off).
     blockedPapers?: string[];
+    // Step 4.8i: papers that are not identified or marked With Comments, for the Reviewer to tick when sending back.
+    paperChoices?: PaperChoice[];
 };
+
+export type PaperChoice = { key: string; label: string; why: string };
 
 type ReasonDialogProps = {
     url: string;
@@ -45,6 +49,8 @@ type ReasonDialogProps = {
     primary?: boolean;
     // Shows the optional "What needs correcting?" tick boxes (sent as "needs").
     askNeeds?: boolean;
+    // Tick boxes for the papers to fix (sent as "papers").
+    papers?: PaperChoice[];
     // Extra content above the fields.
     children?: ReactNode;
 };
@@ -59,13 +65,13 @@ const NEEDS = [
  * Used for "Send back to Procurement" (reason required) and "Submit to Reviewer" again (note optional).
  * The server does the real checks (permission, PO status); the empty-box check here only saves a round trip.
  */
-function ReasonDialog({ url, icon: Icon, triggerLabel, title, description, fieldLabel, placeholder, requiredMessage, submitLabel, minLength = 0, primary = false, askNeeds = false, children }: ReasonDialogProps) {
+function ReasonDialog({ url, icon: Icon, triggerLabel, title, description, fieldLabel, placeholder, requiredMessage, submitLabel, minLength = 0, primary = false, askNeeds = false, papers = [], children }: ReasonDialogProps) {
     // React state: is the modal open. Changing it re-draws the page, no reload.
     const [open, setOpen] = useState(false);
     const fieldId = useId();
 
     // useForm keeps the text, the errors and the "sending" flag in one object.
-    const form = useForm({ reason: '', needs: [] as string[] });
+    const form = useForm({ reason: '', needs: [] as string[], papers: [] as { key: string; note: string }[] });
     const { errors } = form;
     const formError = Object.entries(errors).find(([key]) => key === 'form')?.[1];
 
@@ -104,7 +110,7 @@ function ReasonDialog({ url, icon: Icon, triggerLabel, title, description, field
                     }
                 }}
             >
-                <DialogContent>
+                <DialogContent className="max-h-[90vh] overflow-y-auto">
                     <form onSubmit={submit} className="space-y-4">
                         <DialogHeader>
                             <DialogTitle>{title}</DialogTitle>
@@ -132,6 +138,46 @@ function ReasonDialog({ url, icon: Icon, triggerLabel, title, description, field
                                         </Label>
                                     </div>
                                 ))}
+                            </fieldset>
+                        )}
+
+                        {papers.length > 0 && (
+                            <fieldset className="grid gap-2">
+                                <legend className="mb-1 text-sm font-medium">Which papers must Procurement fix? (optional)</legend>
+                                <p className="text-xs text-muted-foreground">Listed: saved checklist marks only. Papers not identified yet, or with comments.</p>
+                                <div className="grid max-h-60 gap-2 overflow-y-auto rounded-md border p-2">
+                                    {papers.map((paper) => {
+                                        const ticked = form.data.papers.find((p) => p.key === paper.key);
+
+                                        return (
+                                            <div key={paper.key} className="grid gap-1">
+                                                <div className="flex items-start gap-2">
+                                                    <Checkbox
+                                                        id={`${fieldId}-paper-${paper.key}`}
+                                                        checked={ticked !== undefined}
+                                                        onCheckedChange={(checked) =>
+                                                            form.setData('papers', checked === true ? [...form.data.papers, { key: paper.key, note: '' }] : form.data.papers.filter((p) => p.key !== paper.key))
+                                                        }
+                                                    />
+                                                    <Label htmlFor={`${fieldId}-paper-${paper.key}`} className="font-normal">
+                                                        {paper.label}
+                                                        <span className="block text-xs text-muted-foreground">{paper.why}</span>
+                                                    </Label>
+                                                </div>
+                                                {ticked && (
+                                                    <input
+                                                        aria-label={`Note for ${paper.label}`}
+                                                        placeholder="Note for this paper (optional)"
+                                                        maxLength={200}
+                                                        value={ticked.note}
+                                                        onChange={(e) => form.setData('papers', form.data.papers.map((p) => (p.key === paper.key ? { ...p, note: e.target.value } : p)))}
+                                                        className="ml-6 h-8 rounded-md border bg-background px-2 text-sm"
+                                                    />
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
                             </fieldset>
                         )}
 
@@ -169,7 +215,7 @@ function ReasonDialog({ url, icon: Icon, triggerLabel, title, description, field
  * and "Submit to Reviewer" again (modal with an optional note). The server decides which of them are allowed
  * (`review` flags); a button the person may not use is simply not drawn.
  */
-export default function PoReviewActions({ poId, poNumber, dueDate, review, files, checklistNote, blockedPapers = [] }: Props) {
+export default function PoReviewActions({ poId, poNumber, dueDate, review, files, checklistNote, blockedPapers = [], paperChoices = [] }: Props) {
     const [verifyOpen, setVerifyOpen] = useState(false);
     const { can } = useAccess();
 
@@ -210,6 +256,7 @@ export default function PoReviewActions({ poId, poNumber, dueDate, review, files
                     submitLabel="Send back"
                     minLength={5}
                     askNeeds
+                    papers={paperChoices}
                 />
             )}
 

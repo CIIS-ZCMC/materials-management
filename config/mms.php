@@ -319,6 +319,12 @@ return [
     | Revision rule   the newest form of the family whose effective_from is on or before the PO date; a PO date before every
     |                 revision (or no PO date) gets the oldest or newest respectively. A person may pick another form on the PO.
     */
+    /*
+    | Step 4.8i (PROVISIONAL): the words on the PO checklist. The stored values stay ok / missing / na, so to get
+    | "Missing" back change only the word here. The payment review checklist of the DV Team does not use this.
+    */
+    'checklist_labels' => ['ok' => 'OK', 'missing' => 'With Comments', 'na' => 'N/A'],
+
     'procurement_checklists' => [
         'sample' => true,
 

@@ -9,6 +9,7 @@ use App\Events\PoReturnedToReviewer;
 use App\Events\PoVerified;
 use App\Models\PurchaseOrder;
 use App\Models\User;
+use App\Support\PoChecklistForm;
 use App\Support\PoReviewRule;
 use App\Support\StatusTransition;
 use Illuminate\Support\Facades\DB;
@@ -57,19 +58,33 @@ class PoReviewService
      *
      * @param  list<string>  $needs  what needs correcting: "details", "documents", both or none (step 4.8a-2)
      * @throws ValidationException when the PO may not be escalated (error key "form")
+     * @param  list<array{key: string, note?: string|null}>  $papers  step 4.8i: the papers Procurement has to fix
      */
-    public function escalate(PurchaseOrder $purchaseOrder, User $actor, string $remarks, array $needs = []): PurchaseOrder
+    public function escalate(PurchaseOrder $purchaseOrder, User $actor, string $remarks, array $needs = [], array $papers = []): PurchaseOrder
     {
         $remarks = trim($remarks);
 
-        $po = DB::transaction(function () use ($purchaseOrder, $remarks, $needs) {
+        $po = DB::transaction(function () use ($purchaseOrder, $remarks, $needs, $papers) {
             $po = $this->orders->findLocked($purchaseOrder->id);
 
             if (($reason = PoReviewRule::escalateBlockReason($po)) !== null) {
                 throw ValidationException::withMessages(['form' => $reason]);
             }
 
-            StatusTransition::apply($po, 'status', PurchaseOrderStatus::Escalated, reason: $remarks, extra: $needs === [] ? [] : ['needs' => array_values($needs)], log: 'po');
+            $lines = $this->paperLines($po, $papers);
+
+            // Ticked papers always mean the documents need work.
+            if ($lines !== [] && ! in_array('documents', $needs, true)) {
+                $needs[] = 'documents';
+            }
+
+            $extra = $needs === [] ? [] : ['needs' => array_values($needs)];
+
+            if ($lines !== []) {
+                $extra['papers'] = $lines;
+            }
+
+            StatusTransition::apply($po, 'status', PurchaseOrderStatus::Escalated, reason: $remarks, extra: $extra, log: 'po');
 
             return $po;
         });
@@ -115,5 +130,28 @@ class PoReviewService
     public function escalatedCount(): int
     {
         return $this->orders->countWithStatus(PurchaseOrderStatus::Escalated);
+    }
+
+    /**
+     * "Paper name" or "Paper name: note", taken from the PO's own checklist form so the text cannot be made up.
+     *
+     * @param  list<array{key: string, note?: string|null}>  $papers
+     * @return list<string>
+     */
+    private function paperLines(PurchaseOrder $po, array $papers): array
+    {
+        $labels = array_column(PoChecklistForm::resolve($po)['items'], 'label', 'key');
+
+        return array_values(array_map(function (array $paper) use ($labels): string {
+            $label = $labels[$paper['key']] ?? null;
+
+            if ($label === null) {
+                throw ValidationException::withMessages(['form' => 'One of the ticked papers is not on this PO checklist. Reload the page and try again.']);
+            }
+
+            $note = trim((string) ($paper['note'] ?? ''));
+
+            return $note === '' ? $label : "{$label}: {$note}";
+        }, $papers));
     }
 }

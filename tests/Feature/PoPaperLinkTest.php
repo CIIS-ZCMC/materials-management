@@ -98,7 +98,7 @@ function pidnt_pages(User $user, PurchaseOrder $po, PoDocument $document, array 
 
 function pidnt_mark(User $user, PurchaseOrder $po, string $key, string $state, ?string $reason = null)
 {
-    return test()->actingAs($user)->put("/purchase-orders/{$po->id}/checklist", ['items' => [['key' => $key, 'state' => $state]], 'reason' => $reason]);
+    return test()->actingAs($user)->put("/purchase-orders/{$po->id}/checklist", ['items' => [['key' => $key, 'state' => $state, 'note' => $state === 'missing' ? 'See comment' : null]], 'reason' => $reason]);
 }
 
 function pidnt_row(PurchaseOrder $po, string $key): ?PoChecklistItem

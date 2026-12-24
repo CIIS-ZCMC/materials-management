@@ -148,7 +148,7 @@ function pochk_status(string $status): PurchaseOrder
 
 function pochk_save(User $user, PurchaseOrder $po, string $state, string $key = 'purchase_order', ?string $reason = null)
 {
-    return test()->actingAs($user)->put("/purchase-orders/{$po->id}/checklist", ['items' => [['key' => $key, 'state' => $state]], 'reason' => $reason]);
+    return test()->actingAs($user)->put("/purchase-orders/{$po->id}/checklist", ['items' => [['key' => $key, 'state' => $state, 'note' => $state === 'missing' ? 'See comment' : null]], 'reason' => $reason]);
 }
 
 function pochk_row(PurchaseOrder $po): PoChecklistItem

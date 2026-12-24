@@ -1,6 +1,6 @@
 # PROGRESS: MMS Procurement Monitoring System
 
-Last updated: 2026-12-23 (Step 4.8e batch 2 (Parts 3 and 4: red "not identified yet" warning, "One paper per file", Change paper, Replace keeps the paper) DONE: tests run by the user (targeted 315 passed, 2,549 assertions; full 953 passed, 3 skipped, 8,980 assertions; tsc clean) and browser check: working. One data migration (2026_12_23_100000), no new permission or route. CONTEXT.md decision 80. Part 5 (submit gate, off by default, decision 81) DONE the same day (full run 949 passed, 8 failed only because the gate was on in .env; those 5 files then 125 passed; browser check: working). Step 4.8e is complete.)
+Last updated: 2026-12-24 (Step 4.8i DONE: 76 targeted tests passed, tsc clean, browser check working; full run not yet reported; decision 82. NEXT: 4.8j. Earlier: Step 4.8e batch 2 (Parts 3 and 4: red "not identified yet" warning, "One paper per file", Change paper, Replace keeps the paper) DONE: tests run by the user (targeted 315 passed, 2,549 assertions; full 953 passed, 3 skipped, 8,980 assertions; tsc clean) and browser check: working. One data migration (2026_12_23_100000), no new permission or route. CONTEXT.md decision 80. Part 5 (submit gate, off by default, decision 81) DONE the same day (full run 949 passed, 8 failed only because the gate was on in .env; those 5 files then 125 passed; browser check: working). Step 4.8e is complete.)
 
 Earlier: 2026-12-22 (Step 4.8e batch 1 (Parts 1 and 2) DONE 2026-12-22, written without PHP and then tested by the user: `PoPaperLinkTest` 10 passed (79 assertions), related run 185 passed (1,739 assertions), whole run 943 passed and 3 skipped (8,919 assertions), `npx tsc --noEmit` clean, browser check by the user: working. In it: Rev 2 removed, Emergency Rev 4 and required Guarantee Letter, page marks mark the checklist OK. One migration (2026_12_22_100000), no new permission. CONTEXT.md decision 79. NEXT: Part 3 (red indicator), only when asked.)
 
@@ -94,7 +94,7 @@ How to use: attach this file and CONTEXT.md to every session. At the end of each
 - [x] 4.8c Procurement checklist lists (left half of the office forms: Competitive Rev 3, Small Value Rev 3 and Rev 2), form choice, Remarks box, payment pre-fill through `maps_to`. DONE 2026-12-20 (PoChecklistFormTest 16 passed; browser check working; CONTEXT decision 77). Paper kinds = the checklist item keys, used by 4.8d and 4.8e.
 - [x] 4.8d Mark what is inside a file (a "Pages" box per checklist paper, any order), Go to page from the checklist, "Mark the papers found as OK", Paper filter. DONE 2026-12-21 (PoBundleTest 21 passed, whole run 934 passed; tsc clean; browser check working; CONTEXT decision 78).
 - [x] 4.8e Bundle and checklist link. Batch 1 (forms, Guarantee Letter, page marks mark OK) DONE 2026-12-22 (tests and browser check passed); Batch 2 (red indicator, two upload ways) DONE 2026-12-23 (tests and browser check passed); submit gate (off by default) DONE 2026-12-23.
-- [ ] 4.8i Send Back changes
+- [x] 4.8i Send Back changes: DONE 2026-12-24 (76 targeted tests passed, tsc clean, browser check; full run not yet reported; decision 82)
 - [ ] 4.8j Order of pages; late papers after Verified
 - [ ] 4.8f Payment review reads the Procurement checklist (DV side)
 - [ ] 4.8g (optional) rotate a wrongly scanned file; 4.8h (parked) assisted marking by reading pages

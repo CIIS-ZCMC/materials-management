@@ -102,7 +102,7 @@ type PurchaseOrder = {
     delay_request: { days_late: number; due_date: string } | null;
     review: { can_verify: boolean; can_escalate: boolean; can_send_back: boolean; reason: string | null; send_back_reason: string | null };
     checklist: PoChecklistData;
-    escalation: { reason: string | null; needs: string[]; by: string | null; at: string } | null;
+    escalation: { reason: string | null; needs: string[]; papers: string[]; by: string | null; at: string } | null;
     history: HistoryEntry[];
     documents: PoDocumentsData;
     deliveries: PoDeliveriesData;
@@ -294,7 +294,7 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                     <Heading title={po.po_number} description={po.supplier} />
                     <div className="flex flex-wrap items-center gap-2">
                         {/* Verify / Send back to Procurement (PO Reviewer) and Submit again (Procurement). The server decides. */}
-                        <PoReviewActions poId={po.id} poNumber={po.po_number} dueDate={po.due_date} review={po.review} checklistNote={checklistNote} files={po.documents.rows.filter((row) => row.status === 'active')} blockedPapers={po.checklist.gate ? po.checklist.not_identified : []} />
+                        <PoReviewActions poId={po.id} poNumber={po.po_number} dueDate={po.due_date} review={po.review} checklistNote={checklistNote} files={po.documents.rows.filter((row) => row.status === 'active')} blockedPapers={po.checklist.gate ? po.checklist.not_identified : []} paperChoices={po.checklist.items.filter((item) => item.not_identified || item.state === 'missing').map((item) => ({ key: item.key, label: item.label, why: item.state === 'missing' ? `${po.checklist.labels.missing}${item.note ? `: ${item.note}` : ''}` : 'Not identified yet' }))} />
                         {/* Print PO (step 4.6): only a PO made in the system. Opens the PDF in a new tab; nothing is stored. */}
                         <PoPrintButton poId={po.id} source={po.source} />
                         {/* Payment review (step 7.1): the DV Processor starts one; people who may read reviews see the open ones. */}
@@ -343,6 +343,16 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                         <p className="mt-0.5 break-words">{po.escalation.reason ?? 'No reason was recorded.'}</p>
                         {po.escalation.needs.length > 0 && (
                             <p className="mt-0.5">Needs: {po.escalation.needs.map((n) => (n === 'documents' ? 'Documents' : 'PO details')).join(' and ')}</p>
+                        )}
+                        {po.escalation.papers.length > 0 && (
+                            <div className="mt-1">
+                                <p className="font-medium">Papers to fix:</p>
+                                <ul className="list-disc pl-5">
+                                    {po.escalation.papers.map((paper) => (
+                                        <li key={paper} className="break-words">{paper}</li>
+                                    ))}
+                                </ul>
+                            </div>
                         )}
                         <p className="mt-1 text-xs text-muted-foreground">
                             {po.escalation.by ?? 'Unknown user'} · {po.escalation.at}

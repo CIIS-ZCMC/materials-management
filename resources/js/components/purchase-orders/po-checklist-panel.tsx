@@ -53,16 +53,18 @@ export type PoChecklistData = {
     missing: number;
     not_identified: string[];
     gate: boolean;
+    labels: { ok: string; missing: string; na: string };
     updated: number;
 };
 
 type Mark = { state: string; note: string };
 
+// The words come from the server (config mms.checklist_labels); "missing" is the stored value behind "With Comments".
 const CHOICES = [
-    { value: 'ok', label: 'OK', on: 'border-green-600 bg-green-600 text-white' },
-    { value: 'missing', label: 'Missing', on: 'border-destructive bg-destructive text-white' },
-    { value: 'na', label: 'N/A', on: 'border-foreground bg-foreground text-background' },
-];
+    { value: 'ok', on: 'border-green-600 bg-green-600 text-white' },
+    { value: 'missing', on: 'border-destructive bg-destructive text-white' },
+    { value: 'na', on: 'border-foreground bg-foreground text-background' },
+] as const;
 
 export default function PoChecklistPanel({ poId, checklist, sections, canUpload = false }: { poId: number; checklist: PoChecklistData; sections?: SectionsData; canUpload?: boolean }) {
     // Step 4.8e: files whose page boxes can take a paper, and the row whose Identify choices are open.
@@ -146,6 +148,9 @@ export default function PoChecklistPanel({ poId, checklist, sections, canUpload 
         return mark.state !== '' && (mark.state !== stored(item).state || mark.note !== stored(item).note);
     });
 
+    // Step 4.8i: marks that still need their comment; Save waits for them.
+    const noComment = changed.filter((item) => markOf(item).state === 'missing' && markOf(item).note.trim() === '');
+
     function set(item: Item, patch: Partial<Mark>) {
         setEdits((current) => ({ ...current, [item.key]: { ...(current[item.key] ?? stored(item)), ...patch } }));
     }
@@ -156,7 +161,7 @@ export default function PoChecklistPanel({ poId, checklist, sections, canUpload 
 
     // Enter in a box saves. After Verified a reason is needed first, so Enter moves to the reason box instead.
     function enterToSave(event: KeyboardEvent<HTMLInputElement>) {
-        if (event.key !== 'Enter' || busy || changed.length === 0) {
+        if (event.key !== 'Enter' || busy || changed.length === 0 || noComment.length > 0) {
             return;
         }
 
@@ -200,7 +205,7 @@ export default function PoChecklistPanel({ poId, checklist, sections, canUpload 
                     <span className="block font-semibold">Supplier papers checklist</span>
                     <span className="block text-sm text-muted-foreground">
                         {checklist.required_marked} of {checklist.required_total} required marked
-                        {checklist.missing > 0 ? `, ${checklist.missing} missing` : ''}
+                        {checklist.missing > 0 ? `, ${checklist.missing} ${checklist.labels.missing.toLowerCase()}` : ''}
                         {checklist.updated > 0 ? `, ${checklist.updated} updated since the Reviewer's mark` : ''}
                     </span>
                     {unknown > 0 && (
@@ -316,7 +321,7 @@ export default function PoChecklistPanel({ poId, checklist, sections, canUpload 
 
                             return (
                                 <li key={item.key} className={cn('space-y-2 rounded-lg border bg-background p-3', item.not_identified && 'border-destructive/70')}>
-                                    {mark.state === 'missing' && (sections?.by_paper[item.key]?.length ?? 0) > 0 && (
+                                    {checklist.labels.missing === 'Missing' && mark.state === 'missing' && (sections?.by_paper[item.key]?.length ?? 0) > 0 && (
                                         <p className="text-xs text-amber-700 dark:text-amber-400">Marked Missing, but pages are marked for it in the bundle.</p>
                                     )}
                                     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -334,7 +339,7 @@ export default function PoChecklistPanel({ poId, checklist, sections, canUpload 
                                                     onClick={() => set(item, { state: choice.value })}
                                                     className={cn('rounded-md border px-3 py-1 text-sm disabled:opacity-60', mark.state === choice.value && choice.on)}
                                                 >
-                                                    {choice.label}
+                                                    {checklist.labels[choice.value]}
                                                 </button>
                                             ))}
                                         </div>
@@ -414,8 +419,8 @@ export default function PoChecklistPanel({ poId, checklist, sections, canUpload 
                                         </p>
                                     )}
                                     {checklist.can_edit ? (
-                                        noteOpen[item.key] ? (
-                                            <Input aria-label={`Note for ${item.label}`} placeholder="Note (optional)" maxLength={500} autoFocus value={mark.note} onChange={(e) => set(item, { note: e.target.value })} onKeyDown={enterToSave} />
+                                        noteOpen[item.key] || (mark.state === 'missing' && (item.note ?? '') === '') ? (
+                                            <Input aria-label={`Note for ${item.label}`} placeholder={mark.state === 'missing' ? 'What is wrong? (required)' : 'Note (optional)'} maxLength={500} autoFocus={noteOpen[item.key] || mark.state === 'missing'} value={mark.note} onChange={(e) => set(item, { note: e.target.value })} onKeyDown={enterToSave} />
                                         ) : mark.note !== '' ? (
                                             // A saved (or typed) note reads as text; Edit turns it back into a box.
                                             <p className="flex items-start justify-between gap-2 rounded-md bg-muted/50 px-2 py-1.5 text-sm">
@@ -485,7 +490,12 @@ export default function PoChecklistPanel({ poId, checklist, sections, canUpload 
                                     <Input id="po-checklist-reason" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} onKeyDown={enterToSave} />
                                 </div>
                             )}
-                            <Button type="button" disabled={busy || changed.length === 0} onClick={save}>
+                            {noComment.length > 0 && (
+                                <p className="text-sm text-destructive">
+                                    Write what is wrong for: {noComment.map((item) => item.label).join('; ')}
+                                </p>
+                            )}
+                            <Button type="button" disabled={busy || changed.length === 0 || noComment.length > 0} onClick={save}>
                                 <Save className="size-4" /> {busy ? 'Saving...' : `Save checklist${changed.length > 0 ? ` (${changed.length})` : ''}`}
                             </Button>
                         </div>

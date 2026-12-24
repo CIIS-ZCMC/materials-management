@@ -79,7 +79,7 @@ class PoChecklistService
         $count = count($papers) === 1 ? '1 required paper is' : count($papers).' required papers are';
 
         return "Not submitted. {$count} not identified yet: ".implode('; ', $papers)
-            .'. Upload the file or mark its pages with "Mark what is inside". A paper marked Missing needs its mark changed. Mark N/A only if it does not apply.';
+            .'. Upload the file or mark its pages with "Mark what is inside". A paper marked '.$this->label(PaymentReviewChecklistItem::MISSING).' needs its mark changed. Mark N/A only if it does not apply.';
     }
 
     /**
@@ -156,6 +156,8 @@ class PoChecklistService
             'needs_reason' => $this->needsReason($po),
             // Step 4.8e part 5: true = the red papers also stop Submit (the screen disables the button).
             'gate' => $this->gateOn(),
+            // Step 4.8i: the words for the three buttons.
+            'labels' => ['ok' => $this->label('ok'), 'missing' => $this->label('missing'), 'na' => $this->label('na')],
             'required_total' => count($required),
             'required_marked' => count(array_filter($required, fn (array $i) => $i['state'] !== null)),
             'missing' => count(array_filter($items, fn (array $i) => $i['state'] === PaymentReviewChecklistItem::MISSING)),
@@ -208,6 +210,11 @@ class PoChecklistService
 
                 if ($row !== null && $row->finalState() !== null) {
                     $before[$label] = $this->describe($row->finalState(), $row->finalNote());
+                }
+
+                // Step 4.8i: "With Comments" means "see the comment", so there must be one.
+                if ($state === PaymentReviewChecklistItem::MISSING && $note === null) {
+                    throw ValidationException::withMessages(["items.{$index}.note" => "Write the comment for \"{$label}\" (it is marked {$this->label($state)})."]);
                 }
 
                 $after[$label] = $this->describe($state, $note);
@@ -477,9 +484,15 @@ class PoChecklistService
         return PoChecklistItem::query()->where('purchase_order_id', $po->id)->with(['setter', 'reviewer'])->get()->keyBy('item_key');
     }
 
+    /** The word shown for a stored mark (step 4.8i, config mms.checklist_labels). */
+    public function label(string $state): string
+    {
+        return (string) config("mms.checklist_labels.{$state}", $state);
+    }
+
     private function describe(string $state, ?string $note): string
     {
-        $text = ['ok' => 'OK', 'missing' => 'Missing', 'na' => 'N/A'][$state] ?? $state;
+        $text = $this->label($state);
 
         return $note === null ? $text : "{$text} ({$note})";
     }

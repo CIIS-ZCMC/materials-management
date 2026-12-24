@@ -247,7 +247,7 @@ class PurchaseOrderController extends Controller
     /** Step 3.6: the PO Reviewer escalates an uploaded PO to the Admin with remarks (po.escalate). */
     public function escalate(EscalatePurchaseOrderRequest $request, PurchaseOrder $purchaseOrder): RedirectResponse
     {
-        $po = $this->reviews->escalate($purchaseOrder, $request->user(), $request->validated('reason'), $request->validated('needs') ?? []);
+        $po = $this->reviews->escalate($purchaseOrder, $request->user(), $request->validated('reason'), $request->validated('needs') ?? [], $request->validated('papers') ?? []);
 
         return $this->saved($po, "PO {$po->po_number} sent back to Procurement.");
     }
@@ -552,6 +552,7 @@ class PurchaseOrderController extends Controller
             'can_escalate' => (bool) $data['review']['can_escalate'],
             'can_send_back' => (bool) $data['review']['can_send_back'],
             'return_needs' => $data['escalation']['needs'] ?? [],
+            'return_papers' => count($data['escalation']['papers'] ?? []),
             'checklist_left' => $data['checklist']['required_total'] - $data['checklist']['required_marked'],
             'checklist_updated' => $data['checklist']['updated'],
             'not_identified' => count($data['checklist']['not_identified']),
