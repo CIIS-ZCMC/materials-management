@@ -144,6 +144,14 @@ class PurchaseOrderPolicy
         return $reason === null ? Response::allow() : Response::deny($reason);
     }
 
+    /** Add a late paper after verification (step 4.8j): Procurement or the PO Reviewer. Nothing can be voided or replaced. */
+    public function addLateDocument(User $actor, PurchaseOrder $purchaseOrder): Response
+    {
+        return PoDocumentRule::mayAddLate($actor) && PoDocumentRule::acceptsLateAdd($purchaseOrder)
+            ? Response::allow()
+            : Response::deny();
+    }
+
     /** "Submit to Reviewer": draft -> uploaded. The Service also needs at least one active document. */
     public function submitDocuments(User $actor, PurchaseOrder $purchaseOrder): Response
     {

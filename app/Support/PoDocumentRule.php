@@ -41,6 +41,25 @@ final class PoDocumentRule
     ];
 
     /**
+     * Late papers (step 4.8j): the statuses after verification where a file may still be ADDED, with a reason.
+     * Cancelled and terminated POs take nothing.
+     *
+     * @var list<PurchaseOrderStatus>
+     */
+    private const LATE_ADD = [
+        PurchaseOrderStatus::Verified,
+        PurchaseOrderStatus::ForTerminationApproval,
+        PurchaseOrderStatus::ForTermination,
+    ];
+
+    /**
+     * Who may add a late paper: Procurement (po.upload-files) or MMS staff such as the PO Reviewer (documents.reorder).
+     *
+     * @var list<string>
+     */
+    private const LATE_ADD_PERMISSIONS = ['po.upload-files', 'documents.reorder'];
+
+    /**
      * Moving documents up or down (step 4.2d): group name => the PO statuses where that group may do it.
      * After "verified" nobody may: the Reviewer verified a specific bundle.
      *
@@ -98,6 +117,22 @@ final class PoDocumentRule
 
         return 'Documents can no longer be added to a PO that is "'.strtolower($po->status->label()).'". '
             .'Only draft, uploaded and returned POs accept new documents.';
+    }
+
+    /** Whether a file added to this PO now is a LATE paper (step 4.8j): reason needed, shown on the PO. */
+    public static function acceptsLateAdd(PurchaseOrder $po): bool
+    {
+        return (bool) config('mms.documents.late_papers.allowed', true) && in_array($po->status, self::LATE_ADD, true);
+    }
+
+    public static function mayAddLate(User $actor): bool
+    {
+        return $actor->canAny(self::LATE_ADD_PERMISSIONS);
+    }
+
+    public static function lateReasonMin(): int
+    {
+        return (int) config('mms.documents.late_papers.reason_min', 5);
     }
 
     /** A real delete: draft only. After that a wrong document is voided with a reason (step 4.3). */

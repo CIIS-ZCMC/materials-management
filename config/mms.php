@@ -272,6 +272,10 @@ return [
 
         'delivery_in_pdf' => env('MMS_DELIVERY_IN_PDF', 'on_upload'),
 
+        // Step 4.8j (PROVISIONAL, ask the MMS Head): files may still be ADDED after a PO is verified, with a reason.
+        // Never voided or replaced. 'allowed' => false locks the documents at Verified again.
+        'late_papers' => ['allowed' => true, 'reason_min' => 5],
+
         'types' => [
             ['key' => 'po_bundle', 'label' => 'PO Bundle', 'required' => true, 'stage' => 'po', 'sort' => 10],
             ['key' => 'supplier_document_checklist', 'label' => 'Procurement Checklist (scanned form)', 'required' => false, 'stage' => 'po', 'sort' => 20],
@@ -1007,6 +1011,7 @@ return [
             'delivery_items_recorded' => 'Delivered items recorded',
             'delivery_items_voided' => 'Delivered items voided with the delivery',
             'document_uploaded' => 'Document uploaded',
+            'late_paper_added' => 'Paper added after verification',
             'document_removed' => 'Document removed',
             'documents_reordered' => 'Documents reordered',
             'document_voided' => 'Document voided',

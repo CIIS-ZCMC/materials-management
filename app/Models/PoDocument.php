@@ -26,6 +26,7 @@ use Illuminate\Support\Carbon;
  * @property int $sort_order
  * @property PoDocumentStatus $status
  * @property string|null $void_reason
+ * @property string|null $late_reason
  * @property int|null $page_count
  * @property int|null $voided_by
  * @property Carbon|null $voided_at

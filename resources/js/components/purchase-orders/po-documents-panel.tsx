@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { ArrowDown, ArrowUp, Ban, Download, ExternalLink, Eye, FolderOpen, RefreshCw, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban, Download, ExternalLink, Eye, FilePlus2, FolderOpen, RefreshCw, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import PoDocumentTypesPanel from '@/components/purchase-orders/po-document-types-panel';
 import type { ChecklistData } from '@/components/purchase-orders/po-document-types-panel';
@@ -26,6 +26,7 @@ export type PoDocumentRow = {
     page_from: number | null;
     page_to: number | null;
     void_reason: string | null;
+    late_reason: string | null;
     uploaded_by: string | null;
     uploaded_at: string | null;
     // Step 5.3: a file of a delivery (DR, OR, IAR ...). null = a file of the PO itself. Delivery files sit after the PO's
@@ -47,6 +48,7 @@ export type ConsolidatedInfo = {
 // The server decides every can_* flag (PurchaseOrderPolicy + PoDocumentRule); the page only draws what it is told.
 export type PoDocumentsData = {
     can_upload: boolean;
+    can_add_late: boolean;
     can_submit: boolean;
     can_remove: boolean;
     can_reorder: boolean;
@@ -113,6 +115,7 @@ export default function PoDocumentsPanel({ poId, isDraft, isReturned, documents,
     const [typeFilter, setTypeFilter] = useState('all');
     const [paperFilter, setPaperFilter] = useState('all'); // step 4.8d: show only the files that contain this paper
     const [addTo, setAddTo] = useState<string | null>(null);
+    const [lateOpen, setLateOpen] = useState(false);
     // The real <input type="file"> of the replace form is hidden; the visible "Choose file" button clicks it through this ref.
     const replaceInput = useRef<HTMLInputElement>(null);
     const [viewerPage, setViewerPage] = useState<number | null>(null);
@@ -482,7 +485,14 @@ export default function PoDocumentsPanel({ poId, isDraft, isReturned, documents,
         <div className="space-y-4 md:space-y-6">
             {documents.locked_reason && <p className="text-sm text-muted-foreground">{documents.locked_reason}</p>}
 
-            {documents.can_upload && (
+            {/* A late paper is the exception on a verified PO, so its form stays closed until asked for. */}
+            {documents.can_add_late && !lateOpen && (
+                <Button type="button" size="sm" variant="outline" onClick={() => setLateOpen(true)}>
+                    <FilePlus2 className="size-4" /> Add a late paper
+                </Button>
+            )}
+
+            {(documents.can_upload || (documents.can_add_late && lateOpen)) && (
                 <div ref={uploadBox}>
                     <PoDocumentUploadForm
                         poId={poId}
@@ -496,6 +506,9 @@ export default function PoDocumentsPanel({ poId, isDraft, isReturned, documents,
                         papers={documents.sections.lines}
                         filedPapers={Object.keys(documents.sections.by_paper)}
                         preset={identify && identify.fileId === null ? identify : null}
+                        late={documents.can_add_late}
+                        onDone={() => setLateOpen(false)}
+                        onCancel={documents.can_add_late ? () => setLateOpen(false) : undefined}
                     />
                 </div>
             )}
@@ -630,6 +643,11 @@ export default function PoDocumentsPanel({ poId, isDraft, isReturned, documents,
                                             </div>
                                             {d.delivery_id !== null && (
                                                 <p className="text-xs text-muted-foreground">Delivery IAR {orDash(d.delivery_iar)}{d.delivery_status === 'voided' ? ' (voided)' : ''}</p>
+                                            )}
+                                            {d.late_reason && (
+                                                <p className="mt-2 break-words rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-sm">
+                                                    <span className="font-semibold">Added after verification:</span> {d.late_reason}
+                                                </p>
                                             )}
                                             {d.void_reason && (
                                                 <p className="mt-2 break-words rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 text-sm text-destructive">

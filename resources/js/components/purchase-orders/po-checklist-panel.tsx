@@ -414,7 +414,7 @@ export default function PoChecklistPanel({ poId, checklist, sections, canUpload 
                                         </div>
                                     )}
                                     {item.reason && (
-                                        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-sm break-words">
+                                        <p className="text-xs break-words text-amber-700 dark:text-amber-400">
                                             <span className="font-medium">Changed after verification:</span> {item.reason}
                                         </p>
                                     )}

@@ -16,6 +16,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use App\Support\PoDocumentRule;
 
 /**
  * The Documents tab of a PO (steps 4.2, 4.2b, 4.2c and 4.3). Every action asks PurchaseOrderPolicy
@@ -50,7 +51,10 @@ class PoDocumentController extends Controller
             ->values()
             ->all();
 
-        $created = $this->documents->uploadMany($purchaseOrder, $groups, $request->user());
+        $late = PoDocumentRule::acceptsLateAdd($purchaseOrder);
+        $reason = $late ? (string) $request->validated('late_reason') : null;
+
+        $created = $this->documents->uploadMany($purchaseOrder, $groups, $request->user(), lateReason: $reason);
 
         $count = count($created);
         $types = collect($created)->map(fn (PoDocument $document) => $document->type->label())->unique()->values()->all();
@@ -58,6 +62,10 @@ class PoDocumentController extends Controller
 
         if ($purchaseOrder->status === PurchaseOrderStatus::Draft) {
             $message .= ' The PO is still a draft: check the combined PDF, then click "Submit to Reviewer".';
+        }
+
+        if ($late) {
+            $message .= ' The PO now shows that a paper was added after verification.';
         }
 
         return $this->afterChange($purchaseOrder, $message);

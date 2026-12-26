@@ -336,6 +336,22 @@ export default function PurchaseOrderShow({ purchaseOrder: po }: Props) {
                 {/* What this person should do next (or who has the PO now). The server decides; the target tab gets a dot below. */}
                 <NextStepBanner step={po.next_step} currentTab={tab} tabLabels={tabLabels} onOpenTab={(key) => setTab(key as TabKey)} />
 
+                {/* Step 4.8j: the bundle is no longer exactly what the Reviewer verified. */}
+                {po.documents.rows.some((row) => row.status === 'active' && row.late_reason) && (
+                    <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+                        <p className="font-medium">A paper was added after verification</p>
+                        <ul className="mt-0.5 list-disc pl-5">
+                            {po.documents.rows
+                                .filter((row) => row.status === 'active' && row.late_reason)
+                                .map((row) => (
+                                    <li key={row.id} className="break-words">
+                                        {row.original_name}: {row.late_reason}
+                                    </li>
+                                ))}
+                        </ul>
+                    </div>
+                )}
+
                 {/* Why the PO was returned, right where the correction starts. */}
                 {po.escalation && (
                     <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">

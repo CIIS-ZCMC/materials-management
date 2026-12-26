@@ -700,7 +700,7 @@ class PurchaseOrderController extends Controller
      * the PO is open); everyone with po.view sees the combined PDF (can_view_consolidated).
      * Voided rows are sent only to people who handle or audit the files.
      *
-     * @return array{can_upload: bool, can_submit: bool, can_remove: bool, can_reorder: bool, can_view: bool, can_view_consolidated: bool, can_view_delivery_files: bool, can_void: bool, can_replace: bool, can_rebuild: bool, locked_reason: string|null, accept: string, max_mb: string, max_files: int, max_total_mb: int, types: list<array{key: string, label: string}>, checklist: array<string, mixed>, consolidated: array<string, mixed>, rows: list<array<string, mixed>>}
+     * @return array{can_upload: bool, can_add_late: bool, can_submit: bool, can_remove: bool, can_reorder: bool, can_view: bool, can_view_consolidated: bool, can_view_delivery_files: bool, can_void: bool, can_replace: bool, can_rebuild: bool, locked_reason: string|null, accept: string, max_mb: string, max_files: int, max_total_mb: int, types: list<array{key: string, label: string}>, checklist: array<string, mixed>, consolidated: array<string, mixed>, rows: list<array<string, mixed>>}
      */
     private function documentsInfo(PurchaseOrder $po): array
     {
@@ -720,7 +720,13 @@ class PurchaseOrderController extends Controller
             'can_void' => $user?->can('voidDocument', $po) ?? false,
             'can_replace' => $user?->can('replaceDocument', $po) ?? false,
             'can_rebuild' => $user?->can('rebuildConsolidated', $po) ?? false,
-            'locked_reason' => ($user?->can('po.upload-files') ?? false) ? PoDocumentRule::addBlockReason($po) : null,
+            // Step 4.8j: after verification files can still be added as late papers, with a reason.
+            'can_add_late' => $user?->can('addLateDocument', $po) ?? false,
+            'locked_reason' => match (true) {
+                $user?->can('addLateDocument', $po) ?? false => 'This PO is verified. You can still add a late paper with a reason. Nothing can be voided or replaced.',
+                $user?->can('po.upload-files') ?? false => PoDocumentRule::addBlockReason($po),
+                default => null,
+            },
             'accept' => collect((array) config('mms.uploads.allowed_extensions'))->map(fn ($ext) => '.'.$ext)->implode(','),
             'max_mb' => PoDocumentService::maxMegabytes(),
             // Step 4.2c: the upload form (types of stage "po", limits) and the checklist indicator (information only).

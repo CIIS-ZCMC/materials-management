@@ -37,6 +37,8 @@ type Props = {
     filedPapers?: string[];
     // Set by "Identify" on a checklist row: switch to "One paper per file" with this paper picked.
     preset?: { paper: string; nonce: number } | null;
+    // Step 4.8j: the PO is already verified. A reason is asked, and the person is told the file cannot be taken back.
+    late?: boolean;
 };
 
 function formatSize(bytes: number): string {
@@ -51,7 +53,7 @@ function fileKey(file: File): string {
     return `${file.name}|${file.size}|${file.lastModified}`;
 }
 
-export default function PoDocumentUploadForm({ poId, postUrl, types, accept, maxMb, maxFiles, maxTotalMb, isDraft, lockedType = null, onDone, onCancel, embedded = false, showOrderHint = true, existing = {}, papers, filedPapers = [], preset = null }: Props) {
+export default function PoDocumentUploadForm({ poId, postUrl, types, accept, maxMb, maxFiles, maxTotalMb, isDraft, lockedType = null, onDone, onCancel, embedded = false, showOrderHint = true, existing = {}, papers, filedPapers = [], preset = null, late = false }: Props) {
     // React state, all of it only for this form:
     // - "rows" are the type rows with their files (nothing is sent until Upload);
     // - "errors" are the server's messages, keyed like the request: groups.0.type, groups.0.files.1, groups, form;
@@ -64,6 +66,7 @@ export default function PoDocumentUploadForm({ poId, postUrl, types, accept, max
     const [perPaper, setPerPaper] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [processing, setProcessing] = useState(false);
+    const [lateReason, setLateReason] = useState('');
 
     const labelOf = (key: string) => types.find((type) => type.key === key)?.label ?? key;
     const allFiles = rows.flatMap((row) => row.files);
@@ -112,7 +115,7 @@ export default function PoDocumentUploadForm({ poId, postUrl, types, accept, max
         }
     }
 
-    const ready = rows.length > 0 && rows.every((row) => choiceOf(row) !== '' && row.files.length > 0) && problem === null;
+    const ready = rows.length > 0 && rows.every((row) => choiceOf(row) !== '' && row.files.length > 0) && problem === null && (!late || lateReason.trim().length >= 5);
 
     function addFiles(rowId: number, list: FileList | null) {
         // Copy first: clearing the input afterwards empties the live FileList.
@@ -142,6 +145,7 @@ export default function PoDocumentUploadForm({ poId, postUrl, types, accept, max
     function reset() {
         setRows([{ id: nextId.current++, type: lockedType ?? '', paper: '', files: [] }]);
         setErrors({});
+        setLateReason('');
     }
 
     function submit(event: FormEvent) {
@@ -155,6 +159,7 @@ export default function PoDocumentUploadForm({ poId, postUrl, types, accept, max
         router.post(
             postUrl ?? `/purchase-orders/${poId}/documents`,
             {
+                ...(late ? { late_reason: lateReason.trim() } : {}),
                 groups: rows.map((row) => {
                     if (!paperMode) {
                         return { type: row.type, files: row.files };
@@ -181,7 +186,7 @@ export default function PoDocumentUploadForm({ poId, postUrl, types, accept, max
         );
     }
 
-    const title = lockedType ? `Add files to ${labelOf(lockedType)}` : 'Upload documents';
+    const title = late ? 'Add a late paper' : lockedType ? `Add files to ${labelOf(lockedType)}` : 'Upload documents';
 
     const body = (
         <form onSubmit={submit} className="space-y-4">
@@ -326,8 +331,28 @@ export default function PoDocumentUploadForm({ poId, postUrl, types, accept, max
                 </Button>
             )}
 
+            {late && (
+                <div className="space-y-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+                    <Label htmlFor="po-doc-late-reason">Why is this paper added now? (required)</Label>
+                    <textarea
+                        id="po-doc-late-reason"
+                        value={lateReason}
+                        onChange={(e) => setLateReason(e.target.value)}
+                        maxLength={500}
+                        rows={2}
+                        disabled={processing}
+                        className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                        placeholder="For example: the supplier's permit was received after verification."
+                    />
+                    <p className="text-sm">
+                        Check the file before uploading: <strong>it cannot be removed, voided or replaced afterwards.</strong>
+                    </p>
+                    {errors.late_reason && <p className="text-sm text-destructive">{errors.late_reason}</p>}
+                </div>
+            )}
+
             <p className="rounded-lg bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                PDF, JPG or PNG, up to {maxMb} MB per file, {maxFiles} files and {maxTotalMb} MB in one upload. {showOrderHint && ' New files go after the earlier ones; use the arrows to change the order.'}
+                PDF, JPG or PNG, up to {maxMb} MB per file, {maxFiles} files and {maxTotalMb} MB in one upload. {late ? ' The new pages go after the PO\'s earlier files, so the verified page numbers stay the same.' : showOrderHint && ' New files go after the earlier ones; use the arrows to change the order.'}
                 {isDraft && ' The PO stays a draft, and the PO Reviewer cannot see it, until you click Submit to Reviewer.'}
             </p>
 

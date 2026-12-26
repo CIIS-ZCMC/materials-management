@@ -7,6 +7,7 @@ use App\Models\PurchaseOrder;
 use App\Services\PoDocumentService;
 use App\Services\PoDocumentSectionService;
 use App\Support\PoDocumentChecklist;
+use App\Support\PoDocumentRule;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
@@ -25,6 +26,9 @@ use Illuminate\Validation\Validator;
  *   groups[i][files][]   one or more files
  * Here only the shape, the type, the size of each file and the totals are checked; the real content
  * checks (PDF, JPG, PNG, HEIC, interlaced PNG, qpdf) are in PoDocumentService::uploadMany().
+ * Step 4.8j: after verification the same request adds LATE papers: it needs "late_reason", and Procurement or the
+ * PO Reviewer may send it (PurchaseOrderPolicy::addLateDocument).
+ *
  * Errors come back under groups.i.type, groups.i.files, groups.i.files.j and "groups" (the totals).
  */
 class UploadPoDocumentRequest extends FormRequest
@@ -38,7 +42,7 @@ class UploadPoDocumentRequest extends FormRequest
         }
 
         // Throws the 403 (with the Policy's message) when denied.
-        Gate::authorize('uploadDocument', $purchaseOrder);
+        Gate::authorize(PoDocumentRule::acceptsLateAdd($purchaseOrder) ? 'addLateDocument' : 'uploadDocument', $purchaseOrder);
 
         return true;
     }
@@ -48,7 +52,11 @@ class UploadPoDocumentRequest extends FormRequest
      */
     public function rules(): array
     {
+        $purchaseOrder = $this->route('purchaseOrder');
+        $late = $purchaseOrder instanceof PurchaseOrder && PoDocumentRule::acceptsLateAdd($purchaseOrder);
+
         return [
+            'late_reason' => $late ? ['required', 'string', 'min:'.PoDocumentRule::lateReasonMin(), 'max:500'] : ['nullable', 'string'],
             'groups' => ['required', 'array', 'min:1'],
             'groups.*.type' => ['required', 'string', $this->typeRule()],
             'groups.*.paper' => ['nullable', 'string', 'max:60', 'required_if:groups.*.type,'.PoDocumentType::SinglePaper->value],
@@ -126,6 +134,8 @@ class UploadPoDocumentRequest extends FormRequest
         $uploadFailed = 'The file could not be uploaded. It may be bigger than the server allows; ask IT to check the PHP upload limits.';
 
         return [
+            'late_reason.required' => 'This PO is already verified. Say why this paper is added now.',
+            'late_reason.min' => 'The reason is too short. Write at least :min characters.',
             'groups.required' => 'Choose a document type and at least one file.',
             'groups.array' => 'Choose a document type and at least one file.',
             'groups.min' => 'Choose a document type and at least one file.',

@@ -116,7 +116,7 @@ final class PoDocumentService
      *
      * @throws ValidationException groups.i.type, groups.i.files.j (one message per bad file) or "form" (the status rule)
      */
-    public function uploadMany(PurchaseOrder $po, array $groups, User $actor, ?Delivery $delivery = null, ?TerminationRequest $termination = null, ?ReplacementRequest $replacement = null): array
+    public function uploadMany(PurchaseOrder $po, array $groups, User $actor, ?Delivery $delivery = null, ?TerminationRequest $termination = null, ?ReplacementRequest $replacement = null, ?string $lateReason = null): array
     {
         abort_if($delivery !== null && $delivery->purchase_order_id !== $po->getKey(), 404);
         abort_if($termination !== null && ((int) $termination->purchase_order_id !== (int) $po->getKey() || $delivery !== null), 404);
@@ -193,12 +193,24 @@ final class PoDocumentService
         $written = [];
 
         try {
-            return DB::transaction(function () use ($po, $delivery, $termination, $replacement, $prepared, $actor, $disk, $directory, $batch, &$written): array {
+            return DB::transaction(function () use ($po, $delivery, $termination, $replacement, $prepared, $actor, $disk, $directory, $batch, $lateReason, $poFiles, &$written): array {
                 // Lock order everywhere: the PO row first, then the delivery (or termination request) row.
                 $locked = $this->lock($po);
                 $lockedDelivery = $delivery === null ? null : $this->lockDelivery($locked, $delivery);
                 $lockedTermination = $termination === null ? null : $this->lockTermination($locked, $termination);
                 $lockedReplacement = $replacement === null ? null : $this->lockReplacement($locked, $replacement);
+
+                // Step 4.8j: checked again here, with the PO locked (it may have been verified after the page loaded).
+                $late = $poFiles && PoDocumentRule::acceptsLateAdd($locked);
+                $lateReason = $late ? trim((string) $lateReason) : '';
+
+                if ($late) {
+                    abort_unless(PoDocumentRule::mayAddLate($actor), 403);
+
+                    if (mb_strlen($lateReason) < PoDocumentRule::lateReasonMin()) {
+                        throw ValidationException::withMessages(['late_reason' => 'This PO is already verified. Say why this paper is added now.']);
+                    }
+                }
 
                 $this->assertAllowed(match (true) {
                     $lockedTermination !== null => TerminationRule::uploadBlockReason(
@@ -212,7 +224,7 @@ final class PoDocumentService
                         array_values(array_unique(array_map(fn (array $item) => $item['type']->value, $prepared))),
                     ),
                     $lockedDelivery !== null => DeliveryDocumentRule::addBlockReason($lockedDelivery),
-                    default => PoDocumentRule::addBlockReason($locked),
+                    default => $late ? null : PoDocumentRule::addBlockReason($locked),
                 }, 'form');
 
                 $order = (int) PoDocument::query()->where('purchase_order_id', $locked->getKey())->max('sort_order') + 1;
@@ -224,6 +236,10 @@ final class PoDocumentService
 
                 foreach ($prepared as $index => $item) {
                     $documents[$index] = $this->persist($locked, $item['file'], $item['type'], $actor, $item['kind'], $item['pdf'], $disk, $directory, (string) Str::uuid(), $order + $index, $lockedDelivery?->getKey(), $written, $lockedTermination?->getKey(), $lockedReplacement?->getKey());
+
+                    if ($late) {
+                        $documents[$index]->forceFill(['late_reason' => $lateReason])->save();
+                    }
 
                     if ($item['paper'] !== '') {
                         PoDocumentSectionService::wholeFile($documents[$index], $item['paper'], (int) $item['pages'], $actor);
@@ -240,19 +256,21 @@ final class PoDocumentService
 
                     // The same service call as "Mark what is inside". The result goes into this file's audit entry.
                     if ($paper !== '' && ! isset($sections[$paper])) {
-                        $checklist = app(PoChecklistService::class)->syncFromPages($locked, [$paper], $actor);
+                        $checklist = app(PoChecklistService::class)->syncFromPages($locked, [$paper], $actor, $lateReason === '' ? null : $lateReason);
                         $sections[$paper] = true;
                     }
 
                     Audit::log(
-                        event: 'document_uploaded',
+                        event: $late ? 'late_paper_added' : 'document_uploaded',
                         subject: $lockedDelivery ?? $locked,
                         description: match (true) {
                             $lockedTermination !== null => "Uploaded {$type->label()} ({$originalName}) to termination request #{$lockedTermination->id} of PO {$locked->po_number}",
                             $lockedReplacement !== null => "Uploaded {$type->label()} ({$originalName}) to replacement request #{$lockedReplacement->id} of PO {$locked->po_number}",
                             $lockedDelivery !== null => "Uploaded {$type->label()} ({$originalName}) to delivery {$lockedDelivery->iar_number} of PO {$locked->po_number}",
+                            $late => "Added {$type->label()} ({$originalName}) to PO {$locked->po_number} after verification",
                             default => "Uploaded {$type->label()} ({$originalName}) to PO {$locked->po_number}",
                         },
+                        reason: $late ? $lateReason : null,
                         new: ['documents' => "{$type->label()}: {$originalName}"] + ($paper === '' ? [] : ['paper' => $item['paper_label']]) + $checklist['new'],
                         extra: array_filter([
                             'document_id' => $document->getKey(),
@@ -845,6 +863,7 @@ final class PoDocumentService
                     'page_from' => $from,
                     'page_to' => $to,
                     'void_reason' => $active ? null : $document->void_reason,
+                    'late_reason' => $active ? $document->late_reason : null,
                     'uploaded_by' => $document->uploader?->name,
                     'uploaded_at' => $document->created_at ? DisplayTime::format($document->created_at) : null,
                     'delivery_id' => $document->delivery_id,

@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { ListChecks } from 'lucide-react';
+import { ChevronDown, ListChecks } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -12,13 +12,24 @@ import type { Range, SectionFile, SectionsData } from '@/components/purchase-ord
 
 const MIN_REASON = 5;
 
-function pagesText(from: number, to: number) {
-    return from === to ? `page ${from}` : `pages ${from} to ${to}`;
+// A file with more papers than this starts with its contents folded, so the page stays short.
+const OPEN_UP_TO = 8;
+
+function pageRange(from: number, to: number) {
+    return from === to ? `${from}` : `${from}\u2013${to}`;
+}
+
+// "Business Permit (for an expired permit, ...)": the long explanation is shown smaller, so the paper's name stands out.
+function splitLabel(label: string): [string, string] {
+    const match = /^(.*?)\s*(\([^()]{20,}\))(.*)$/.exec(label);
+
+    return match ? [`${match[1]}${match[3]}`, match[2]] : [label, ''];
 }
 
 // "focus" comes from the checklist's Identify button: open the editor and put the cursor in that paper's box.
 export default function PoFileContents({ poId, file, sections, focus = null }: { poId: number; file: SectionFile; sections: SectionsData; focus?: { paper: string; nonce: number } | null }) {
     const [open, setOpen] = useState(false);
+    const [listOpen, setListOpen] = useState<boolean | null>(null); // null = not clicked yet
     const [picked, setPicked] = useState<string | null>(null); // "Change paper" of a single-paper file
     const [text, setText] = useState<Record<string, string>>({});
     const [reason, setReason] = useState('');
@@ -161,6 +172,8 @@ export default function PoFileContents({ poId, file, sections, focus = null }: {
     }
 
     const contents = file.sections;
+    const paperCount = new Set(contents.map((s) => s.paper_key)).size;
+    const showList = listOpen ?? contents.length <= OPEN_UP_TO;
 
     if (file.single) {
         const current = contents[0];
@@ -226,23 +239,56 @@ export default function PoFileContents({ poId, file, sections, focus = null }: {
     return (
         <div className="space-y-2 text-sm">
             {contents.length > 0 && (
-                <div>
-                    <p className="text-xs font-medium text-muted-foreground">Inside this file</p>
-                    <ul className="mt-1 space-y-1">
-                        {contents.map((s, index) => (
-                            <li key={`${s.paper_key}-${s.from}-${index}`} className="flex flex-wrap items-center gap-2">
-                                <span className="min-w-0 break-words">
-                                    {s.label}: {pagesText(s.from, s.to)}
-                                </span>
-                                {s.combined_from !== null && (
-                                    <Button type="button" size="sm" variant="outline" onClick={() => goToCombinedPage(s.combined_from)}>
-                                        Go to page {s.combined_from}
-                                    </Button>
-                                )}
-                            </li>
-                        ))}
-                    </ul>
-                    {sections.stale && <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">The combined PDF is out of date, so these page numbers may be off.</p>}
+                <div className="rounded-lg border">
+                    <button
+                        type="button"
+                        aria-expanded={showList}
+                        onClick={() => setListOpen(!showList)}
+                        className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:bg-muted/50"
+                    >
+                        <span className="font-medium">
+                            Inside this file <span className="font-normal text-muted-foreground">· {paperCount} {paperCount === 1 ? 'paper' : 'papers'}</span>
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
+                            {showList ? 'Hide' : 'Show'}
+                            <ChevronDown className={`size-4 transition-transform ${showList ? 'rotate-180' : ''}`} />
+                        </span>
+                    </button>
+                    {showList && (
+                        <ul className="divide-y border-t">
+                            {contents.map((s, index) => {
+                                // The numbers of the combined PDF (the same as the page badges); the file's own numbers when there is no PDF yet.
+                                const from = s.combined_from ?? s.from;
+                                const to = from + (s.to - s.from);
+                                const [name, detail] = splitLabel(s.label);
+                                const row = (
+                                    <>
+                                        <span className="w-24 shrink-0 rounded-md border bg-background px-2 py-0.5 text-center text-xs font-medium tabular-nums">
+                                            {from === to ? 'Page' : 'Pages'} {pageRange(from, to)}
+                                        </span>
+                                        <span className="min-w-0 flex-1 break-words">
+                                            {name}
+                                            {detail && <span className="block text-xs text-muted-foreground">{detail}</span>}
+                                        </span>
+                                    </>
+                                );
+
+                                return (
+                                    <li key={`${s.paper_key}-${s.from}-${index}`}>
+                                        {s.combined_from !== null ? (
+                                            <button type="button" title={`Go to page ${from}`} onClick={() => goToCombinedPage(s.combined_from)} className="flex w-full items-start gap-3 px-3 py-1.5 text-left hover:bg-muted/60">
+                                                {row}
+                                            </button>
+                                        ) : (
+                                            <div className="flex items-start gap-3 px-3 py-1.5">{row}</div>
+                                        )}
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    )}
+                    {showList && contents.some((s) => s.combined_from !== null) && <p className="border-t px-3 py-1.5 text-xs text-muted-foreground">Click a line to open that page in the combined PDF.</p>}
+                    {sections.stale && <p className="border-t px-3 py-1.5 text-xs text-amber-700 dark:text-amber-400">The combined PDF is out of date, so these page numbers may be off.</p>}
                 </div>
             )}
 

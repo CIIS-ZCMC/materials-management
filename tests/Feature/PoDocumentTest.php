@@ -190,7 +190,7 @@ it('adds a file to an uploaded or escalated PO without a status change', functio
         ->and(Activity::where('event', 'document_uploaded')->count())->toBe(1);
 })->with(['uploaded', 'escalated']);
 
-it('refuses a new file once the PO is verified or later (403), and stores nothing', function (string $status) {
+it('refuses a new file on a cancelled or terminated PO (403), and stores nothing', function (string $status) {
     po_doc_qpdf(0);
     $po = PurchaseOrder::factory()->create(['status' => $status]);
 
@@ -201,7 +201,7 @@ it('refuses a new file once the PO is verified or later (403), and stores nothin
     expect(PoDocument::count())->toBe(0)
         ->and(Storage::disk('local')->allFiles())->toBe([])
         ->and($po->fresh()->status->value)->toBe($status);
-})->with(['verified', 'for_termination_approval', 'for_termination', 'cancelled', 'terminated']);
+})->with(['cancelled', 'terminated']); // step 4.8j: verified POs take late papers (PoLatePapersTest)
 
 it('numbers uploads in the order they arrive', function () {
     po_doc_qpdf(0);

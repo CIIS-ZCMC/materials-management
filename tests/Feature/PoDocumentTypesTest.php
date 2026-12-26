@@ -350,7 +350,8 @@ it('gives 403 without po.upload-files and changes nothing', function (string $ro
         ->and(Storage::disk('local')->allFiles())->toBe([]);
 })->with(['Admin', 'MMS Staff', 'MMS Head', 'Finance']);
 
-it('still refuses new files once the PO is verified (403)', function () {
+it('still refuses new files once the PO is verified (403) when late papers are switched off', function () {
+    config(['mms.documents.late_papers.allowed' => false]);
     $po = PurchaseOrder::factory()->create(['status' => 'verified']);
 
     $this->actingAs(po_types_user('Procurement'))
