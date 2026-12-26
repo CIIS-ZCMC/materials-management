@@ -25,6 +25,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $override_at
  * @property array<string, array{label: string, subjects: list<int|string>, reason: string|null}>|null $override_snapshot
  * @property array<string, mixed>|null $checklist_snapshot the supplier checklist copied at start (form, revision, items)
+ * @property array{matched: bool, exceptions: array<string, string>, by: string|null, at: string}|null $procurement_match step 4.8f
  * @property string|null $void_reason
  * @property int|null $voided_by
  * @property Carbon|null $voided_at
@@ -57,6 +58,7 @@ class PaymentReview extends Model
             'rule_provisional' => 'boolean',
             'override_snapshot' => 'array',
             'checklist_snapshot' => 'array',
+            'procurement_match' => 'array',
             'override_at' => 'datetime',
             'voided_at' => 'datetime',
         ];

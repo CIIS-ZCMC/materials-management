@@ -3,6 +3,8 @@ import { AlertTriangle, CheckCircle2, FileText, Save, Undo2, Wallet, XCircle } f
 import { useState } from 'react';
 import { useFlashToast } from '@/components/admin/use-flash-toast';
 import FlowStrip from '@/components/dv-finance/flow-strip';
+import ProcurementBlock from '@/components/payment-reviews/procurement-block';
+import type { ProcurementData } from '@/components/payment-reviews/procurement-block';
 import type { FlowStep } from '@/components/dv-finance/flow-strip';
 import { ActionLink, BackLink, brandButton, RecordHeader, SavedText, StickyBar, UnsavedText } from '@/components/dv-finance/record-header';
 import { PaymentStateBadge, PROVISIONAL_NOTE } from '@/components/payment-reviews/payment-shared';
@@ -47,6 +49,7 @@ type Review = {
         form: { label: string; form_no: string | null; revision: string | null; effectivity: string | null; mode: string | null; fallback: boolean };
         items: ChecklistItem[];
     };
+    procurement: ProcurementData | null;
     override: { reason: string | null; by: string | null; at: string; waived: string[]; covers_now: boolean } | null;
     void: { reason: string | null; by: string | null; at: string | null } | null;
     can: { edit_checklist: boolean; override: boolean; void: boolean };
@@ -264,6 +267,8 @@ export default function PaymentReviewShow({ review, voucher, dv }: { review: Rev
                 <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
                     {/* Main column: the work (the supplier checklist) */}
                     <div className="min-w-0 space-y-5">
+                        <ProcurementBlock data={review.procurement} canEdit={review.can.edit_checklist} url={`${base}/checklist`} />
+
                         <SectionCard
                             title="Supplier document checklist"
                             description="Mark each item OK, Missing or N/A. A required item that is Missing or not marked fails the check. Items marked if applicable never fail it."
@@ -348,6 +353,7 @@ export default function PaymentReviewShow({ review, voucher, dv }: { review: Rev
                                                     {item.from_po && (
                                                         <span className="block text-xs font-normal text-muted-foreground">
                                                             From the PO checklist, marked by {item.from_po.by ?? 'unknown'}
+                                                            {item.from_po.state === 'missing' ? '. Marked with comments there, so it starts as Missing.' : ''}
                                                         </span>
                                                     )}
                                                 </Label>

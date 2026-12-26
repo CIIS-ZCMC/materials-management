@@ -769,7 +769,7 @@ it('sends the review page its checks, deliveries, checklist and buttons', functi
             ->where('review.state.value', 'needs_override')
             ->where('review.provisional', true)
             ->has('review.deliveries', 1)
-            ->has('review.checks', 8)
+            ->has('review.checks', 9)
             ->where('review.checklist.sample', true)
             ->where('review.checklist.form.fallback', true)
             ->where('review.checklist.form.form_no', 'ZCMC-F-ACCTG-06-G')

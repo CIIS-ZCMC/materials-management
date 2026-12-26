@@ -17,7 +17,11 @@ class SavePaymentReviewChecklistRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'items' => ['required', 'array', 'min:1'],
+            // Step 4.8f: the same route also saves "All papers match" (procurement), then no items are sent.
+            'items' => ['required_without:procurement', 'array', 'min:1'],
+            'procurement' => ['sometimes', 'array'],
+            'procurement.exceptions' => ['sometimes', 'array', 'max:100'],
+            'procurement.exceptions.*' => ['required', 'string', 'max:200'],
             'items.*.key' => ['required', 'string', 'max:60'],
             'items.*.state' => ['required', 'string', 'max:10'],
             'items.*.note' => ['nullable', 'string', 'max:500'],

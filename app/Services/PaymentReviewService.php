@@ -218,6 +218,8 @@ class PaymentReviewService
                     'from_po' => $review->checklist_snapshot['po_marks'][$item['key']] ?? null,
                 ], $checklist['items']),
             ],
+            // Step 4.8f: null for a review started before the block existed.
+            'procurement' => app(ProcurementCheckService::class)->view($review, $user),
             'override' => $review->override_at === null ? null : [
                 'reason' => $review->override_reason,
                 'by' => $review->overrider?->name,
@@ -341,7 +343,8 @@ class PaymentReviewService
                 $review->forceFill([
                     'created_by' => $actor->getKey(),
                     // The checklist is copied now, so a later change in config never alters this review.
-                    'checklist_snapshot' => $snapshot + ($poMarks === [] ? [] : [
+                    // Step 4.8f: the whole Procurement checklist as it is now, for the block on the review page.
+                    'checklist_snapshot' => $snapshot + ['procurement' => app(ProcurementCheckService::class)->snapshot($po)] + ($poMarks === [] ? [] : [
                         'po_marks' => array_map(fn (array $m) => ['state' => $m['state'], 'by' => $m['by']], $poMarks),
                     ]),
                 ])->save();
@@ -483,6 +486,65 @@ class PaymentReviewService
                     log: 'dv',
                 );
             }
+
+            return $row;
+        });
+    }
+
+    /**
+     * Step 4.8f: the DV Team confirms the papers against the Procurement checklist, or writes what differs
+     * (paper key => short note). No exceptions = "All papers match". It never blocks anything.
+     *
+     * @param  array<string, string>  $exceptions
+     *
+     * @throws ValidationException
+     */
+    public function saveProcurementMatch(PaymentReview $review, array $exceptions, User $actor): PaymentReview
+    {
+        return DB::transaction(function () use ($review, $exceptions, $actor): PaymentReview {
+            [$po, $row] = $this->lock($review);
+
+            if ($blocked = PaymentReadinessRule::checklistBlockReason($row)) {
+                throw ValidationException::withMessages(['form' => $blocked]);
+            }
+
+            $saved = $row->checklist_snapshot['procurement'] ?? null;
+
+            if (! is_array($saved) || ! $saved['filled']) {
+                throw ValidationException::withMessages(['form' => 'This review has no Procurement checklist to compare with.']);
+            }
+
+            $labels = array_column($saved['items'], 'label', 'key');
+            $clean = [];
+            $texts = [];
+
+            foreach ($exceptions as $key => $note) {
+                $note = trim((string) $note);
+
+                if (! isset($labels[$key]) || $note === '') {
+                    throw ValidationException::withMessages(['form' => 'Each exception needs a paper from the list and a short note.']);
+                }
+
+                $clean[$key] = $note;
+                $texts[] = "{$labels[$key]}: {$note}";
+            }
+
+            $row->forceFill(['procurement_match' => [
+                'matched' => $clean === [],
+                'exceptions' => $clean,
+                'by' => $actor->name,
+                'at' => DisplayTime::format(now()),
+            ]])->save();
+
+            Audit::log(
+                event: 'dv_review_saved',
+                subject: $row,
+                description: "Checked the papers against the Procurement checklist on payment review #{$row->id} (PO {$po->po_number})",
+                new: ['checklist' => $clean === [] ? 'All papers match' : implode('; ', $texts)],
+                extra: ['purchase_order_id' => $po->id],
+                causer: $actor,
+                log: 'dv',
+            );
 
             return $row;
         });

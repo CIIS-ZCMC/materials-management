@@ -14,6 +14,7 @@ use App\Models\PaymentReview;
 use App\Models\PropertyDecision;
 use App\Models\PropertyDocument;
 use App\Models\PurchaseOrder;
+use App\Services\ProcurementCheckService;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -69,6 +70,9 @@ final class PaymentReadinessRule
 
     public const AMOUNT_CHECK = 'amount_check';
 
+    /** Step 4.8f: required papers on the PO's Procurement checklist that are not OK or N/A. Warns only. */
+    public const PROCUREMENT_CHECKLIST = 'procurement_checklist';
+
     /** Step 8.2b (PHASE-8-PLAN R6): a delivered item of the review is still waiting to be replaced by the supplier. */
     public const OPEN_REPLACEMENTS = 'open_replacements';
 
@@ -82,6 +86,7 @@ final class PaymentReadinessRule
         self::PROPERTY_DOCS,
         self::OPEN_REPLACEMENTS,
         self::AMOUNT_CHECK,
+        self::PROCUREMENT_CHECKLIST,
     ];
 
     // ---- config ----------------------------------------------------------------------------------
@@ -417,6 +422,7 @@ final class PaymentReadinessRule
                 self::PROPERTY_DOCS => self::propertyDocs($items),
                 self::OPEN_REPLACEMENTS => self::openReplacements($live, $items),
                 self::AMOUNT_CHECK => self::amountCheck($live),
+                self::PROCUREMENT_CHECKLIST => self::procurementChecklist($po),
             };
 
             $results[] = [
@@ -679,6 +685,15 @@ final class PaymentReadinessRule
             'reason' => count($held).' delivered '.(count($held) === 1 ? 'item is' : 'items are').' still waiting to be replaced by the supplier: '
                 .implode('; ', $shown).($more > 0 ? " and {$more} more" : '').'.',
         ];
+    }
+
+    /** @return array{subjects: list<string>, reason: string} */
+    private static function procurementChecklist(PurchaseOrder $po): array
+    {
+        $open = ProcurementCheckService::openPapers($po);
+        $count = count($open) === 1 ? '1 required paper is' : count($open).' required papers are';
+
+        return ['subjects' => $open, 'reason' => "Procurement checklist: {$count} not OK or N/A."];
     }
 
     /** @return array{subjects: list<int|string>, reason: string|null} */

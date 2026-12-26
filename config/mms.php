@@ -663,6 +663,8 @@ return [
             ['key' => 'property_docs', 'label' => 'Equipment decisions and PAR / ICS done', 'severity' => 'waivable'],
             ['key' => 'open_replacements', 'label' => 'No delivered item waiting to be replaced', 'severity' => 'waivable'],
             ['key' => 'amount_check', 'label' => 'Typed Amount matches quantity x price', 'severity' => 'warn'],
+            // Step 4.8f: warns only (never blocks). A PO whose Procurement checklist was never filled gets no warning.
+            ['key' => 'procurement_checklist', 'label' => 'Procurement checklist', 'severity' => 'warn'],
         ],
 
         'supplier_checklist' => [

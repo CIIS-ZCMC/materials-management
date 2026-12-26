@@ -281,7 +281,8 @@ export default function PoFileContents({ poId, file, sections, focus = null }: {
                                 <Label htmlFor={`pages-${file.id}-${line.key}`} className="min-w-0 flex-1 basis-56 pt-2 font-normal break-words">
                                     {line.label}
                                 </Label>
-                                <div className="space-y-1">
+                                {/* A fixed width, so a red note wraps under the box instead of pushing it sideways. */}
+                                <div className="w-56 max-w-full space-y-1">
                                     <div className="flex items-center gap-1">
                                         <input
                                             id={`pages-${file.id}-${line.key}`}
@@ -301,7 +302,7 @@ export default function PoFileContents({ poId, file, sections, focus = null }: {
                                     </div>
                                     {bad[line.key] && <p className="text-xs text-destructive">Use pages like 4-6 or 2, 9-10.</p>}
                                     {problem[line.key] && (
-                                        <p role="alert" className="max-w-xs text-xs text-destructive">
+                                        <p role="alert" className="text-xs text-destructive">
                                             {problem[line.key]}
                                         </p>
                                     )}

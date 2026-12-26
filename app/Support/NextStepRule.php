@@ -197,7 +197,7 @@ final class NextStepRule
                 $ready ? 'Generate the DV' : 'Continue the payment review',
                 $ready
                     ? 'The payment review passes its checks. Open it and press Generate DV.'
-                    : 'A payment review is open. Mark the supplier checklist and clear the failing checks.',
+                    : 'A payment review is open. Check the papers against the Procurement checklist, mark the supplier checklist and clear the failing checks.',
                 href: '/payment-reviews/'.$f['review_id'],
                 cta: $ready ? 'Open the review' : 'Open the payment review',
             );
