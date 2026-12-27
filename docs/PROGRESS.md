@@ -1,6 +1,8 @@
 # PROGRESS: MMS Procurement Monitoring System
 
-Last updated: 2026-12-26 (Step 4.8j part 1, late papers after Verified, DONE (982 passed, 3 skipped); decision 84. Documents tab polish built (decision 85). NEXT: future-date gap (DV date, payment date, OR date), then 4.8j part 2. Step 4.8i DONE: 76 targeted tests passed, tsc clean, browser check working; full run 962 passed, 3 skipped; decision 82. Step 4.8f DONE 2026-12-25 (decision 83; full run 967 passed, 3 skipped). Earlier: Step 4.8e batch 2 (Parts 3 and 4: red "not identified yet" warning, "One paper per file", Change paper, Replace keeps the paper) DONE: tests run by the user (targeted 315 passed, 2,549 assertions; full 953 passed, 3 skipped, 8,980 assertions; tsc clean) and browser check: working. One data migration (2026_12_23_100000), no new permission or route. CONTEXT.md decision 80. Part 5 (submit gate, off by default, decision 81) DONE the same day (full run 949 passed, 8 failed only because the gate was on in .env; those 5 files then 125 passed; browser check: working). Step 4.8e is complete.)
+Last updated: 2026-12-27 (Step R.1, import of real categories and units, BUILT: `php -l` clean, Pest tests and dry run not yet run; decision 86. NEXT: test R.1, then R.2 items.)
+
+Earlier: 2026-12-26 (Step 4.8j part 1, late papers after Verified, DONE (982 passed, 3 skipped); decision 84. Documents tab polish built (decision 85). NEXT: future-date gap (DV date, payment date, OR date), then 4.8j part 2. Step 4.8i DONE: 76 targeted tests passed, tsc clean, browser check working; full run 962 passed, 3 skipped; decision 82. Step 4.8f DONE 2026-12-25 (decision 83; full run 967 passed, 3 skipped). Earlier: Step 4.8e batch 2 (Parts 3 and 4: red "not identified yet" warning, "One paper per file", Change paper, Replace keeps the paper) DONE: tests run by the user (targeted 315 passed, 2,549 assertions; full 953 passed, 3 skipped, 8,980 assertions; tsc clean) and browser check: working. One data migration (2026_12_23_100000), no new permission or route. CONTEXT.md decision 80. Part 5 (submit gate, off by default, decision 81) DONE the same day (full run 949 passed, 8 failed only because the gate was on in .env; those 5 files then 125 passed; browser check: working). Step 4.8e is complete.)
 
 Earlier: 2026-12-22 (Step 4.8e batch 1 (Parts 1 and 2) DONE 2026-12-22, written without PHP and then tested by the user: `PoPaperLinkTest` 10 passed (79 assertions), related run 185 passed (1,739 assertions), whole run 943 passed and 3 skipped (8,919 assertions), `npx tsc --noEmit` clean, browser check by the user: working. In it: Rev 2 removed, Emergency Rev 4 and required Guarantee Letter, page marks mark the checklist OK. One migration (2026_12_22_100000), no new permission. CONTEXT.md decision 79. NEXT: Part 3 (red indicator), only when asked.)
 
@@ -63,6 +65,15 @@ Current step: **3.4** (BizBox-ready structure) is built and seen working in the 
 Legend: [x] done · [~] in progress · [ ] not started · [!] blocked / needs a decision
 
 How to use: attach this file and CONTEXT.md to every session. At the end of each step, the session gives an updated version. Replace this file with it.
+
+## Real reference data (decision 86)
+- [ ] R.1 Import command with dry run: categories and units (built 2026-12-27, not yet tested)
+- [ ] R.2 Items
+- [ ] R.3 Suppliers
+- [ ] R.4 Searchable supplier box on the PO form
+- [ ] R.5 Inspector list: table, screen, import
+- [ ] R.6 Inspector dropdown on Record Delivery and Edit Delivery
+- Open: merge `L.M.` and `I.m`?
 
 ## Phase 0: Foundation (complete)
 - [x] 0.1 Foundation built. Starter kit, `spatie/laravel-permission`, users fields (`employee_no`, `position`, `is_active`, `last_login_at`), `RolePermissionSeeder`, `DummyUserSeeder`, employee-number login, new login page with show/hide password.
