@@ -2,16 +2,18 @@
 
 namespace App\Services;
 
+use App\Models\Item;
 use App\Models\ItemCategory;
 use App\Models\Unit;
 use App\Support\Audit;
 use App\Support\ImportCsv;
+use App\Support\ItemImportPlan;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
  * Imports the real reference data from CSV files that are NOT in Git.
- * Part 1: categories and units (items and suppliers come in later parts).
+ * Categories, units and items (suppliers come in a later part).
  *
  * Rules: a name that is already in the database is left exactly as it is (so the command is safe
  * to run twice), nothing is fixed silently, and every skipped row comes with its reason.
@@ -35,11 +37,18 @@ class ReferenceImportService
         $units = ImportCsv::read($folder.'/units.csv', ['name', 'hold_reason']);
         $merged = $this->unitAliases(ImportCsv::read($folder.'/unit-aliases.csv', ['spelling', 'use_unit']), $units);
 
-        $work = function () use ($categories, $units, $merged, $dryRun): array {
+        $items = ImportCsv::read($folder.'/items.csv', ['excel_row', 'name', 'category', 'unit']);
+        $choices = is_file($folder.'/item-choices.csv')
+            ? ImportCsv::read($folder.'/item-choices.csv', ['name', 'unit', 'category'])
+            : [];
+        $aliases = ImportCsv::read($folder.'/unit-aliases.csv', ['spelling', 'use_unit']);
+
+        $work = function () use ($categories, $units, $items, $choices, $aliases, $merged, $dryRun): array {
             $result = [
                 'sections' => [
                     'Categories' => $this->categories($categories, $dryRun),
                     'Units' => $this->units($units, $dryRun),
+                    'Items' => $this->items($items, $categories, $units, $aliases, $choices, $dryRun),
                 ],
                 'merged' => $merged,
             ];
@@ -49,7 +58,7 @@ class ReferenceImportService
             if (! $dryRun && array_sum($counts) > 0) {
                 Audit::log(
                     event: 'reference_imported',
-                    description: "Imported reference data: {$counts['Categories']} categories, {$counts['Units']} units",
+                    description: "Imported reference data: {$counts['Categories']} categories, {$counts['Units']} units, {$counts['Items']} items",
                     extra: ['added' => $counts],
                 );
             }
@@ -147,6 +156,90 @@ class ReferenceImportService
     }
 
     /**
+     * Runs after categories() and units(), so a real run finds them in the database. A dry run has
+     * not saved them, so the good rows of their files count as available too.
+     *
+     * @param  list<array{line: int, values: array<string, string>}>  $items
+     * @param  list<array{line: int, values: array<string, string>}>  $categoryRows
+     * @param  list<array{line: int, values: array<string, string>}>  $unitRows
+     * @param  list<array{line: int, values: array<string, string>}>  $aliasRows
+     * @param  list<array{line: int, values: array<string, string>}>  $choiceRows
+     * @return array{added: list<string>, existing: list<string>, skipped: list<array{0: string, 1: string}>, notes: list<string>}
+     */
+    private function items(array $items, array $categoryRows, array $unitRows, array $aliasRows, array $choiceRows, bool $dryRun): array
+    {
+        $categoryIds = [];
+        $categories = [];
+
+        foreach (ItemCategory::query()->get(['id', 'name']) as $category) {
+            $categoryIds[ImportCsv::key($category->name)] = $category->id;
+            $categories[ImportCsv::key($category->name)] = $category->name;
+        }
+
+        $unitIds = [];
+        $units = [];
+
+        foreach (Unit::query()->get(['id', 'name']) as $unit) {
+            $unitIds[ImportCsv::key($unit->name)] = $unit->id;
+            $units[ImportCsv::key($unit->name)] = $unit->name;
+        }
+
+        $held = [];
+
+        foreach ($unitRows as ['values' => $row]) {
+            if ($row['hold_reason'] !== '') {
+                $held[ImportCsv::key($row['name'])] = $row['hold_reason'];
+            } elseif ($row['name'] !== '') {
+                $units += [ImportCsv::key($row['name']) => $row['name']];
+            }
+        }
+
+        foreach ($categoryRows as ['values' => $row]) {
+            if ($row['name'] !== '' && in_array(mb_strtolower($row['is_equipment']), ['yes', 'no'], true)) {
+                $categories += [ImportCsv::key($row['name']) => $row['name']];
+            }
+        }
+
+        $aliases = [];
+
+        foreach ($aliasRows as ['values' => $row]) {
+            $aliases[ImportCsv::key($row['spelling'])] = $row['use_unit'];
+        }
+
+        $choices = [];
+
+        foreach ($choiceRows as ['values' => $row]) {
+            $choices[ImportCsv::key($row['name']).'|'.ImportCsv::key($row['unit'])] = $row['category'];
+        }
+
+        $existing = [];
+
+        foreach (Item::query()->with(['category:id,name', 'unit:id,name'])->lazyById(1000) as $item) {
+            $existing[ImportCsv::key($item->name).'|'.ImportCsv::key($item->unit->name)] = $item->category->name;
+        }
+
+        $plan = ItemImportPlan::build($items, $categories, $units, $held, $aliases, $choices, $existing);
+
+        if (! $dryRun) {
+            foreach ($plan['add'] as $row) {
+                Item::query()->create([
+                    'name' => $row['name'],
+                    'category_id' => $categoryIds[ImportCsv::key($row['category'])],
+                    'unit_id' => $unitIds[ImportCsv::key($row['unit'])],
+                    'is_active' => true,
+                ]);
+            }
+        }
+
+        return [
+            'added' => array_column($plan['add'], 'name'),
+            'existing' => $plan['existing'],
+            'skipped' => $plan['skipped'],
+            'notes' => $plan['notes'],
+        ];
+    }
+
+    /**
      * @param  array<string, bool>  $seen
      */
     private function nameProblem(string $name, array $seen): ?string
@@ -161,7 +254,7 @@ class ReferenceImportService
 
     /**
      * Spellings used by items that mean another unit. An empty use_unit means "no unit".
-     * Part 1 only checks and reports them; the items import (part 2) applies them.
+     * This checks and reports them; items() applies them.
      *
      * @param  list<array{line: int, values: array<string, string>}>  $aliases
      * @param  list<array{line: int, values: array<string, string>}>  $units
