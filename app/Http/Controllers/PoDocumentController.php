@@ -64,6 +64,19 @@ class PoDocumentController extends Controller
             $message .= ' The PO is still a draft: check the combined PDF, then click "Submit to Reviewer".';
         }
 
+        // Step 4.8j part 2: say where a file went when it did not go to the end.
+        $placed = collect($created)->filter(fn (PoDocument $document) => $document->relationLoaded('placedAfter'))->values();
+
+        if ($placed->isNotEmpty()) {
+            $message .= $placed->count() === 1
+                ? " \"{$placed[0]->original_name}\" was placed after \"{$placed[0]->getRelation('placedAfter')->original_name}\", which has the same paper."
+                : " {$placed->count()} files were placed after other files that have the same paper.";
+
+            if ($request->user()->can('reorderDocuments', $purchaseOrder)) {
+                $message .= ' Use the arrows if you want a different order.';
+            }
+        }
+
         if ($late) {
             $message .= ' The PO now shows that a paper was added after verification.';
         }

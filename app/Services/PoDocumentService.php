@@ -246,6 +246,11 @@ final class PoDocumentService
                     }
                 }
 
+                // Step 4.8j part 2: before the audit entries, so they record the final place of each file.
+                if ($poFiles && ! $late && config('mms.documents.order') === 'groups') {
+                    $this->placeBySamePaper($locked, $documents, $prepared);
+                }
+
                 foreach ($prepared as $index => $item) {
                     /** @var PoDocumentType $type */
                     $type = $item['type'];
@@ -271,7 +276,9 @@ final class PoDocumentService
                             default => "Uploaded {$type->label()} ({$originalName}) to PO {$locked->po_number}",
                         },
                         reason: $late ? $lateReason : null,
-                        new: ['documents' => "{$type->label()}: {$originalName}"] + ($paper === '' ? [] : ['paper' => $item['paper_label']]) + $checklist['new'],
+                        new: ['documents' => "{$type->label()}: {$originalName}"] + ($paper === '' ? [] : ['paper' => $item['paper_label']])
+                            + ($document->relationLoaded('placedAfter') ? ['placed_after' => $document->getRelation('placedAfter')->original_name] : [])
+                            + $checklist['new'],
                         extra: array_filter([
                             'document_id' => $document->getKey(),
                             'sort_order' => $document->sort_order,
@@ -338,6 +345,69 @@ final class PoDocumentService
                 log: 'po',
             );
         });
+    }
+
+    /**
+     * Step 4.8j part 2: moves each new single-paper file to right after the last active PO file that holds the same paper
+     * (a marked bundle or another single-paper file). Whole files only, so pages inside a file are never reshuffled.
+     * A file that moves gets the relation "placedAfter" (for the message and the audit entry; nothing is stored).
+     * The caller holds the PO lock.
+     *
+     * @param  array<int, PoDocument>  $documents  the new files of this upload, by the same index as $prepared
+     * @param  array<int, array<string, mixed>>  $prepared
+     */
+    private function placeBySamePaper(PurchaseOrder $locked, array $documents, array $prepared): void
+    {
+        $rows = fn () => PoDocument::query()->where('purchase_order_id', $locked->getKey());
+        // Files of this upload that are not placed yet: they cannot be the file another one is placed after.
+        $waiting = array_map(fn (PoDocument $document) => $document->getKey(), $documents);
+
+        foreach ($prepared as $index => $item) {
+            $document = $documents[$index];
+            $waiting = array_values(array_diff($waiting, [$document->getKey()]));
+
+            if ($item['paper'] === '') {
+                continue;
+            }
+
+            $anchor = $rows()
+                ->whereKeyNot($document->getKey())
+                ->whereNotIn('id', $waiting)
+                ->whereNull('delivery_id')->whereNull('termination_request_id')->whereNull('replacement_request_id')
+                ->where('status', PoDocumentStatus::Active->value)
+                ->whereHas('sections', fn ($query) => $query->where('paper_key', $item['paper']))
+                ->orderByDesc('sort_order')
+                ->first();
+
+            if ($anchor === null) {
+                continue;
+            }
+
+            $from = (int) $rows()->whereKey($document->getKey())->value('sort_order');
+            $between = $rows()->where('sort_order', '>', $anchor->sort_order)->where('sort_order', '<', $from)
+                ->orderByDesc('sort_order')->get();
+
+            if ($between->isEmpty()) {
+                continue;
+            }
+
+            // (purchase_order_id, sort_order) is unique: park the new file, then shift the others, highest number first.
+            $document->forceFill(['sort_order' => (int) $rows()->max('sort_order') + 1])->save();
+
+            foreach ($between as $later) {
+                $later->sort_order = $later->sort_order + 1;
+                $later->save();
+            }
+
+            $document->forceFill(['sort_order' => $anchor->sort_order + 1])->save();
+            $document->setRelation('placedAfter', $anchor);
+        }
+
+        // A later file of the same upload may have shifted an earlier one.
+        foreach ($documents as $document) {
+            $document->sort_order = (int) $rows()->whereKey($document->getKey())->value('sort_order');
+            $document->syncOriginalAttribute('sort_order');
+        }
     }
 
     /**

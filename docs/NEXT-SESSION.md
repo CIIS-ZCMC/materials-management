@@ -16,7 +16,7 @@ Last updated: 2026-12-28. Update this file at the end of every part.
 - The pool's two-year term ends about January 7, 2027: update the list when the new order comes.
 
 ## Still open, not part of this task
-- 4.8j part 2 (page order).
+- Ask the MMS Head about the page order (decision 88). Step 4.8j part 2 itself is done.
 - Fix the 48 skipped item rows when convenient (edit `items.csv`, run the import again).
 
 ## Working rules

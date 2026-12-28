@@ -276,6 +276,11 @@ return [
         // Never voided or replaced. 'allowed' => false locks the documents at Verified again.
         'late_papers' => ['allowed' => true, 'reason_min' => 5],
 
+        // Step 4.8j part 2 (PROVISIONAL, ask the MMS Head): where a NEW "one paper per file" upload of a PO goes.
+        // 'groups' = right after the last file that already holds the same paper (no such file: at the end).
+        // 'upload' = always at the end, in upload order. Decided once, at upload: existing files are never re-sorted.
+        'order' => 'groups',
+
         'types' => [
             ['key' => 'po_bundle', 'label' => 'PO Bundle', 'required' => true, 'stage' => 'po', 'sort' => 10],
             ['key' => 'supplier_document_checklist', 'label' => 'Procurement Checklist (scanned form)', 'required' => false, 'stage' => 'po', 'sort' => 20],
@@ -948,6 +953,7 @@ return [
             'termination' => 'Termination request',
             'replacement' => 'Replacement request',
             'documents' => 'Documents',
+            'placed_after' => 'Placed after',
             'next_number' => 'Next IAR number',
             'iar_number' => 'IAR number',
             'series' => 'Series',
