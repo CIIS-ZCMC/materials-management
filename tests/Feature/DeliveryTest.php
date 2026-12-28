@@ -7,6 +7,7 @@ use App\Enums\PurchaseOrderStatus;
 use App\Models\Delivery;
 use App\Models\DeliverySignatory;
 use App\Models\IarNumber;
+use App\Models\Inspector;
 use App\Models\PurchaseOrder;
 use App\Models\User;
 use App\Services\DeliveryService;
@@ -763,4 +764,35 @@ it('lists the deliveries on the PO detail page and says whether a delivery can b
         ->assertInertia(fn (Assert $page) => $page
             ->has('purchaseOrder.deliveries.rows', 2)
             ->where('purchaseOrder.deliveries.can_record', false));
+});
+// ---- step R.6: inspectors come from the list when there is one --------------------------------------
+
+it('accepts only listed inspectors once the list has names', function () {
+    Inspector::query()->create(['name' => 'Ana Inspector']);
+    $encoder = deliveryEncoder();
+    $po = deliveryPo();
+
+    $this->actingAs($encoder)
+        ->post('/deliveries', deliveryPayload($po, 7001, ['inspectors' => [['name' => 'Someone Else', 'position' => '']]]))
+        ->assertSessionHasErrors(['inspectors.0.name' => 'Choose an inspector from the list.']);
+
+    recordDelivery($encoder, $po, 7002, ['inspectors' => [['name' => 'ana inspector', 'position' => '']]]);
+
+    expect(Delivery::count())->toBe(1);
+});
+
+it('keeps a saved inspector who has left the list when the delivery is edited', function () {
+    $inspector = Inspector::query()->create(['name' => 'Ana Inspector']);
+    Inspector::query()->create(['name' => 'Ben Inspector']);
+    $encoder = deliveryEncoder();
+    $po = deliveryPo();
+    $delivery = recordDelivery($encoder, $po);
+    $inspector->update(['is_active' => false]);
+
+    $this->actingAs($encoder)
+        ->put("/deliveries/{$delivery->id}", deliveryPayload($po, 7001, ['invoice_no' => 'INV-NEW']))
+        ->assertSessionHasNoErrors();
+
+    expect($delivery->refresh()->invoice_no)->toBe('INV-NEW')
+        ->and($delivery->signatories()->where('role', 'inspector')->value('name'))->toBe('Ana Inspector');
 });

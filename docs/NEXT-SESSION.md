@@ -3,26 +3,16 @@
 Last updated: 2026-12-28. Update this file at the end of every part.
 
 ## Paste this into a new chat
-> Read `docs/CONTEXT.md`, `docs/PROGRESS.md`, `docs/NEXT-SESSION.md` and `docs/REFERENCE-IMPORT.md`, then build R.6 only and stop so I can test.
+> Read `docs/CONTEXT.md`, `docs/PROGRESS.md` and `docs/NEXT-SESSION.md`. The reference data task is built; help me with the items under "Still open", one at a time, evaluation first.
 
-**Attach:** a fresh project zip (tracked files only), the reference workbook (`.xlsx`), and the latest private data zip. For R.5, also attach the hospital order PDF.
+**Attach:** a fresh project zip (tracked files only).
 
 ## Done
-- R.1: categories (33) and units (81).
-- R.3: suppliers (544 imported; 5 rows skipped).
-- R.2: items (10,371 imported; 48 rows skipped: 22 long names, 19 with no unit, 7 duplicates).
-
-## Check first: R.5
-- `/inspectors` screen (Encoder account, DUMMY-0004) and the import of 86 names.
-
-## Next: R.6
-- Inspector dropdown on Record and Edit Delivery. Old names stay on their own delivery. End-user stays typed.
-
-## After that
-| Part | What | Notes |
-|---|---|---|
-| R.5 | Inspector list: table, screen, import | 87 entries, 86 people. Editable with `delivery.encode`. Position blank where the order gives none; keep area. The order's two-year term ends about January 7, 2027 |
-| R.6 | Inspector dropdown on Record and Edit Delivery | Old names stay on their own delivery. End-user stays typed |
+- R.1 to R.3: categories, units, items, suppliers imported.
+- R.4: searchable supplier box; catalog item box loads more on scroll.
+- R.5: inspector list (86 people).
+- R.6: inspector dropdown on deliveries. **Check it in the browser if not yet done.**
+- The pool's two-year term ends about January 7, 2027: update the list when the new order comes.
 
 ## Still open, not part of this task
 - Server accepts a future DV date, payment date and OR date.

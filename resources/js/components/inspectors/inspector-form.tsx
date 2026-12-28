@@ -59,7 +59,7 @@ export default function InspectorForm({ mode, inspector }: Props) {
                         <Input
                             id="name"
                             value={form.data.name}
-                            maxLength={255}
+                            maxLength={150}
                             required
                             onChange={(e) =>
                                 form.setData('name', e.target.value)
@@ -73,7 +73,7 @@ export default function InspectorForm({ mode, inspector }: Props) {
                         <Input
                             id="position"
                             value={form.data.position}
-                            maxLength={255}
+                            maxLength={150}
                             onChange={(e) =>
                                 form.setData('position', e.target.value)
                             }

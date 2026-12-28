@@ -208,6 +208,7 @@ export default function DeliveryForm({ mode, purchaseOrder, options, delivery }:
             </div>
 
             <SignatoryFields
+                pool={options.inspector_pool}
                 inspectors={data.inspectors}
                 endUser={data.end_user}
                 onInspectorsChange={(rows) => setData('inspectors', rows)}

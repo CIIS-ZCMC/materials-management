@@ -26,8 +26,9 @@ class SaveInspectorRequest extends FormRequest
         $ignoreId = $inspector instanceof Inspector ? $inspector->id : null;
 
         return [
-            'name' => ['required', 'string', 'max:255', Rule::unique('inspectors', 'name')->ignore($ignoreId)],
-            'position' => ['nullable', 'string', 'max:255'],
+            // 150: a delivery stores at most that many characters for a person.
+            'name' => ['required', 'string', 'max:150', Rule::unique('inspectors', 'name')->ignore($ignoreId)],
+            'position' => ['nullable', 'string', 'max:150'],
             'area' => ['nullable', 'string', 'max:255'],
             'groups' => ['nullable', 'string', 'max:500'],
         ];

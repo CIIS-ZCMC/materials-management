@@ -41,6 +41,8 @@ export type DeliveryFormOptions = {
     today: string;
     min_inspectors: number;
     max_inspectors: number;
+    // Step R.6: the active inspectors; empty = names are typed.
+    inspector_pool: { id: number; name: string; position: string | null; area: string | null; groups: string | null }[];
     iar_days: number;
 };
 

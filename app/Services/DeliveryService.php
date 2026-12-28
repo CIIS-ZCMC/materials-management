@@ -15,8 +15,10 @@ use App\Models\Delivery;
 use App\Models\DeliveryItem;
 use App\Models\DeliverySignatory;
 use App\Models\IarNumber;
+use App\Models\Inspector;
 use App\Models\PurchaseOrder;
 use App\Policies\DeliveryPolicy;
+use App\Support\ImportCsv;
 use App\Support\PoClosingRule;
 use App\Support\Audit;
 use App\Support\DeliveryAmounts;
@@ -247,6 +249,12 @@ class DeliveryService
             'today' => $this->today(),
             'min_inspectors' => $this->minInspectors(),
             'max_inspectors' => $this->maxInspectors(),
+            // Step R.6: the active inspectors offered by the form; empty = names are typed.
+            'inspector_pool' => Inspector::query()
+                ->where('is_active', true)
+                ->orderBy('name')
+                ->get(['id', 'name', 'position', 'area', 'groups'])
+                ->toArray(),
             'iar_days' => (int) config('mms.iar.processing_days', 3),
         ];
     }
@@ -347,7 +355,9 @@ class DeliveryService
      */
     public function update(Delivery $delivery, array $data): Delivery
     {
-        $input = $this->normalize($data, creating: false);
+        // Names already saved on this delivery stay allowed, even when they have left the inspector list.
+        $saved = $delivery->signatories()->where('role', 'inspector')->pluck('name')->all();
+        $input = $this->normalize($data, creating: false, savedInspectors: $saved);
 
         return DB::transaction(function () use ($delivery, $input): Delivery {
             $row = $this->lockedDelivery($delivery->getKey());
@@ -536,7 +546,7 @@ class DeliveryService
      *
      * @throws ValidationException
      */
-    private function normalize(array $data, bool $creating): array
+    private function normalize(array $data, bool $creating, array $savedInspectors = []): array
     {
         $text = fn (string $key): string => is_scalar($data[$key] ?? null) ? trim((string) $data[$key]) : '';
         $errors = [];
@@ -561,7 +571,7 @@ class DeliveryService
             $errors['date_received'] = 'Enter the date received as YYYY-MM-DD.';
         }
 
-        [$inspectors, $endUser] = $this->typedPeople($data, $errors);
+        [$inspectors, $endUser] = $this->typedPeople($data, $errors, $savedInspectors);
 
         $series = null;
         $number = '';
@@ -620,10 +630,15 @@ class DeliveryService
      * @param  array<string, string>  $errors  filled by reference
      * @return array{0: list<array{name: string, position: string|null}>, 1: array{name: string, position: string|null}}
      */
-    private function typedPeople(array $data, array &$errors): array
+    private function typedPeople(array $data, array &$errors, array $savedInspectors = []): array
     {
         $inspectors = [];
         $seen = [];
+
+        // Step R.6: with an inspector list, a name must come from it (or already be on this delivery).
+        // While the list is empty (a new or demo database) names are typed as before.
+        $listed = Inspector::query()->where('is_active', true)->pluck('name');
+        $allowed = $listed->concat($savedInspectors)->map(fn (string $name) => ImportCsv::key($name))->all();
 
         foreach ((array) ($data['inspectors'] ?? []) as $index => $row) {
             $person = $this->cleanPerson($row);
@@ -640,6 +655,10 @@ class DeliveryService
 
             if (isset($problems['position'])) {
                 $errors["inspectors.{$index}.position"] = $problems['position'];
+            }
+
+            if ($listed->isNotEmpty() && $person['name'] !== '' && ! in_array(ImportCsv::key($person['name']), $allowed, true)) {
+                $errors["inspectors.{$index}.name"] ??= 'Choose an inspector from the list.';
             }
 
             $key = mb_strtolower($person['name']);
