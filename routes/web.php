@@ -338,6 +338,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('payment-reviews/{paymentReview}/dv', [DisbursementVoucherController::class, 'store'])->whereNumber('paymentReview')->name('payment-reviews.dv.store');
         Route::get('dv-finance/vouchers', [DisbursementVoucherController::class, 'index'])->name('dv-finance.vouchers.index');
         Route::get('dv-finance/transmittals', [DisbursementVoucherController::class, 'transmittals'])->name('dv-finance.transmittals');
+        Route::post('dv-finance/transmittals/{transmittal}/signed', [DisbursementVoucherController::class, 'uploadSigned'])->whereNumber('transmittal')->name('dv-finance.transmittals.signed');
+        Route::get('dv-finance/transmittal-files/{file}', [DisbursementVoucherController::class, 'signedFile'])->whereNumber('file')->name('dv-finance.transmittal-files.show');
         Route::get('dv-finance/preview', [DisbursementVoucherController::class, 'preview'])->name('dv-finance.preview');
         Route::get('dv-finance/number-suggestion', [DisbursementVoucherController::class, 'numberSuggestion'])->name('dv-finance.number-suggestion');
         Route::get('dv-finance/vouchers/{voucher}', [DisbursementVoucherController::class, 'show'])->whereNumber('voucher')->name('dv-finance.vouchers.show');

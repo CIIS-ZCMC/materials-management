@@ -1,6 +1,14 @@
 # PROGRESS: MMS Procurement Monitoring System
 
-Last updated: 2026-12-28 (Step 4.8j part 2, order of pages, DONE, built the simple way: a new "one paper per file" upload goes after the last file that holds the same paper; decision 88. Full run in Claude's workspace (PHP 8.4, qpdf faked in the new tests): 1010 passed, 3 skipped, 1013 tests. On the office computer: 1010 passed, 3 skipped; browser check by the user: working.)
+Last updated: 2026-12-28 (Browser checks by the user: payment review confirmation and signed transmittal upload working. The uploaded copy is now shown as a highlighted card, browser check pending.)
+
+Earlier: 2026-12-28 (Browser checks by the user: Documents tab polish and Inspector access for the Reviewer working. Payment review: clearer "All papers match" confirmation and a "Saved" button state, browser check pending.)
+
+Earlier: 2026-12-28 (Signed IAR Transmittal upload, decision 90: 1013 passed, 3 skipped, build and tsc clean in Claude's workspace; office computer and browser check pending. Retention voucher: not built, waiting for Accounting.)
+
+Earlier: 2026-12-28 (Inspector access and sidebar groups, decision 89: new permission `inspectors.manage`, Suppliers and Inspectors in a "Directory" sidebar group. Full run in Claude's workspace: 1011 passed, 3 skipped; `npm run build` and `tsc` clean. Office computer and browser check: pending.)
+
+Earlier: 2026-12-28 (Step 4.8j part 2, order of pages, DONE, built the simple way: a new "one paper per file" upload goes after the last file that holds the same paper; decision 88. Full run in Claude's workspace (PHP 8.4, qpdf faked in the new tests): 1010 passed, 3 skipped, 1013 tests. On the office computer: 1010 passed, 3 skipped; browser check by the user: working.)
 
 Earlier: 2026-12-28 (Step R.1, import of real categories and units, DONE; step R.2, items, DONE: 8 tests passed, 10,371 items imported; decision 86. R.3 suppliers DONE 2026-12-28; R.4 supplier search box DONE; R.4b DONE; R.5 DONE; R.6 inspector dropdown DONE 2026-12-28, tests and browser check passed. Future-date fix for DV date, payment date and OR date DONE 2026-12-28 (decision 87): DisbursementVoucherTest, DvFinanceTest and DvPrintTest 91 passed, 1,378 assertions; browser check of the message and disabled button seen on Generate DV. NEXT: 4.8j part 2; see docs/NEXT-SESSION.md.)
 
@@ -110,7 +118,7 @@ How to use: attach this file and CONTEXT.md to every session. At the end of each
 - [x] 4.8e Bundle and checklist link. Batch 1 (forms, Guarantee Letter, page marks mark OK) DONE 2026-12-22 (tests and browser check passed); Batch 2 (red indicator, two upload ways) DONE 2026-12-23 (tests and browser check passed); submit gate (off by default) DONE 2026-12-23.
 - [x] 4.8i Send Back changes: DONE 2026-12-24 (76 targeted tests passed, tsc clean, browser check; full run 962 passed, 3 skipped; decision 82)
 - [x] 4.8j Part 1: late papers after Verified DONE 2026-12-26 (full run 982 passed, 3 skipped; browser check; decision 84)
-- [ ] 4.8j small polish of the Documents tab (built 2026-12-26, browser check pending; decision 85)
+- [x] 4.8j small polish of the Documents tab (built 2026-12-26, browser check 2026-12-28: working; decision 85)
 - [x] 4.8j Part 2: order of pages DONE 2026-12-28 (full run 1010 passed, 3 skipped; browser check: working; decision 88)
 - [x] 4.8f Payment review reads the Procurement checklist (DV side): DONE 2026-12-25 (tsc clean, browser check, full run 967 passed, 3 skipped; decision 83)
 - [ ] 4.8g (optional) rotate a wrongly scanned file; 4.8h (parked) assisted marking by reading pages

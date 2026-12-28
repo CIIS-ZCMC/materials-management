@@ -7,6 +7,8 @@ use App\Http\Requests\GenerateDvRequest;
 use App\Http\Requests\UpdateDvRequest;
 use App\Http\Requests\VoidDvRequest;
 use App\Models\DisbursementVoucher;
+use App\Models\DvTransmittal;
+use App\Models\DvTransmittalFile;
 use App\Models\PaymentReview;
 use App\Models\User;
 use App\Services\DisbursementVoucherService;
@@ -73,8 +75,27 @@ class DisbursementVoucherController extends Controller
             'transmittals' => $this->service->transmittals(),
             'mode' => (string) config('mms.dv.transmittal.mode', 'daily_batch'),
             'can_print' => $request->user()->can('dv.prepare'),
+            'can_upload' => $request->user()->can('uploadSignedTransmittal', DisbursementVoucher::class),
             'can_reviews' => Gate::forUser($request->user())->allows('viewAny', PaymentReview::class),
         ]);
+    }
+
+    public function uploadSigned(Request $request, DvTransmittal $transmittal): RedirectResponse
+    {
+        Gate::authorize('uploadSignedTransmittal', DisbursementVoucher::class);
+
+        $data = $request->validate(['file' => ['required', 'file']], ['file.required' => 'Choose the signed copy first.']);
+
+        $this->service->uploadSignedTransmittal($transmittal, $data['file'], $request->user());
+
+        return back()->with('success', 'Signed transmittal uploaded.');
+    }
+
+    public function signedFile(DvTransmittalFile $file): \Symfony\Component\HttpFoundation\Response
+    {
+        Gate::authorize('viewAny', DisbursementVoucher::class);
+
+        return $this->service->signedTransmittalResponse($file);
     }
 
     /** The "Generate DV" page of a ready payment review. */

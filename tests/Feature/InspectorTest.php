@@ -41,3 +41,13 @@ test('the same name cannot be added twice', function () {
 
     $this->actingAs(insp_encoder())->post('/inspectors', ['name' => 'TESTER ONE'])->assertSessionHasErrors('name');
 });
+
+test('inspectors.manage opens the list without the right to record deliveries', function () {
+    $user = User::factory()->create();
+    $user->givePermissionTo('inspectors.manage');
+
+    $this->actingAs($user)->get('/inspectors')->assertOk();
+    $this->post('/inspectors', ['name' => 'TESTER TWO'])->assertRedirect('/inspectors');
+
+    expect($user->can('delivery.encode'))->toBeFalse();
+});

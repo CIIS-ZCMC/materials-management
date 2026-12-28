@@ -28,6 +28,7 @@ class MmsAccess
         'catalog' => 'Catalog',
         'delivery' => 'Deliveries',
         'documents' => 'Documents',
+        'inspectors' => 'Inspectors',
         'equipment' => 'Equipment',
         'par' => 'PAR / Sub-PAR',
         'ics' => 'ICS',

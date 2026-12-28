@@ -60,12 +60,16 @@ type MmsNavItem = NavItem & { section?: string; badge?: number };
 const mainNavItems: MmsNavItem[] = [
     { title: 'Dashboard', href: dashboard(), icon: LayoutGrid },
     { title: 'Purchase Orders', href: purchaseOrders(), icon: ClipboardList, section: 'purchase-orders' },
-    { title: 'Suppliers', href: suppliers(), icon: Building2, section: 'suppliers' },
     { title: 'Deliveries', href: deliveries(), icon: Truck, section: 'deliveries' },
-    { title: 'Inspectors', href: '/inspectors', icon: UserCheck, section: 'inspectors' },
     { title: 'Property Documents', href: propertyDocuments(), icon: Package, section: 'property-documents' },
     { title: 'DV and Finance', href: dvFinance(), icon: Wallet, section: 'dv-finance' },
     { title: 'Reports', href: reports(), icon: FileText, section: 'reports' },
+];
+
+// Lists the process pages draw from. Kept out of Main Menu so the process steps stay together.
+const directoryNavItems: MmsNavItem[] = [
+    { title: 'Suppliers', href: suppliers(), icon: Building2, section: 'suppliers' },
+    { title: 'Inspectors', href: '/inspectors', icon: UserCheck, section: 'inspectors' },
 ];
 
 const catalogNavItems: MmsNavItem[] = [
@@ -110,6 +114,7 @@ export function AppSidebar() {
             .map((item) => (item.section && badges[item.section] ? { ...item, badge: badges[item.section] } : item));
 
     const main = visible(mainNavItems);
+    const directory = visible(directoryNavItems);
     const catalog = visible(catalogNavItems);
     const exceptions = visible(exceptionNavItems);
     const admin = visible(adminNavItems);
@@ -136,6 +141,9 @@ export function AppSidebar() {
 
             <SidebarContent>
                 <NavMain items={main} label="Main Menu" />
+                {directory.length > 0 && (
+                    <NavMain items={directory} label="Directory" />
+                )}
                 {catalog.length > 0 && (
                     <NavMain items={catalog} label="Catalog" />
                 )}

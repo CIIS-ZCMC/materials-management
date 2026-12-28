@@ -473,3 +473,42 @@ it('counts the pending DVs on the dashboard: not printed, ready to send, waiting
     $this->actingAs($user)->get('/dashboard')->assertInertia(fn ($page) => $page
         ->where('widgets.pending_dvs', ['draft' => 0, 'ready_to_send' => 0, 'for_finance' => 1]));
 });
+
+// ---- the signed transmittal (decision 90) -----------------------------------------------------------
+
+function dvp_signed_file(): \Illuminate\Http\UploadedFile
+{
+    return \Illuminate\Http\UploadedFile::fake()->createWithContent('signed.pdf', "%PDF-1.4\nsigned");
+}
+
+it('keeps every signed copy of a transmittal and names the DVs added after it', function () {
+    [$dv, , , $processor] = dvp_made();
+    $this->actingAs($processor)->get("/dv-finance/vouchers/{$dv->id}/print")->assertOk();
+    $transmittal = DvTransmittal::query()->sole();
+
+    $this->post("/dv-finance/transmittals/{$transmittal->id}/signed", ['file' => dvp_signed_file()])->assertSessionHasNoErrors();
+    $first = $transmittal->files()->sole();
+    expect($first->voucher_ids)->toBe([$dv->id]);
+    Storage::disk('local')->assertExists($first->path);
+    $this->get("/dv-finance/transmittal-files/{$first->id}")->assertOk();
+
+    [$later] = dvp_another();
+    $this->actingAs($processor)->get("/dv-finance/vouchers/{$later->id}/print")->assertOk();
+
+    $row = $this->get('/dv-finance/transmittals')->viewData('page')['props']['transmittals']['data'][0];
+    expect($row['signed'][0]['missing'])->toBe([$later->number()]);
+
+    $this->post("/dv-finance/transmittals/{$transmittal->id}/signed", ['file' => dvp_signed_file()]);
+    expect($transmittal->files()->count())->toBe(2)
+        ->and(Activity::query()->where('event', 'transmittal_signed_uploaded')->count())->toBe(2);
+});
+
+it('lets the Messenger upload the signed copy, and refuses a wrong file or a person outside DV', function () {
+    [$dv, , , $processor] = dvp_made();
+    $this->actingAs($processor)->get("/dv-finance/vouchers/{$dv->id}/print")->assertOk();
+    $url = '/dv-finance/transmittals/'.DvTransmittal::query()->sole()->id.'/signed';
+
+    $this->actingAs(dvp_user('MMS Staff', 'messenger'))->post($url, ['file' => dvp_signed_file()])->assertSessionHasNoErrors();
+    $this->post($url, ['file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('x.pdf', 'not a pdf')])->assertSessionHasErrors('file');
+    $this->actingAs(dvp_user('MMS Staff', 'encoder'))->post($url, ['file' => dvp_signed_file()])->assertForbidden();
+});

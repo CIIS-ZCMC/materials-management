@@ -123,6 +123,12 @@ class DisbursementVoucherPolicy
         return $user->can('dv.prepare');
     }
 
+    /** Decision 90: add the signed copy of a transmittal (the DV Processor or the Messenger). Opening it uses viewAny. */
+    public function uploadSignedTransmittal(User $user): bool
+    {
+        return $user->can('dv.prepare') || $user->can('dv.forward');
+    }
+
     private function deny(string $reason)
     {
         return \Illuminate\Auth\Access\Response::deny($reason);

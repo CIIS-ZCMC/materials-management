@@ -16,6 +16,7 @@ use App\Models\Delivery;
 use App\Models\DisbursementVoucher;
 use App\Models\DvDeduction;
 use App\Models\DvTransmittal;
+use App\Models\DvTransmittalFile;
 use App\Models\PaymentReview;
 use App\Models\PurchaseOrder;
 use App\Models\User;
@@ -902,7 +903,7 @@ class DisbursementVoucherService
     public function transmittals(): LengthAwarePaginator
     {
         return DvTransmittal::query()
-            ->with(['vouchers.dvNumber'])
+            ->with(['vouchers.dvNumber', 'files.uploader:id,name'])
             ->orderByDesc('transmittal_date')
             ->orderByDesc('id')
             ->paginate(self::PER_PAGE)
@@ -911,7 +912,97 @@ class DisbursementVoucherService
                 'date' => $t->transmittal_date->toDateString(),
                 'count' => $t->vouchers->count(),
                 'vouchers' => $t->vouchers->map(fn (DisbursementVoucher $v) => ['id' => $v->id, 'number' => $v->number(), 'remarks' => $v->pivot->remarks])->values()->all(),
+                'signed' => $t->files->map(fn (DvTransmittalFile $f) => [
+                    'id' => $f->id,
+                    'name' => $f->name,
+                    'uploaded_by' => $f->uploader?->name,
+                    'uploaded_at' => DisplayTime::format($f->created_at),
+                    'url' => "/dv-finance/transmittal-files/{$f->id}",
+                    // DVs on the list now that were not on it when this copy was uploaded (voided ones are not printed).
+                    'missing' => $t->vouchers
+                        ->filter(fn (DisbursementVoucher $v) => $v->status !== DvStatus::Voided && ! in_array($v->id, $f->voucher_ids, true))
+                        ->map(fn (DisbursementVoucher $v) => $v->number())->values()->all(),
+                ])->all(),
             ]);
+    }
+
+    // ---- the signed transmittal (decision 90) ------------------------------------------------------
+
+    public function uploadSignedTransmittal(DvTransmittal $transmittal, UploadedFile $file, User $actor): DvTransmittalFile
+    {
+        $type = $this->checkSignedCopy($file);
+        $written = 'dv-transmittals/'.$transmittal->id.'/'.Str::uuid().'.'.$type;
+
+        try {
+            return DB::transaction(function () use ($transmittal, $file, $actor, $type, $written): DvTransmittalFile {
+                $locked = DvTransmittal::query()->lockForUpdate()->findOrFail($transmittal->id);
+                $ids = $locked->vouchers()->where('disbursement_vouchers.status', '!=', DvStatus::Voided->value)
+                    ->pluck('disbursement_vouchers.id')->map(fn ($id) => (int) $id)->all();
+
+                if ($ids === []) {
+                    throw ValidationException::withMessages(['file' => 'Every DV on this transmittal is voided, so there is nothing to sign.']);
+                }
+
+                Storage::disk('local')->put($written, (string) file_get_contents($file->getRealPath()));
+
+                $row = new DvTransmittalFile;
+                $row->forceFill([
+                    'dv_transmittal_id' => $locked->id,
+                    'path' => $written,
+                    'name' => mb_substr(preg_replace('/[^\p{L}\p{N}._ -]+/u', '', $file->getClientOriginalName()) ?: 'transmittal.'.$type, 0, 200),
+                    'mime' => ['pdf' => 'application/pdf', 'jpg' => 'image/jpeg', 'png' => 'image/png'][$type],
+                    'size' => (int) $file->getSize(),
+                    'voucher_ids' => $ids,
+                    'uploaded_by' => $actor->getKey(),
+                ])->save();
+
+                Audit::log(
+                    event: 'transmittal_signed_uploaded',
+                    subject: $locked,
+                    description: 'Uploaded the signed IAR transmittal of '.$locked->transmittal_date->toDateString(),
+                    extra: ['file_id' => $row->id, 'dv_ids' => $ids],
+                    causer: $actor,
+                    log: 'dv',
+                );
+
+                return $row;
+            });
+        } catch (\Throwable $e) {
+            Storage::disk('local')->delete($written); // the row was not saved: do not leave an orphan file
+
+            throw $e;
+        }
+    }
+
+    /** Streamed from the private disk, never a public URL. */
+    public function signedTransmittalResponse(DvTransmittalFile $file): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        abort_unless(Storage::disk('local')->exists($file->path), 404);
+
+        return Storage::disk('local')->response($file->path, $file->name, [
+            'Content-Type' => $file->mime,
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    /** The type is read from the file's content, not its name. */
+    private function checkSignedCopy(UploadedFile $file): string
+    {
+        $maxKb = (int) config('mms.uploads.max_size_kb');
+
+        if ($file->getSize() > $maxKb * 1024) {
+            throw ValidationException::withMessages(['file' => 'The file is too large (limit '.($maxKb / 1024).' MB).']);
+        }
+
+        $head = (string) @file_get_contents((string) $file->getRealPath(), false, null, 0, 1024);
+
+        return match (true) {
+            str_contains($head, '%PDF-') => 'pdf',
+            str_starts_with($head, "\xFF\xD8\xFF") => 'jpg',
+            str_starts_with($head, "\x89PNG\r\n\x1A\x0A") => 'png',
+            default => throw ValidationException::withMessages(['file' => 'The signed copy must be a PDF, JPG or PNG file.']),
+        };
     }
 
     /** Step 9.1c: DVs for Finance processing with no handover since the last send (one query). */

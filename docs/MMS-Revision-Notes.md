@@ -65,8 +65,8 @@ Status comes from CONTEXT.md, PROGRESS.md and a reading of the code, not from th
 ## To do
 
 ### Can start now
-- [ ] **Separate payment voucher and retention voucher.** (Dec 7) Ask Accounting what the retention voucher should look like before building.
-- [ ] **Upload the signed IAR Transmittal** and attach it to its record. (Dec 7) The signed copy in the handover is per DV, not the Transmittal.
+- [ ] **Separate payment voucher and retention voucher.** (Dec 7) Ask Accounting what the retention voucher should look like before building. The office voucher workbook has two retention pages (to the supplier, and a transfer to trust under payee ZCMC) and a Certification for Retention Fee; confirm which is printed when.
+- [x] **Upload the signed IAR Transmittal** and attach it to its record. (Dec 7) The signed copy in the handover is per DV, not the Transmittal. Built 2026-12-28 (decision 90), upload checked in the browser.
 - [ ] **60-calendar-day payment monitoring**, from delivery date to payment. (Dec 7)
 - [ ] **Performance per office** on Reports and Dashboard. (Dec 7) First decide which "office" a transaction belongs to. The Reports page is still a placeholder.
 

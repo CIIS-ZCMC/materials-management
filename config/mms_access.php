@@ -47,6 +47,8 @@ return [
         'documents.reorder',          // move documents up or down on a submitted (uploaded) PO: MMS staff, e.g. the PO Reviewer (step 4.2d)
         'documents.view-originals',   // open the single original files behind the consolidated PDF, at any PO status (Admin, MMS Head)
 
+        'inspectors.manage',          // see and keep the inspector list without recording deliveries (delivery.encode also allows it)
+
         // Part 3: monitoring and property documents
         'delivery.update-items',      // update delivered quantity per item and date
         'equipment.decide',           // decide whether an item is equipment
@@ -202,7 +204,7 @@ return [
         'suppliers' => ['suppliers.view', 'suppliers.manage'],
         'catalog' => ['catalog.view', 'catalog.manage'],
         'deliveries' => ['delivery.encode', 'delivery.upload-docs', 'delivery.update-items'],
-        'inspectors' => ['delivery.encode'],
+        'inspectors' => ['inspectors.manage', 'delivery.encode'],
         'property-documents' => ['equipment.decide', 'par.generate', 'ics.generate'],
         'dv-finance' => [
             'dv.review-checklist',

@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { Check, ExternalLink } from 'lucide-react';
+import { Check, CircleCheck, ExternalLink, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Notice, SectionCard } from '@/components/section-card';
 import { Badge } from '@/components/ui/badge';
@@ -48,6 +48,12 @@ export default function ProcurementBlock({ data, canEdit, url }: { data: Procure
     const flagged = Object.keys(exceptions).length;
     const noteMissing = Object.values(exceptions).some((note) => note.trim() === '');
 
+    // Saved = what is on the screen is what the server holds, so there is nothing to send.
+    const savedExceptions = data.items.filter((item) => item.exception);
+    const saved =
+        data.match !== null && flagged === savedExceptions.length && savedExceptions.every((item) => exceptions[item.key] === item.exception);
+    const count = (n: number) => `${n} ${n === 1 ? 'exception' : 'exceptions'}`;
+
     function save() {
         router.put(
             url,
@@ -94,9 +100,22 @@ export default function ProcurementBlock({ data, canEdit, url }: { data: Procure
                     </p>
                 )}
                 {data.match && (
-                    <Notice tone={data.match.matched ? 'info' : 'warning'}>
-                        {data.match.matched ? 'All papers match' : 'Exceptions recorded'} · {data.match.by ?? '—'} · {data.match.at ?? '—'}
-                    </Notice>
+                    <div
+                        role="status"
+                        className={`flex items-start gap-3 rounded-lg border-2 px-4 py-3 ${
+                            data.match.matched
+                                ? 'border-green-600 bg-green-50 text-green-900 dark:bg-green-950/40 dark:text-green-100'
+                                : 'border-amber-500 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100'
+                        }`}
+                    >
+                        {data.match.matched ? <CircleCheck className="mt-0.5 size-6 shrink-0" /> : <TriangleAlert className="mt-0.5 size-6 shrink-0" />}
+                        <div className="min-w-0">
+                            <p className="text-base font-semibold">{data.match.matched ? 'All papers match' : 'Exceptions recorded'}</p>
+                            <p className="text-sm break-words">
+                                Checked by {data.match.by ?? '—'} on {data.match.at ?? '—'}
+                            </p>
+                        </div>
+                    </div>
                 )}
                 {error && <Notice tone="danger">{error}</Notice>}
 
@@ -136,8 +155,15 @@ export default function ProcurementBlock({ data, canEdit, url }: { data: Procure
                 </ul>
 
                 {canEdit && (
-                    <Button type="button" disabled={busy || noteMissing} onClick={save}>
-                        <Check className="size-4" /> {flagged === 0 ? 'All papers match' : `Save ${flagged} ${flagged === 1 ? 'exception' : 'exceptions'}`}
+                    <Button type="button" variant={saved ? 'outline' : 'default'} disabled={busy || noteMissing || saved} onClick={save}>
+                        <Check className="size-4" />{' '}
+                        {busy
+                            ? 'Saving…'
+                            : saved
+                              ? `Saved: ${flagged === 0 ? 'all papers match' : count(flagged)}`
+                              : flagged === 0
+                                ? 'All papers match'
+                                : `Save ${count(flagged)}`}
                     </Button>
                 )}
             </div>

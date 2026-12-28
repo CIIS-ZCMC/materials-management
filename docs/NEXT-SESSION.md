@@ -13,6 +13,9 @@ Last updated: 2026-12-28. Update this file at the end of every part.
 - R.5: inspector list (86 people).
 - R.6: inspector dropdown on deliveries. Done: tests and browser check passed.
 - Future DV date, payment date and OR date are refused, with the message shown while typing (decision 87). Done: 91 DV tests passed, checked in the browser on Generate DV.
+- Inspector access for other users (`inspectors.manage`) and the "Directory" sidebar group (decision 89). Browser check: working.
+- Signed IAR Transmittal upload (decision 90). Browser check: working.
+- Retention voucher: ask Accounting which pages are printed at payment and which at release.
 - The pool's two-year term ends about January 7, 2027: update the list when the new order comes.
 
 ## Still open, not part of this task
