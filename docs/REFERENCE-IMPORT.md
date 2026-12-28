@@ -3,7 +3,7 @@
 Run every command in PowerShell, opened in the project's root folder.
 
 ## Before leaving the other computer
-Git does **not** carry the real data or the database. Take `mms-R2c-data-PRIVATE.zip` (or the folder `storage\app\private\import`) with you, for example on a USB drive.
+Git does **not** carry the real data or the database. Take `mms-R3-data-PRIVATE.zip` (or the folder `storage\app\private\import`) with you, for example on a USB drive.
 
 ## 1. Get the latest code
 ```powershell
@@ -16,10 +16,10 @@ npm install
 ## 2. Put the CSV files in place
 Change the path if the zip is not in Downloads.
 ```powershell
-Expand-Archive "$HOME\Downloads\mms-R2c-data-PRIVATE.zip" -DestinationPath . -Force
+Expand-Archive "$HOME\Downloads\mms-R3-data-PRIVATE.zip" -DestinationPath . -Force
 Get-ChildItem storage\app\private\import
 ```
-You should see `categories.csv`, `units.csv`, `unit-aliases.csv`, `items.csv`, `item-choices.csv` and `supplier-choices.csv`.
+You should see `categories.csv`, `units.csv`, `unit-aliases.csv`, `items.csv`, `item-choices.csv`, `suppliers.csv` and `supplier-choices.csv`.
 
 ## 3. Point to the real database
 In `.env`, set `DB_DATABASE=mms_real` (keep the old name in mind for the demo data). Then:
@@ -50,7 +50,7 @@ if (-not $dump) { $dump = Read-Host "Full path to mysqldump.exe, no quotes (XAMP
 
 php artisan mms:import-reference
 ```
-Expected on a new database: **33 categories**, **81 units** and **10,371 items** added. Skipped: 48 item rows, each with its reason and its row in the workbook. The import may take a minute. Running it again adds nothing.
+Expected on a new database: **33 categories**, **81 units**, **10,371 items** and **544 suppliers** added. Skipped: 48 item rows and 5 supplier rows, each with its reason and its row in the workbook. The import may take a minute. Running it again adds nothing.
 
 To bring in a skipped item, correct its row in `items.csv` (save as **CSV UTF-8**) and run the import again.
 
@@ -72,7 +72,7 @@ php artisan test --filter=ReferenceImportTest
 |---|---|---|
 | R.1 | Categories and units | Done: 6 tests passed, checked in the browser |
 | R.2 | Items | Done: 8 tests passed, checked in the browser |
-| R.3 | Suppliers | Next |
+| R.3 | Suppliers | Built, to be tested |
 | R.4 | Searchable supplier box on the PO form | Not built |
 | R.5 | Inspector list: table, screen, import | Not built |
 | R.6 | Inspector dropdown on Record and Edit Delivery | Not built |

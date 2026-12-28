@@ -13,7 +13,7 @@ class ImportReferenceData extends Command
         {--dry-run : Only report what would be added or skipped}
         {--path= : Folder with the CSV files (default: storage/app/private/import)}';
 
-    protected $description = 'Import the real categories, units and items from CSV files that are not in Git';
+    protected $description = 'Import the real categories, units, items and suppliers from CSV files that are not in Git';
 
     public function handle(ReferenceImportService $import): int
     {
@@ -36,8 +36,8 @@ class ImportReferenceData extends Command
             $this->newLine();
             $this->info($title);
 
-            // Thousands of items would flood the screen; the table below has their count.
-            foreach ($title === 'Items' ? [] : $section['added'] as $name) {
+            // Long lists would flood the screen; the table below has their count.
+            foreach (in_array($title, ['Items', 'Suppliers'], true) ? [] : $section['added'] as $name) {
                 $this->line(($dryRun ? '  would add: ' : '  added: ').$name);
             }
 

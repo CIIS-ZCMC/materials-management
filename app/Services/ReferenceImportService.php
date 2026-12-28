@@ -4,16 +4,18 @@ namespace App\Services;
 
 use App\Models\Item;
 use App\Models\ItemCategory;
+use App\Models\Supplier;
 use App\Models\Unit;
 use App\Support\Audit;
 use App\Support\ImportCsv;
 use App\Support\ItemImportPlan;
+use App\Support\SupplierImportPlan;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
  * Imports the real reference data from CSV files that are NOT in Git.
- * Categories, units and items (suppliers come in a later part).
+ * Categories, units, items and suppliers.
  *
  * Rules: a name that is already in the database is left exactly as it is (so the command is safe
  * to run twice), nothing is fixed silently, and every skipped row comes with its reason.
@@ -43,12 +45,16 @@ class ReferenceImportService
             : [];
         $aliases = ImportCsv::read($folder.'/unit-aliases.csv', ['spelling', 'use_unit']);
 
-        $work = function () use ($categories, $units, $items, $choices, $aliases, $merged, $dryRun): array {
+        $suppliers = ImportCsv::read($folder.'/suppliers.csv', ['excel_row', 'name']);
+        $supplierChoices = $this->supplierChoices($folder);
+
+        $work = function () use ($categories, $units, $items, $choices, $aliases, $suppliers, $supplierChoices, $merged, $dryRun): array {
             $result = [
                 'sections' => [
                     'Categories' => $this->categories($categories, $dryRun),
                     'Units' => $this->units($units, $dryRun),
                     'Items' => $this->items($items, $categories, $units, $aliases, $choices, $dryRun),
+                    'Suppliers' => $this->suppliers($suppliers, $supplierChoices, $dryRun),
                 ],
                 'merged' => $merged,
             ];
@@ -58,7 +64,7 @@ class ReferenceImportService
             if (! $dryRun && array_sum($counts) > 0) {
                 Audit::log(
                     event: 'reference_imported',
-                    description: "Imported reference data: {$counts['Categories']} categories, {$counts['Units']} units, {$counts['Items']} items",
+                    description: "Imported reference data: {$counts['Categories']} categories, {$counts['Units']} units, {$counts['Items']} items, {$counts['Suppliers']} suppliers",
                     extra: ['added' => $counts],
                 );
             }
@@ -237,6 +243,57 @@ class ReferenceImportService
             'skipped' => $plan['skipped'],
             'notes' => $plan['notes'],
         ];
+    }
+
+    /**
+     * @return array<string, array{action: string, use_name: string}>
+     */
+    private function supplierChoices(string $folder): array
+    {
+        $path = $folder.'/supplier-choices.csv';
+        $choices = [];
+
+        if (! is_file($path)) {
+            return $choices;
+        }
+
+        foreach (ImportCsv::read($path, ['name', 'action', 'use_name']) as ['line' => $line, 'values' => $row]) {
+            $action = mb_strtolower($row['action']);
+
+            if ($action !== 'skip' && ($action !== 'same_as' || $row['use_name'] === '')) {
+                throw new RuntimeException("supplier-choices.csv line {$line}: action must be skip, or same_as with a use_name.");
+            }
+
+            $choices[ImportCsv::key($row['name'])] = ['action' => $action, 'use_name' => $row['use_name']];
+        }
+
+        return $choices;
+    }
+
+    /**
+     * Names only: the source has no address, TIN or contact, and none is made up.
+     *
+     * @param  list<array{line: int, values: array<string, string>}>  $rows
+     * @param  array<string, array{action: string, use_name: string}>  $choices
+     * @return array{added: list<string>, existing: list<string>, skipped: list<array{0: string, 1: string}>, notes: list<string>}
+     */
+    private function suppliers(array $rows, array $choices, bool $dryRun): array
+    {
+        $existing = [];
+
+        foreach (Supplier::query()->pluck('name') as $name) {
+            $existing[ImportCsv::key($name)] = true;
+        }
+
+        $plan = SupplierImportPlan::build($rows, $choices, $existing);
+
+        if (! $dryRun) {
+            foreach ($plan['add'] as $name) {
+                Supplier::query()->create(['name' => $name, 'is_active' => true]);
+            }
+        }
+
+        return ['added' => $plan['add'], 'existing' => $plan['existing'], 'skipped' => $plan['skipped'], 'notes' => []];
     }
 
     /**

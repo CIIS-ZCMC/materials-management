@@ -2,12 +2,13 @@
 
 use App\Models\Item;
 use App\Models\ItemCategory;
+use App\Models\Supplier;
 use App\Models\Unit;
 use Illuminate\Support\Facades\File;
 use Spatie\Activitylog\Models\Activity;
 
 /*
-| Steps R.1 and R.2: import of categories, units and items. Every name here is made up.
+| Steps R.1 to R.3: import of categories, units, items and suppliers. Every name here is made up.
 */
 
 function refimp_files(array $files = []): string
@@ -21,6 +22,7 @@ function refimp_files(array $files = []): string
         'units.csv' => "name,hold_reason\nTestbox,\nTestpiece,\nTESTBOX,\nTestmetre,waiting for an answer\n",
         'unit-aliases.csv' => "spelling,use_unit\nTestpc,Testpiece\nnothing,\n",
         'items.csv' => "excel_row,name,category,unit\n",
+        'suppliers.csv' => "excel_row,name\n",
     ];
 
     foreach ($files as $name => $content) {
@@ -130,4 +132,41 @@ test('skipped item rows say why, also in a dry run', function () {
         ->assertSuccessful();
 
     expect(Item::query()->count())->toBe(0);
+});
+
+function refimp_suppliers(): string
+{
+    return refimp_files([
+        'suppliers.csv' => "excel_row,name\n"
+            ."2,Test Trading\n"
+            ."3,TEST  TRADING\n"
+            ."4,Testdepot Store\n"
+            ."5,Test Depot Store\n"
+            ."6,Test Donor Group\n"
+            ."7,\"Test Sons, Inc.\"\n",
+        'supplier-choices.csv' => "name,action,use_name\n"
+            ."Testdepot Store,same_as,Test Depot Store\n"
+            ."Test Donor Group,skip,\n",
+    ]);
+}
+
+test('suppliers are added once, with the choices applied', function () {
+    Supplier::query()->create(['name' => 'TEST SONS, INC.', 'is_active' => false]);
+    $folder = refimp_suppliers();
+
+    $this->artisan('mms:import-reference', ['--path' => $folder])->assertSuccessful();
+    $this->artisan('mms:import-reference', ['--path' => $folder])->assertSuccessful();
+
+    expect(Supplier::query()->orderBy('id')->pluck('name')->all())->toBe(['TEST SONS, INC.', 'Test Trading', 'Test Depot Store'])
+        ->and(Supplier::query()->where('name', 'Test Trading')->value('address'))->toBeNull();
+});
+
+test('skipped supplier rows say why, and a dry run saves none', function () {
+    $this->artisan('mms:import-reference', ['--dry-run' => true, '--path' => refimp_suppliers()])
+        ->expectsOutputToContain('row 3: TEST  TRADING (listed twice in the file)')
+        ->expectsOutputToContain('row 4: Testdepot Store (same supplier as Test Depot Store)')
+        ->expectsOutputToContain('row 6: Test Donor Group (marked skip')
+        ->assertSuccessful();
+
+    expect(Supplier::query()->count())->toBe(0);
 });
