@@ -1,6 +1,6 @@
 # PROGRESS: MMS Procurement Monitoring System
 
-Last updated: 2026-12-27 (Step R.1, import of real categories and units, DONE; step R.2, items, DONE: 8 tests passed, 10,371 items imported; decision 86. R.3 suppliers DONE 2026-12-28; R.4 supplier search box DONE; R.4b item box scrolling BUILT, not yet tested; NEXT: test it, then R.5; see docs/NEXT-SESSION.md.)
+Last updated: 2026-12-27 (Step R.1, import of real categories and units, DONE; step R.2, items, DONE: 8 tests passed, 10,371 items imported; decision 86. R.3 suppliers DONE 2026-12-28; R.4 supplier search box DONE; R.4b DONE; R.5 inspector list BUILT, not yet tested; NEXT: test it, then R.6; see docs/NEXT-SESSION.md.)
 
 Earlier: 2026-12-26 (Step 4.8j part 1, late papers after Verified, DONE (982 passed, 3 skipped); decision 84. Documents tab polish built (decision 85). NEXT: future-date gap (DV date, payment date, OR date), then 4.8j part 2. Step 4.8i DONE: 76 targeted tests passed, tsc clean, browser check working; full run 962 passed, 3 skipped; decision 82. Step 4.8f DONE 2026-12-25 (decision 83; full run 967 passed, 3 skipped). Earlier: Step 4.8e batch 2 (Parts 3 and 4: red "not identified yet" warning, "One paper per file", Change paper, Replace keeps the paper) DONE: tests run by the user (targeted 315 passed, 2,549 assertions; full 953 passed, 3 skipped, 8,980 assertions; tsc clean) and browser check: working. One data migration (2026_12_23_100000), no new permission or route. CONTEXT.md decision 80. Part 5 (submit gate, off by default, decision 81) DONE the same day (full run 949 passed, 8 failed only because the gate was on in .env; those 5 files then 125 passed; browser check: working). Step 4.8e is complete.)
 
@@ -71,8 +71,8 @@ How to use: attach this file and CONTEXT.md to every session. At the end of each
 - [x] R.2 Items (DONE 2026-12-27: 8 tests passed, 10,371 imported, 48 rows skipped, browser check: working)
 - [x] R.3 Suppliers (DONE 2026-12-28: 10 tests passed, 544 imported, browser check: working)
 - [x] R.4 Searchable supplier box on the PO form (DONE 2026-12-28, browser check: working)
-- [ ] R.4b Catalog item box loads ten more on scroll (built 2026-12-28, not yet tested)
-- [ ] R.5 Inspector list: table, screen, import
+- [x] R.4b Catalog item box loads ten more on scroll (DONE 2026-12-28: tests passed, working)
+- [ ] R.5 Inspector list: table, screen, import (built 2026-12-28, not yet tested)
 - [ ] R.6 Inspector dropdown on Record Delivery and Edit Delivery
 - Answered 2026-12-27: keep `L.M.`; `I.m` counts as `L.M.`
 

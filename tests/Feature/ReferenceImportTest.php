@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Inspector;
 use App\Models\Item;
 use App\Models\ItemCategory;
 use App\Models\Supplier;
@@ -23,6 +24,7 @@ function refimp_files(array $files = []): string
         'unit-aliases.csv' => "spelling,use_unit\nTestpc,Testpiece\nnothing,\n",
         'items.csv' => "excel_row,name,category,unit\n",
         'suppliers.csv' => "excel_row,name\n",
+        'inspectors.csv' => "name,position,area,groups\n",
     ];
 
     foreach ($files as $name => $content) {
@@ -169,4 +171,16 @@ test('skipped supplier rows say why, and a dry run saves none', function () {
         ->assertSuccessful();
 
     expect(Supplier::query()->count())->toBe(0);
+});
+
+test('inspectors are added once and later edits are kept', function () {
+    $folder = refimp_files(['inspectors.csv' => "name,position,area,groups\nTESTER ONE,,Test Ward,Test Group\ntester one,,Test Ward,Test Group\n"]);
+
+    $this->artisan('mms:import-reference', ['--path' => $folder])->assertSuccessful();
+    Inspector::query()->update(['area' => 'Moved Ward']);
+    $this->artisan('mms:import-reference', ['--path' => $folder])->assertSuccessful();
+
+    expect(Inspector::query()->pluck('name')->all())->toBe(['TESTER ONE'])
+        ->and(Inspector::query()->value('area'))->toBe('Moved Ward')
+        ->and(Inspector::query()->value('position'))->toBeNull();
 });

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Inspector;
 use App\Models\Item;
 use App\Models\ItemCategory;
 use App\Models\Supplier;
@@ -15,7 +16,7 @@ use RuntimeException;
 
 /**
  * Imports the real reference data from CSV files that are NOT in Git.
- * Categories, units, items and suppliers.
+ * Categories, units, items, suppliers and inspectors.
  *
  * Rules: a name that is already in the database is left exactly as it is (so the command is safe
  * to run twice), nothing is fixed silently, and every skipped row comes with its reason.
@@ -47,14 +48,16 @@ class ReferenceImportService
 
         $suppliers = ImportCsv::read($folder.'/suppliers.csv', ['excel_row', 'name']);
         $supplierChoices = $this->supplierChoices($folder);
+        $inspectors = ImportCsv::read($folder.'/inspectors.csv', ['name', 'position', 'area', 'groups']);
 
-        $work = function () use ($categories, $units, $items, $choices, $aliases, $suppliers, $supplierChoices, $merged, $dryRun): array {
+        $work = function () use ($categories, $units, $items, $choices, $aliases, $suppliers, $supplierChoices, $inspectors, $merged, $dryRun): array {
             $result = [
                 'sections' => [
                     'Categories' => $this->categories($categories, $dryRun),
                     'Units' => $this->units($units, $dryRun),
                     'Items' => $this->items($items, $categories, $units, $aliases, $choices, $dryRun),
                     'Suppliers' => $this->suppliers($suppliers, $supplierChoices, $dryRun),
+                    'Inspectors' => $this->inspectors($inspectors, $dryRun),
                 ],
                 'merged' => $merged,
             ];
@@ -64,7 +67,7 @@ class ReferenceImportService
             if (! $dryRun && array_sum($counts) > 0) {
                 Audit::log(
                     event: 'reference_imported',
-                    description: "Imported reference data: {$counts['Categories']} categories, {$counts['Units']} units, {$counts['Items']} items, {$counts['Suppliers']} suppliers",
+                    description: "Imported reference data: {$counts['Categories']} categories, {$counts['Units']} units, {$counts['Items']} items, {$counts['Suppliers']} suppliers, {$counts['Inspectors']} inspectors",
                     extra: ['added' => $counts],
                 );
             }
@@ -294,6 +297,52 @@ class ReferenceImportService
         }
 
         return ['added' => $plan['add'], 'existing' => $plan['existing'], 'skipped' => $plan['skipped'], 'notes' => []];
+    }
+
+    /**
+     * A name already on the list is left as it is, so edits made on screen are never overwritten.
+     *
+     * @param  list<array{line: int, values: array<string, string>}>  $rows
+     * @return array{added: list<string>, existing: list<string>, skipped: list<array{0: string, 1: string}>, notes: list<string>}
+     */
+    private function inspectors(array $rows, bool $dryRun): array
+    {
+        $out = ['added' => [], 'existing' => [], 'skipped' => [], 'notes' => []];
+        $known = Inspector::query()->pluck('name')->mapWithKeys(fn (string $name) => [ImportCsv::key($name) => true]);
+        $seen = [];
+
+        foreach ($rows as ['line' => $line, 'values' => $row]) {
+            $name = $row['name'];
+            $reason = $this->nameProblem($name, $seen);
+
+            if ($reason !== null) {
+                $out['skipped'][] = [$name === '' ? "line {$line}" : $name, $reason];
+
+                continue;
+            }
+
+            $seen[ImportCsv::key($name)] = true;
+
+            if ($known->has(ImportCsv::key($name))) {
+                $out['existing'][] = $name;
+
+                continue;
+            }
+
+            if (! $dryRun) {
+                Inspector::query()->create([
+                    'name' => $name,
+                    'position' => $row['position'] ?: null,
+                    'area' => $row['area'] ?: null,
+                    'groups' => $row['groups'] ?: null,
+                    'is_active' => true,
+                ]);
+            }
+
+            $out['added'][] = $name;
+        }
+
+        return $out;
     }
 
     /**

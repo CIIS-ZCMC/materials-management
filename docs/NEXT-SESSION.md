@@ -3,7 +3,7 @@
 Last updated: 2026-12-28. Update this file at the end of every part.
 
 ## Paste this into a new chat
-> Read `docs/CONTEXT.md`, `docs/PROGRESS.md`, `docs/NEXT-SESSION.md` and `docs/REFERENCE-IMPORT.md`, then build R.5 only and stop so I can test.
+> Read `docs/CONTEXT.md`, `docs/PROGRESS.md`, `docs/NEXT-SESSION.md` and `docs/REFERENCE-IMPORT.md`, then build R.6 only and stop so I can test.
 
 **Attach:** a fresh project zip (tracked files only), the reference workbook (`.xlsx`), and the latest private data zip. For R.5, also attach the hospital order PDF.
 
@@ -12,11 +12,11 @@ Last updated: 2026-12-28. Update this file at the end of every part.
 - R.3: suppliers (544 imported; 5 rows skipped).
 - R.2: items (10,371 imported; 48 rows skipped: 22 long names, 19 with no unit, 7 duplicates).
 
-## Check first: R.4b
-- Catalog item box on the PO form loads more on scroll.
+## Check first: R.5
+- `/inspectors` screen (Encoder account, DUMMY-0004) and the import of 86 names.
 
-## Next: R.5
-- Inspector list: table, screen, import. See the table below.
+## Next: R.6
+- Inspector dropdown on Record and Edit Delivery. Old names stay on their own delivery. End-user stays typed.
 
 ## After that
 | Part | What | Notes |

@@ -14,6 +14,7 @@ use App\Contracts\PurchaseOrderRepositoryInterface;
 use App\Contracts\SupplierRepositoryInterface;
 use App\Contracts\ReplacementRequestRepositoryInterface;
 use App\Contracts\TerminationRequestRepositoryInterface;
+use App\Contracts\InspectorRepositoryInterface;
 use App\Contracts\UnitRepositoryInterface;
 use App\Contracts\UserRepositoryInterface;
 use App\Integrations\Personnel\LocalPersonnelDirectory;
@@ -35,6 +36,7 @@ use App\Repositories\PurchaseOrderRepository;
 use App\Repositories\SupplierRepository;
 use App\Repositories\ReplacementRequestRepository;
 use App\Repositories\TerminationRequestRepository;
+use App\Repositories\InspectorRepository;
 use App\Repositories\UnitRepository;
 use App\Repositories\UserRepository;
 use Carbon\CarbonImmutable;
@@ -72,6 +74,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(
             UnitRepositoryInterface::class,
             UnitRepository::class,
+        );
+        $this->app->bind(
+            InspectorRepositoryInterface::class,
+            InspectorRepository::class,
         );
 
         $this->app->bind(

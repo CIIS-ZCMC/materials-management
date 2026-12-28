@@ -17,6 +17,7 @@ import {
     Truck,
     Users,
     Wallet,
+    UserCheck,
 } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
@@ -61,6 +62,7 @@ const mainNavItems: MmsNavItem[] = [
     { title: 'Purchase Orders', href: purchaseOrders(), icon: ClipboardList, section: 'purchase-orders' },
     { title: 'Suppliers', href: suppliers(), icon: Building2, section: 'suppliers' },
     { title: 'Deliveries', href: deliveries(), icon: Truck, section: 'deliveries' },
+    { title: 'Inspectors', href: '/inspectors', icon: UserCheck, section: 'inspectors' },
     { title: 'Property Documents', href: propertyDocuments(), icon: Package, section: 'property-documents' },
     { title: 'DV and Finance', href: dvFinance(), icon: Wallet, section: 'dv-finance' },
     { title: 'Reports', href: reports(), icon: FileText, section: 'reports' },

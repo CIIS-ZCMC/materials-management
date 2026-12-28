@@ -3,7 +3,7 @@
 Run every command in PowerShell, opened in the project's root folder.
 
 ## Before leaving the other computer
-Git does **not** carry the real data or the database. Take `mms-R3-data-PRIVATE.zip` (or the folder `storage\app\private\import`) with you, for example on a USB drive.
+Git does **not** carry the real data or the database. Take `mms-R5-data-PRIVATE.zip` (or the folder `storage\app\private\import`) with you, for example on a USB drive.
 
 ## 1. Get the latest code
 ```powershell
@@ -16,10 +16,10 @@ npm install
 ## 2. Put the CSV files in place
 Change the path if the zip is not in Downloads.
 ```powershell
-Expand-Archive "$HOME\Downloads\mms-R3-data-PRIVATE.zip" -DestinationPath . -Force
+Expand-Archive "$HOME\Downloads\mms-R5-data-PRIVATE.zip" -DestinationPath . -Force
 Get-ChildItem storage\app\private\import
 ```
-You should see `categories.csv`, `units.csv`, `unit-aliases.csv`, `items.csv`, `item-choices.csv`, `suppliers.csv` and `supplier-choices.csv`.
+You should see `categories.csv`, `units.csv`, `unit-aliases.csv`, `items.csv`, `item-choices.csv`, `suppliers.csv`, `supplier-choices.csv` and `inspectors.csv`.
 
 ## 3. Point to the real database
 In `.env`, set `DB_DATABASE=mms_real` (keep the old name in mind for the demo data). Then:
@@ -74,7 +74,7 @@ php artisan test --filter=ReferenceImportTest
 | R.2 | Items | Done: 8 tests passed, checked in the browser |
 | R.3 | Suppliers | Done: 10 tests passed, checked in the browser |
 | R.4 | Searchable supplier box on the PO form | Done |
-| R.5 | Inspector list: table, screen, import | Not built |
+| R.5 | Inspector list: table, screen, import | Built, to be tested. Run `php artisan migrate` first |
 | R.6 | Inspector dropdown on Record and Edit Delivery | Not built |
 
 `I.m` in the old unit list counts as `L.M.` (linear meter).

@@ -202,6 +202,7 @@ return [
         'suppliers' => ['suppliers.view', 'suppliers.manage'],
         'catalog' => ['catalog.view', 'catalog.manage'],
         'deliveries' => ['delivery.encode', 'delivery.upload-docs', 'delivery.update-items'],
+        'inspectors' => ['delivery.encode'],
         'property-documents' => ['equipment.decide', 'par.generate', 'ics.generate'],
         'dv-finance' => [
             'dv.review-checklist',

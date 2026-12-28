@@ -28,6 +28,7 @@ use App\Http\Controllers\ReplacementRequestController;
 use App\Http\Controllers\TerminationRequestController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\UnitController;
+use App\Http\Controllers\InspectorController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\CancellationController;
 use App\Http\Controllers\DelayController;
@@ -185,6 +186,20 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // SearchPersonnelRequest) allows delivery.encode, delivery.upload-docs, par.generate or ics.generate.
     // Query: ?search=&role=inspector|end-user|property-custodian&limit=
     Route::get('personnel/search', [PersonnelController::class, 'search'])->name('personnel.search');
+
+    // Step R.5: the pool of inspectors, kept by the people who record deliveries.
+    Route::controller(InspectorController::class)
+        ->prefix('inspectors')
+        ->name('inspectors.')
+        ->middleware('can:section.inspectors')
+        ->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('create', 'create')->name('create');
+            Route::post('/', 'store')->name('store');
+            Route::get('{inspector}/edit', 'edit')->name('edit');
+            Route::put('{inspector}', 'update')->name('update');
+            Route::patch('{inspector}/active', 'toggleActive')->name('active');
+        });
 
     // Step 2.2: item catalog. One section gate ("catalog") opens the three pages;
     // the policies decide who may change data (catalog.manage) and who may only view
