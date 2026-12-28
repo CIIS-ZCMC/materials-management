@@ -364,4 +364,31 @@ class PurchaseOrderFormTest extends TestCase
 
         $this->assertEqualsCanonicalizing(['id', 'name', 'category_id', 'category', 'unit_id', 'unit'], array_keys($first));
     }
+
+    public function test_item_search_pages_through_all_matches_without_repeating(): void
+    {
+        $procurement = $this->userWithRole('Procurement');
+
+        foreach (range(1, 12) as $n) {
+            Item::factory()->create(['name' => sprintf('Gauze %02d', $n), 'is_active' => true]);
+        }
+
+        foreach (range(1, 12) as $n) {
+            Item::factory()->create(['name' => sprintf('Sterile gauze %02d', $n), 'is_active' => true]);
+        }
+
+        $names = [];
+
+        foreach ([0, 10, 20] as $offset) {
+            $page = $this->actingAs($procurement)->getJson("/purchase-orders/item-search?q=gauze&offset={$offset}")->assertOk();
+
+            $this->assertSame($offset < 20, $page->json('has_more'));
+            $names = [...$names, ...collect($page->json('items'))->pluck('name')->all()];
+        }
+
+        $this->assertSame([
+            ...array_map(fn (int $n) => sprintf('Gauze %02d', $n), range(1, 12)),
+            ...array_map(fn (int $n) => sprintf('Sterile gauze %02d', $n), range(1, 12)),
+        ], $names);
+    }
 }

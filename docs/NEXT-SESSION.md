@@ -3,19 +3,20 @@
 Last updated: 2026-12-28. Update this file at the end of every part.
 
 ## Paste this into a new chat
-> Read `docs/CONTEXT.md`, `docs/PROGRESS.md`, `docs/NEXT-SESSION.md` and `docs/REFERENCE-IMPORT.md`, then build R.4 only and stop so I can test.
+> Read `docs/CONTEXT.md`, `docs/PROGRESS.md`, `docs/NEXT-SESSION.md` and `docs/REFERENCE-IMPORT.md`, then build R.5 only and stop so I can test.
 
 **Attach:** a fresh project zip (tracked files only), the reference workbook (`.xlsx`), and the latest private data zip. For R.5, also attach the hospital order PDF.
 
 ## Done
 - R.1: categories (33) and units (81).
+- R.3: suppliers (544 imported; 5 rows skipped).
 - R.2: items (10,371 imported; 48 rows skipped: 22 long names, 19 with no unit, 7 duplicates).
 
-## R.3 suppliers (built, test first)
-- `suppliers.csv` and `supplier-choices.csv`; expected 544 added and 5 rows skipped.
+## Check first: R.4b
+- Catalog item box on the PO form loads more on scroll.
 
-## Next: R.4
-- Searchable supplier box on the PO form (a plain dropdown now).
+## Next: R.5
+- Inspector list: table, screen, import. See the table below.
 
 ## After that
 | Part | What | Notes |

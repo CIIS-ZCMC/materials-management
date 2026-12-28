@@ -273,9 +273,9 @@ class PurchaseOrderController extends Controller
         $q = $request->query('q', '');
         $term = is_string($q) ? mb_substr(trim($q), 0, 100) : '';
 
-        return response()->json([
-            'items' => $this->service->searchItems($term),
-        ]);
+        $offset = max(0, min((int) $request->integer('offset'), 100000));
+
+        return response()->json($this->service->searchItems($term, $offset));
     }
 
     /** One place for the success toast (the flash message shared by HandleInertiaRequests). */

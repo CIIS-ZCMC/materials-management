@@ -11,26 +11,25 @@ export type CatalogHit = {
     unit: string;
 };
 
+type SearchPage = { items: CatalogHit[]; has_more: boolean };
+
 type Props = {
     onSelect: (hit: CatalogHit) => void;
     placeholder?: string;
 };
 
-// The server never returns more than this many rows.
-const PAGE_SIZE = 10;
-
-// OPEN QUESTION (waiting for the owner's answer): show "Showing the first 10, type to narrow"
-// under the list when the server returned a full page. Switch to true to turn it on.
-const SHOW_MORE_HINT = false;
-
 /**
  * Item picker for the catalog.
  *  - Click or focus the box: the first 10 active items show at once (no typing needed).
  *  - Type: after 250 ms the server filters (names starting with the text first, then containing it).
+ *  - Ten rows come at a time; scrolling to the bottom (or Arrow Down on the last row) loads ten more.
  *  - Arrow Up / Down move the highlight, Enter picks it, Escape closes. Enter never submits the form.
  * The box clears itself after a choice; the form shows the chosen item under the box.
  */
-export default function ItemSearchBox({ onSelect, placeholder = 'Click to browse, or type to search the catalog…' }: Props) {
+export default function ItemSearchBox({
+    onSelect,
+    placeholder = 'Click to browse, or type to search the catalog…',
+}: Props) {
     const [query, setQuery] = useState('');
     const [hits, setHits] = useState<CatalogHit[]>([]);
     const [open, setOpen] = useState(false);
@@ -38,7 +37,11 @@ export default function ItemSearchBox({ onSelect, placeholder = 'Click to browse
     const [loaded, setLoaded] = useState(false);
     const [failed, setFailed] = useState(false);
     const [active, setActive] = useState(-1); // index of the highlighted row, -1 = none
+    const [hasMore, setHasMore] = useState(false);
+    const [loadingMore, setLoadingMore] = useState(false);
     const box = useRef<HTMLDivElement>(null);
+    const list = useRef<HTMLUListElement>(null);
+    const moreRequest = useRef<AbortController | null>(null); // the "next ten" request in flight
     const listId = useId();
 
     const term = query.trim();
@@ -59,22 +62,28 @@ export default function ItemSearchBox({ onSelect, placeholder = 'Click to browse
                 setFailed(false);
 
                 try {
-                    const response = await fetch(`/purchase-orders/item-search?q=${encodeURIComponent(term)}`, {
-                        headers: { Accept: 'application/json' },
-                        signal: controller.signal,
-                    });
+                    const response = await fetch(
+                        `/purchase-orders/item-search?q=${encodeURIComponent(term)}`,
+                        {
+                            headers: { Accept: 'application/json' },
+                            signal: controller.signal,
+                        },
+                    );
 
                     if (!response.ok) {
                         throw new Error(String(response.status));
                     }
 
-                    const json = (await response.json()) as { items: CatalogHit[] };
+                    const json = (await response.json()) as SearchPage;
                     setHits(json.items);
+                    setHasMore(json.has_more);
+                    list.current?.scrollTo({ top: 0 });
                     setActive(json.items.length > 0 ? 0 : -1);
                     setLoaded(true);
                 } catch (error) {
                     if ((error as Error).name !== 'AbortError') {
                         setHits([]);
+                        setHasMore(false);
                         setActive(-1);
                         setFailed(true);
                         setLoaded(true);
@@ -91,6 +100,9 @@ export default function ItemSearchBox({ onSelect, placeholder = 'Click to browse
         return () => {
             window.clearTimeout(timer);
             controller.abort();
+            moreRequest.current?.abort();
+            moreRequest.current = null;
+            setLoadingMore(false);
         };
     }, [open, term]);
 
@@ -110,14 +122,65 @@ export default function ItemSearchBox({ onSelect, placeholder = 'Click to browse
     // Keep the highlighted row visible when you move with the arrow keys.
     useEffect(() => {
         if (open && active >= 0) {
-            document.getElementById(`${listId}-opt-${active}`)?.scrollIntoView({ block: 'nearest' });
+            document
+                .getElementById(`${listId}-opt-${active}`)
+                ?.scrollIntoView({ block: 'nearest' });
         }
     }, [active, open, listId]);
+
+    const loadMore = async () => {
+        if (!hasMore || loading || moreRequest.current) {
+            return;
+        }
+
+        const controller = new AbortController();
+        moreRequest.current = controller;
+        setLoadingMore(true);
+
+        try {
+            const response = await fetch(
+                `/purchase-orders/item-search?q=${encodeURIComponent(term)}&offset=${hits.length}`,
+                {
+                    headers: { Accept: 'application/json' },
+                    signal: controller.signal,
+                },
+            );
+
+            if (!response.ok) {
+                throw new Error(String(response.status));
+            }
+
+            const json = (await response.json()) as SearchPage;
+            setHits((shown) => [
+                ...shown,
+                ...json.items.filter(
+                    (item) => !shown.some((s) => s.id === item.id),
+                ),
+            ]);
+            setHasMore(json.has_more);
+        } catch {
+            // The rows already shown stay; scrolling again retries.
+        } finally {
+            if (moreRequest.current === controller) {
+                moreRequest.current = null;
+                setLoadingMore(false);
+            }
+        }
+    };
+
+    const onScroll = (e: React.UIEvent<HTMLUListElement>) => {
+        const el = e.currentTarget;
+
+        if (el.scrollHeight - el.scrollTop - el.clientHeight < 48) {
+            void loadMore();
+        }
+    };
 
     const pick = (hit: CatalogHit) => {
         onSelect(hit);
         setQuery('');
         setHits([]);
+        setHasMore(false);
         setLoaded(false);
         setActive(-1);
         setOpen(false);
@@ -130,6 +193,10 @@ export default function ItemSearchBox({ onSelect, placeholder = 'Click to browse
             if (!open) {
                 setOpen(true);
             } else if (hits.length > 0) {
+                if (active >= hits.length - 1) {
+                    void loadMore();
+                }
+
                 setActive((a) => Math.min(a + 1, hits.length - 1));
             }
         } else if (e.key === 'ArrowUp') {
@@ -175,21 +242,39 @@ export default function ItemSearchBox({ onSelect, placeholder = 'Click to browse
                     aria-expanded={showList}
                     aria-controls={listId}
                     aria-autocomplete="list"
-                    aria-activedescendant={showList && active >= 0 ? `${listId}-opt-${active}` : undefined}
+                    aria-activedescendant={
+                        showList && active >= 0
+                            ? `${listId}-opt-${active}`
+                            : undefined
+                    }
                     className="pr-8 pl-8"
                 />
-                {open && loading && <Loader2 className="absolute top-2.5 right-2.5 size-4 animate-spin text-muted-foreground" />}
+                {open && loading && (
+                    <Loader2 className="absolute top-2.5 right-2.5 size-4 animate-spin text-muted-foreground" />
+                )}
             </div>
 
             {showList && (
                 <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover text-sm shadow-md">
-                    <ul id={listId} role="listbox" className="max-h-64 overflow-y-auto overflow-x-hidden p-1">
+                    <ul
+                        ref={list}
+                        id={listId}
+                        role="listbox"
+                        onScroll={onScroll}
+                        className="max-h-96 overflow-x-hidden overflow-y-auto p-1"
+                    >
                         {!loaded ? (
-                            <li className="px-2 py-1.5 text-muted-foreground">Loading…</li>
+                            <li className="px-2 py-1.5 text-muted-foreground">
+                                Loading…
+                            </li>
                         ) : failed ? (
-                            <li className="px-2 py-1.5 text-destructive">Could not load the catalog. Try again.</li>
+                            <li className="px-2 py-1.5 text-destructive">
+                                Could not load the catalog. Try again.
+                            </li>
                         ) : hits.length === 0 ? (
-                            <li className="px-2 py-1.5 text-muted-foreground">No active item matches.</li>
+                            <li className="px-2 py-1.5 text-muted-foreground">
+                                No active item matches.
+                            </li>
                         ) : (
                             hits.map((hit, index) => (
                                 <li key={hit.id} role="presentation">
@@ -199,10 +284,12 @@ export default function ItemSearchBox({ onSelect, placeholder = 'Click to browse
                                         role="option"
                                         aria-selected={index === active}
                                         className={`flex w-full flex-col rounded-sm px-2 py-1.5 text-left ${index === active ? 'bg-accent' : ''}`}
-                                        onMouseEnter={() => setActive(index)}
+                                        onMouseMove={() => setActive(index)}
                                         onClick={() => pick(hit)}
                                     >
-                                        <span className="font-medium break-words">{hit.name}</span>
+                                        <span className="font-medium break-words">
+                                            {hit.name}
+                                        </span>
                                         <span className="text-xs break-words text-muted-foreground">
                                             {hit.category} · {hit.unit}
                                         </span>
@@ -212,8 +299,12 @@ export default function ItemSearchBox({ onSelect, placeholder = 'Click to browse
                         )}
                     </ul>
 
-                    {SHOW_MORE_HINT && loaded && !failed && hits.length >= PAGE_SIZE && (
-                        <p className="border-t px-3 py-1.5 text-xs text-muted-foreground">Showing the first {PAGE_SIZE}, type to narrow.</p>
+                    {hasMore && (
+                        <p className="border-t px-3 py-1.5 text-xs text-muted-foreground">
+                            {loadingMore
+                                ? 'Loading more…'
+                                : 'Scroll for more, or type to narrow.'}
+                        </p>
                     )}
                 </div>
             )}

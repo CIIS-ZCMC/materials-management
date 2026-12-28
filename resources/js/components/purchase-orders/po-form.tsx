@@ -16,6 +16,7 @@ import ScheduleSplitEditor, {
     termQuantity,
 } from '@/components/purchase-orders/schedule-split-editor';
 import type { ScheduleSplitData, SplitState } from '@/components/purchase-orders/schedule-split-editor';
+import SupplierSearchBox from '@/components/purchase-orders/supplier-search-box';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -479,21 +480,12 @@ export default function PoForm({ mode, supplierOptions, dueDateRules, procuremen
                 <CardContent className="grid gap-4 sm:grid-cols-2">
                     <div className="grid gap-2">
                         <Label htmlFor="supplier_id">Supplier</Label>
-                        <select
+                        <SupplierSearchBox
                             id="supplier_id"
-                            className={control}
+                            options={supplierOptions}
                             value={form.data.supplier_id}
-                            onChange={(e) => form.setData('supplier_id', e.target.value)}
-                            required
-                        >
-                            <option value="">Choose a supplier</option>
-                            {supplierOptions.map((s) => (
-                                <option key={s.id} value={String(s.id)}>
-                                    {s.name}
-                                    {s.is_active ? '' : ' (inactive)'}
-                                </option>
-                            ))}
-                        </select>
+                            onChange={(value) => form.setData('supplier_id', value)}
+                        />
                         <InputError message={errors.supplier_id} />
                     </div>
 

@@ -175,13 +175,13 @@ class PurchaseOrderRepository extends BaseRepository implements PurchaseOrderRep
     }
 
     /**
-     * Active items for the picker, never more than $limit rows (fast with thousands of items).
-     * Empty term: the first $limit active items, alphabetical.
-     * With a term: "starts with" first (it can use the name index), then "contains" to fill the rest.
+     * Active items for the picker, $limit rows from position $offset (fast with thousands of items).
+     * Empty term: alphabetical. With a term: names that start with it first (they can use the name
+     * index), then names that only contain it. $offset counts through both groups.
      *
      * @return Collection<int, Item>
      */
-    public function searchActiveItems(string $term, int $limit = 10): Collection
+    public function searchActiveItems(string $term, int $limit = 10, int $offset = 0): Collection
     {
         $base = fn () => Item::query()
             ->where('is_active', true)
@@ -190,17 +190,21 @@ class PurchaseOrderRepository extends BaseRepository implements PurchaseOrderRep
             ->orderBy('id');
 
         if ($term === '') {
-            return $base()->limit($limit)->get()->values();
+            return $base()->offset($offset)->limit($limit)->get()->values();
         }
 
         $escaped = addcslashes($term, '%_\\');
+        $starts = fn () => $base()->where('name', 'like', $escaped.'%');
 
-        $found = $base()->where('name', 'like', $escaped.'%')->limit($limit)->get();
+        $found = $starts()->offset($offset)->limit($limit)->get();
 
         if ($found->count() < $limit) {
+            $skip = $found->isEmpty() ? max(0, $offset - $starts()->count()) : 0;
+
             $more = $base()
                 ->where('name', 'like', '%'.$escaped.'%')
-                ->whereNotIn('id', $found->pluck('id'))
+                ->where('name', 'not like', $escaped.'%')
+                ->offset($skip)
                 ->limit($limit - $found->count())
                 ->get();
 

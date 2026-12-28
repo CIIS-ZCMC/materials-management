@@ -140,23 +140,29 @@ class PurchaseOrderService
     }
 
     /**
-     * Catalog search for the item box (active items only, at most 10).
+     * One page of the item picker: ten rows, and whether more follow.
      *
-     * @return list<array{id: int, name: string, category_id: int, category: string, unit_id: int, unit: string}>
+     * @return array{items: list<array<string, mixed>>, has_more: bool}
      */
-    public function searchItems(string $term): array
+    public function searchItems(string $term, int $offset = 0): array
     {
-        return $this->orders->searchActiveItems($term, 10)
-            ->map(fn ($item) => [
-                'id' => $item->id,
-                'name' => $item->name,
-                'category_id' => $item->category_id,
-                'category' => $item->category->name,
-                'unit_id' => $item->unit_id,
-                'unit' => $item->unit->name,
-            ])
-            ->values()
-            ->all();
+        // One row more than shown, only to know whether there is a next page.
+        $found = $this->orders->searchActiveItems($term, 11, $offset);
+
+        return [
+            'items' => $found->take(10)
+                ->map(fn ($item) => [
+                    'id' => $item->id,
+                    'name' => $item->name,
+                    'category_id' => $item->category_id,
+                    'category' => $item->category->name,
+                    'unit_id' => $item->unit_id,
+                    'unit' => $item->unit->name,
+                ])
+                ->values()
+                ->all(),
+            'has_more' => $found->count() > 10,
+        ];
     }
 
     /**

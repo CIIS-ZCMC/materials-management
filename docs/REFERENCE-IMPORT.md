@@ -72,8 +72,8 @@ php artisan test --filter=ReferenceImportTest
 |---|---|---|
 | R.1 | Categories and units | Done: 6 tests passed, checked in the browser |
 | R.2 | Items | Done: 8 tests passed, checked in the browser |
-| R.3 | Suppliers | Built, to be tested |
-| R.4 | Searchable supplier box on the PO form | Not built |
+| R.3 | Suppliers | Done: 10 tests passed, checked in the browser |
+| R.4 | Searchable supplier box on the PO form | Done |
 | R.5 | Inspector list: table, screen, import | Not built |
 | R.6 | Inspector dropdown on Record and Edit Delivery | Not built |
 
