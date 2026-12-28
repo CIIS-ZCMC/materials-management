@@ -75,7 +75,7 @@ php artisan test --filter=ReferenceImportTest
 | R.3 | Suppliers | Done: 10 tests passed, checked in the browser |
 | R.4 | Searchable supplier box on the PO form | Done |
 | R.5 | Inspector list: table, screen, import | Done. Run `php artisan migrate` on each computer |
-| R.6 | Inspector dropdown on Record and Edit Delivery | Built, to be tested |
+| R.6 | Inspector dropdown on Record and Edit Delivery | Done: tests and browser check passed |
 
 `I.m` in the old unit list counts as `L.M.` (linear meter).
 

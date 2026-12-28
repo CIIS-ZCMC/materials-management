@@ -665,3 +665,16 @@ it('lists a voided number on the Admin screen', function () {
     $this->actingAs(dv_user('Admin'))->get('/admin/dv-numbers')->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where('voided.total', 1)->where('voided.data.0.number', $dv->number()));
 });
+
+it('refuses a future DV date when generating and when editing', function () {
+    $tomorrow = now(\App\Support\DisplayTime::timezone())->addDay()->toDateString();
+
+    [, , $review, $processor] = dv_ready();
+    dv_generate($processor, $review, ['dv_date' => $tomorrow])->assertSessionHasErrors('dv_date');
+    expect(DisbursementVoucher::query()->count())->toBe(0);
+
+    dv_generate($processor, $review)->assertSessionHasNoErrors();
+    $dv = DisbursementVoucher::query()->latest('id')->firstOrFail();
+    $this->actingAs($processor)->put("/dv-finance/vouchers/{$dv->id}", dv_edit_payload($dv, ['dv_date' => $tomorrow]))
+        ->assertSessionHasErrors('dv_date');
+});

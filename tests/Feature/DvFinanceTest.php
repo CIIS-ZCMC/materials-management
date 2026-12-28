@@ -690,3 +690,16 @@ it('counts deliveries that need payment: no DV, on a DV, paid', function () {
         ->where('widgets.payment_pipeline.on_dv.count', 0)
         ->where('widgets.payment_pipeline.paid.count', 1));
 });
+
+it('refuses a future date of payment or OR date, and takes today', function () {
+    [$dv] = dvfin_received();
+    $finance = dvfin_user('Finance');
+    $url = "/dv-finance/vouchers/{$dv->id}/disburse";
+    $tomorrow = now(\App\Support\DisplayTime::timezone())->addDay()->toDateString();
+
+    $this->actingAs($finance)->post($url, dvfin_pay(['payment_date' => $tomorrow]))->assertSessionHasErrors('payment_date');
+    $this->actingAs($finance)->post($url, dvfin_pay(['or_date' => $tomorrow]))->assertSessionHasErrors('or_date');
+    expect($dv->fresh()->disbursed_at)->toBeNull();
+
+    $this->actingAs($finance)->post($url, dvfin_pay(['or_date' => dvfin_today()]))->assertSessionHasNoErrors();
+});

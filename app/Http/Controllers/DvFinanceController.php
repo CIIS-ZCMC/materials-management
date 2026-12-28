@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\DisbursementVoucher;
 use App\Models\DvHandover;
 use App\Services\DisbursementVoucherService;
+use App\Support\DisplayTime;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -59,13 +60,18 @@ class DvFinanceController extends Controller
     {
         Gate::authorize('disburse', $voucher);
 
+        $today = now(DisplayTime::timezone())->toDateString();
+
         $data = $request->validate([
             'check_ada_no' => ['nullable', 'string', 'max:100'],
-            'payment_date' => ['nullable', 'date'],
+            'payment_date' => ['nullable', 'date', 'before_or_equal:'.$today],
             'bank_name_account' => ['nullable', 'string', 'max:255'],
             'or_no' => ['nullable', 'string', 'max:100'],
-            'or_date' => ['nullable', 'date'],
+            'or_date' => ['nullable', 'date', 'before_or_equal:'.$today],
             'jev_no' => ['nullable', 'string', 'max:100'],
+        ], [
+            'payment_date.before_or_equal' => 'The date of payment cannot be in the future.',
+            'or_date.before_or_equal' => 'The OR date cannot be in the future.',
         ]);
 
         $this->service->markDisbursed($voucher, $data, $request->user());

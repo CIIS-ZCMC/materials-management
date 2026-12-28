@@ -9,7 +9,7 @@ import { Notice, SectionCard } from '@/components/section-card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { todayLocal } from '@/lib/dates';
+import { isFutureDate, todayLocal } from '@/lib/dates';
 
 // Step 7.2: "Generate DV" for a ready payment review. The server works out the amounts (DvAmountRule); this page only asks for the
 // choices and shows a PREVIEW of the suggested deductions. Nothing is saved until "Generate DV". In plain terms for React: `useState`
@@ -81,6 +81,8 @@ export default function DvCreate({ review, purchase_order: po, deliveries, gross
     }
 
     const firstError = errors.form ?? Object.values(errors)[0];
+    // Worked out again on every keystroke, so the message shows while typing and goes away once the date is fixed.
+    const dvDateError = isFutureDate(dvDate) ? 'The DV date cannot be in the future.' : errors.dv_date;
 
     return (
         <>
@@ -153,8 +155,8 @@ export default function DvCreate({ review, purchase_order: po, deliveries, gross
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="dv-date">DV date</Label>
-                            <Input id="dv-date" type="date" max={todayLocal()} value={dvDate} onChange={(e) => setDvDate(e.target.value)} />
-                            {errors.dv_date && <p className="text-sm text-destructive">{errors.dv_date}</p>}
+                            <Input id="dv-date" type="date" max={todayLocal()} aria-invalid={!!dvDateError} value={dvDate} onChange={(e) => setDvDate(e.target.value)} />
+                            {dvDateError && <p className="text-sm text-destructive">{dvDateError}</p>}
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="fund-cluster">Fund cluster</Label>
@@ -189,7 +191,7 @@ export default function DvCreate({ review, purchase_order: po, deliveries, gross
                 </SectionCard>
 
                 <div className="flex flex-wrap gap-2">
-                    <Button type="button" disabled={busy || !taxType || !supplyType || !dvNumber.trim()} onClick={submit}>
+                    <Button type="button" disabled={busy || !taxType || !supplyType || !dvNumber.trim() || isFutureDate(dvDate)} onClick={submit}>
                         {busy ? 'Working...' : 'Generate DV'}
                     </Button>
                     <Button asChild variant="outline">

@@ -7,6 +7,7 @@ import { Notice, SectionCard } from '@/components/section-card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isFutureDate, todayLocal } from '@/lib/dates';
 
 // Step 7.3a: handover, Finance receipt, payment and return, on the DV page. The server decides every button (DvRule and the Policy);
 // this card only shows what it is told. Nothing here changes a status by itself: each button posts to its own route.
@@ -58,6 +59,11 @@ export default function FinanceCard({ id, can, reasons, status, finance }: Props
         onFinish: () => setBusy(false),
         onError: (e: Record<string, string>) => setErrors(e),
     };
+    const futureDate = {
+        payment_date: isFutureDate(pay.payment_date) ? 'The date of payment cannot be in the future.' : '',
+        or_date: isFutureDate(pay.or_date) ? 'The OR date cannot be in the future.' : '',
+    } as Record<string, string>;
+    const hasFutureDate = !!(futureDate.payment_date || futureDate.or_date);
     const req = (key: string) => finance.required.includes(key);
     const star = (key: string) => (req(key) ? ' *' : '');
 
@@ -187,11 +193,11 @@ export default function FinanceCard({ id, can, reasons, status, finance }: Props
                                     {label}
                                     {star(key)}
                                 </Label>
-                                <Input id={key} type={type} maxLength={255} value={pay[key]} onChange={(e) => setPay({ ...pay, [key]: e.target.value })} />
-                                <Err text={errors[key]} />
+                                <Input id={key} type={type} max={type === 'date' ? todayLocal() : undefined} maxLength={255} aria-invalid={!!futureDate[key]} value={pay[key]} onChange={(e) => setPay({ ...pay, [key]: e.target.value })} />
+                                <Err text={futureDate[key] || errors[key]} />
                             </div>
                         ))}
-                        <Button type="button" className={brandButton} disabled={busy} onClick={() => router.post(`${base}/disburse`, pay, visit)}>
+                        <Button type="button" className={brandButton} disabled={busy || hasFutureDate} onClick={() => router.post(`${base}/disburse`, pay, visit)}>
                             {busy ? 'Saving...' : 'Mark payment disbursed'}
                         </Button>
                     </div>

@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
-import { todayLocal } from '@/lib/dates';
+import { isFutureDate, todayLocal } from '@/lib/dates';
 
 // Step 7.2: one Disbursement Voucher. Everything (amounts, the amount due, the buttons and the reasons) is worked out by the server
 // (DvAmountRule, DvRule, DisbursementVoucherPolicy). While the DV is a Draft the form can be edited and saved; every save is audited.
@@ -152,6 +152,9 @@ export default function VoucherShow({ voucher: v, next_step }: { voucher: Vouche
 
     // Unsaved changes = what is typed differs from what the server holds.
     const dirty = editable && snapshot(f, rows, withRetention) !== snapshot(formFrom(v), v.deductions, hasRetention(v.deductions));
+
+    // A future DV date shows at once and blocks both buttons that save.
+    const futureDvDate = editable && isFutureDate(f.dv_date);
 
     const discard = () => {
         setF(formFrom(v));
@@ -294,8 +297,8 @@ export default function VoucherShow({ voucher: v, next_step }: { voucher: Vouche
 
                                 <Group title="Payment">
                                     <div className="grid gap-4 md:grid-cols-2">
-                                        <Field label="DV date" id="dv_date" error={errors.dv_date}>
-                                            <Input id="dv_date" type="date" max={todayLocal()} disabled={!editable} value={f.dv_date} onChange={(e) => set('dv_date', e.target.value)} />
+                                        <Field label="DV date" id="dv_date" error={futureDvDate ? 'The DV date cannot be in the future.' : errors.dv_date}>
+                                            <Input id="dv_date" type="date" max={todayLocal()} disabled={!editable} aria-invalid={futureDvDate} value={f.dv_date} onChange={(e) => set('dv_date', e.target.value)} />
                                         </Field>
                                         <Field label="Fund cluster" id="fund_cluster" error={errors.fund_cluster}>
                                             <Input id="fund_cluster" disabled={!editable} value={f.fund_cluster} onChange={(e) => set('fund_cluster', e.target.value)} />
@@ -421,7 +424,7 @@ export default function VoucherShow({ voucher: v, next_step }: { voucher: Vouche
                                             <Button type="button" variant="outline" onClick={() => setRows((current) => [...current, { kind: 'other', label: '', amount: '0.00', source: 'typed' }])}>
                                                 <Plus className="size-4" /> Add a deduction
                                             </Button>
-                                            <Button type="button" variant="outline" disabled={busy} onClick={() => save(true)} title="Replace all rows with the suggested ones and save">
+                                            <Button type="button" variant="outline" disabled={busy || futureDvDate} onClick={() => save(true)} title="Replace all rows with the suggested ones and save">
                                                 <RefreshCw className="size-4" /> Re-suggest rows
                                             </Button>
                                             <label className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm">
@@ -626,6 +629,7 @@ export default function VoucherShow({ voucher: v, next_step }: { voucher: Vouche
                                 <span className="font-semibold tabular-nums">{money(liveDue)}</span>
                             </span>
                             {dirty ? <UnsavedText /> : notice && <SavedText>{notice}</SavedText>}
+                            {futureDvDate && <span className="text-sm text-destructive">Fix the DV date to save.</span>}
                         </div>
                         <div className="flex gap-2">
                             {dirty && (
@@ -633,7 +637,7 @@ export default function VoucherShow({ voucher: v, next_step }: { voucher: Vouche
                                     Discard
                                 </Button>
                             )}
-                            <Button type="button" className={cn(brandButton)} disabled={busy || !dirty} onClick={() => save(false)}>
+                            <Button type="button" className={cn(brandButton)} disabled={busy || !dirty || futureDvDate} onClick={() => save(false)}>
                                 <Save className="size-4" />
                                 {busy ? 'Saving...' : 'Save changes'}
                             </Button>

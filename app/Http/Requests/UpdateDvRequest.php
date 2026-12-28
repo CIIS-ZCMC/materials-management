@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\DisplayTime;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
 
@@ -19,7 +20,7 @@ class UpdateDvRequest extends FormRequest
         $money = ['required', 'regex:/^\d{1,9}(\.\d{1,2})?$/'];
 
         return [
-            'dv_date' => ['required', 'date_format:Y-m-d'],
+            'dv_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.now(DisplayTime::timezone())->toDateString()],
             'fund_cluster' => ['nullable', 'string', 'max:50'],
             'mode_of_payment' => ['nullable', 'string', 'max:30'],
             'mode_other' => ['nullable', 'string', 'max:100'],
@@ -50,6 +51,7 @@ class UpdateDvRequest extends FormRequest
             'deductions.*.amount.regex' => 'Enter the deduction in pesos, like 1250.50.',
             'deductions.*.label.required' => 'Write what this deduction is for.',
             'payee_name.required' => 'The payee name cannot be empty.',
+            'dv_date.before_or_equal' => 'The DV date cannot be in the future.',
         ];
     }
 }

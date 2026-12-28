@@ -11,11 +11,11 @@ Last updated: 2026-12-28. Update this file at the end of every part.
 - R.1 to R.3: categories, units, items, suppliers imported.
 - R.4: searchable supplier box; catalog item box loads more on scroll.
 - R.5: inspector list (86 people).
-- R.6: inspector dropdown on deliveries. **Check it in the browser if not yet done.**
+- R.6: inspector dropdown on deliveries. Done: tests and browser check passed.
+- Future DV date, payment date and OR date are refused, with the message shown while typing (decision 87). Done: 91 DV tests passed, checked in the browser on Generate DV.
 - The pool's two-year term ends about January 7, 2027: update the list when the new order comes.
 
 ## Still open, not part of this task
-- Server accepts a future DV date, payment date and OR date.
 - 4.8j part 2 (page order).
 - Fix the 48 skipped item rows when convenient (edit `items.csv`, run the import again).
 

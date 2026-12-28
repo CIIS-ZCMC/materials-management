@@ -6,6 +6,12 @@ export function todayLocal(): string {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+// True when a date picker's value (YYYY-MM-DD) is after today. Empty (nothing typed, or only half typed) is not. The picker's `max`
+// only limits the calendar, a date can still be typed, so screens use this to say so at once. The server refuses it too.
+export function isFutureDate(value: string): boolean {
+    return value !== '' && value > todayLocal();
+}
+
 // The same for a date-time picker (YYYY-MM-DDTHH:mm).
 export function nowLocal(): string {
     const d = new Date();
