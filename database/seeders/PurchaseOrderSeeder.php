@@ -14,6 +14,7 @@ use App\Models\DeliveryItem;
 use App\Models\DeliverySignatory;
 use App\Models\IarNumber;
 use App\Models\IarSeries;
+use App\Models\Inspector;
 use App\Models\Item;
 use App\Models\ItemCategory;
 use App\Models\PoChecklistItem;
@@ -30,6 +31,7 @@ use App\Services\PoConsolidatedPdfService;
 use App\Support\Audit;
 use App\Support\DueDate;
 use App\Support\PoChecklistForm;
+use App\Support\PoTiming;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -39,7 +41,13 @@ use Illuminate\Support\Str;
 
 /**
  * DEMO DATA ONLY. Refuses to run in production.
- * Run it after SupplierSeeder, CatalogSeeder and DummyUserSeeder.
+ * Run it after the reference import (php artisan mms:import-reference, or SupplierSeeder and CatalogSeeder) and
+ * DummyUserSeeder. Suppliers, items and inspectors are picked from the DATABASE, so no real name is written in this file.
+ * The PO numbers, quantities, prices and every other person are made up.
+ *
+ * AGED_DELIVERY_DAYS adds one unpaid, fully delivered PO per entry for the 60-day payment monitoring card (decision 91):
+ * past 60 days: 4, day 45 to 60: 5, and one 30-day delivery that must NOT be listed. All other deliveries are dated
+ * within the last 40 days, so the card shows exactly those numbers.
  * Skips itself when purchase orders already exist (use migrate:fresh --seed).
  *
  * 100 POs shaped like the sample sheet (60 until 2026-12-18), over all 8 statuses, with due dates in
@@ -108,6 +116,8 @@ class PurchaseOrderSeeder extends Seeder
         'terminated' => ['late_12_60' => 5],
     ];
 
+    private const AGED_DELIVERY_DAYS = [75, 68, 63, 61, 60, 55, 50, 46, 45, 30];
+
     /** Step 8.2a: what a verified PO gets, in turn (see the class comment). */
     private const DELIVERY_SCENARIOS = [
         'none', 'uploading', 'awaiting_items', 'partial', 'full_two', 'partial_voided', 'partial_replacement', 'none',
@@ -131,16 +141,19 @@ class PurchaseOrderSeeder extends Seeder
 
     /** BizBox lines that are not in our catalog: description => [category name, unit name, unit price]. */
     private const BIZBOX_LINES = [
-        'Activated Partial Prothrombin Time' => ['Laboratory Supplies', 'Box', 260.00],
-        'Fibrinogen' => ['Laboratory Supplies', 'Box', 260.00],
-        'Prothrombin Time w/ INR' => ['Laboratory Supplies', 'Box', 280.00],
-        'Battery' => ['Medical and Laboratory Equipment', 'Unit', 55000.00],
-        'T-shirt with Collar' => ['Linen and Textiles', 'Piece', 488.00],
-        'High Back Chair' => ['Hospital Furniture', 'Unit', 5545.00],
+        'Activated Partial Prothrombin Time' => ['Reagent:Laboratory', 'Box', 260.00],
+        'Fibrinogen' => ['Reagent:Laboratory', 'Box', 260.00],
+        'Prothrombin Time w/ INR' => ['Reagent:Laboratory', 'Box', 280.00],
+        'Battery' => ['Equipment:Medical', 'Unit', 55000.00],
+        'T-shirt with Collar' => ['Supply:Linen and Laundry', 'Piece', 488.00],
+        'High Back Chair' => ['Furniture and Fixture', 'Unit', 5545.00],
     ];
 
     /** Categories whose lines print brand, manufacturer and country of origin (like the medicines on the scans). */
-    private const MEDICAL_CATEGORIES = ['Medical Supplies', 'Surgical Supplies', 'Laboratory Supplies'];
+    private const MEDICAL_CATEGORIES = [
+        'Drug and Medicine', 'Supply:Medical', 'Supply:Laboratory', 'Supply:Dental', 'Reagent:Laboratory',
+        'Medical Supplies', 'Surgical Supplies', 'Laboratory Supplies', // the demo catalog's names
+    ];
 
     private const EXTENSION_REASONS = [
         'Supplier asked for more time: stock arriving late.',
@@ -172,6 +185,9 @@ class PurchaseOrderSeeder extends Seeder
     ];
 
     private ?User $reviewer = null;
+
+    /** @var Collection<int, Inspector> The imported inspector list; empty = made-up inspectors. */
+    private Collection $inspectors;
 
     /** Step 4.8: Dummy Procurement (uploads the PO documents and marks the checklist). Falls back to the reviewer. */
     private ?User $procurement = null;
@@ -233,6 +249,7 @@ class PurchaseOrderSeeder extends Seeder
             return;
         }
 
+        $this->inspectors = Inspector::query()->where('is_active', true)->get();
         $this->categoryIds = ItemCategory::query()->pluck('id', 'name');
         $this->unitIds = Unit::query()->pluck('id', 'name');
         $this->reviewer = User::query()->where('employee_no', 'DUMMY-0003')->first() ?? User::query()->first();
@@ -248,6 +265,10 @@ class PurchaseOrderSeeder extends Seeder
             }
         }
 
+        foreach ($this->reviewer === null ? [] : self::AGED_DELIVERY_DAYS as $age) {
+            $this->createPurchaseOrder(++$n, PurchaseOrderStatus::Verified, 'aged', $age);
+        }
+
         $this->command?->info("Fake purchase orders seeded: {$n}, deliveries: {$this->deliveriesMade}, PO files: {$this->poFilesMade}");
 
         if ($this->combinedFailed > 0) {
@@ -255,14 +276,14 @@ class PurchaseOrderSeeder extends Seeder
         }
     }
 
-    private function createPurchaseOrder(int $n, PurchaseOrderStatus $status, string $band): void
+    private function createPurchaseOrder(int $n, PurchaseOrderStatus $status, string $band, ?int $age = null): void
     {
         $isSpecial = $band === 'none' && $status !== PurchaseOrderStatus::Draft;
         $isBizbox = $n % 10 === 3;
-        $term = $isSpecial ? 0 : fake()->randomElement([15, 15, 15, 15, 15, 15, 7, 30, 45, 60, 90]);
+        $term = $isSpecial ? 0 : ($age !== null ? 30 : fake()->randomElement([15, 15, 15, 15, 15, 15, 7, 30, 45, 60, 90]));
 
         // Some open POs got an approved extension; the band is the due date AFTER it.
-        $withExtension = $band !== 'none'
+        $withExtension = $band !== 'none' && $age === null
             && $n % 4 === 0
             && $this->reviewer !== null
             && in_array($status, [PurchaseOrderStatus::Uploaded, PurchaseOrderStatus::Verified], true);
@@ -272,7 +293,17 @@ class PurchaseOrderSeeder extends Seeder
         $emailed = null;
         $target = $this->targetDue($band);
 
-        if ($target !== null) {
+        // A short term with a due date far ahead would put the emailed date (and the PO date and number) in the future.
+        if ($target !== null && $target->gt(Carbon::today())) {
+            $term = max($term, (int) ceil(Carbon::today()->diffInDays($target)));
+            $extraDays = $withExtension ? (int) ceil($term / 2) : 0;
+        }
+
+        if ($age !== null) {
+            // Emailed ten days before the delivery it will get.
+            $emailed = $this->paymentDay()->subDays($age + 10);
+            $poDate = $emailed->copy();
+        } elseif ($target !== null) {
             $emailed = $this->emailedFor($target, $term, $extraDays);
             $poDate = $emailed->copy()->subDays(fake()->numberBetween(0, 5));
         } elseif (! $isSpecial) {
@@ -332,7 +363,12 @@ class PurchaseOrderSeeder extends Seeder
         $this->createChecklist($po, $status, $poDate, $n);
 
         $this->createTermination($po, $status, $due);
-        $this->createDeliveries($po, $status, $poDate, $n);
+        if ($age === null) {
+            $this->createDeliveries($po, $status, $poDate, $n);
+        } else {
+            $lines = $po->items()->orderBy('id')->get();
+            $this->makeDelivery($po, $this->paymentDay()->subDays($age), DeliveryStatus::Complete, $this->shares($lines, 'full'), ['dr', 'iar', 'or']);
+        }
         $this->buildCombinedPdf($po);
 
         if ($withExtension) {
@@ -560,6 +596,8 @@ class PurchaseOrderSeeder extends Seeder
     /** One dummy PO file (several pages) on the private disk and its po_documents row. A voided one carries its reason. */
     private function makePoFile(PurchaseOrder $po, string $type, string $name, int $pages, CarbonInterface $at, ?string $voidReason = null): void
     {
+        $at = $at->min(now()); // early in the day, a fixed office hour would be in the future
+
         $label = strtoupper(str_replace('_', ' ', $type));
         $path = 'po-documents/'.$po->id.'/'.Str::uuid().'.pdf';
         $pdf = $this->tinyPdf("DEMO {$label} - PO {$po->po_number}", $pages);
@@ -631,6 +669,8 @@ class PurchaseOrderSeeder extends Seeder
     /** @param  array<string, mixed>  $extra */
     private function logStatus(PurchaseOrder $po, string $from, string $to, User $causer, CarbonInterface $when, ?string $reason = null, array $extra = []): void
     {
+        $when = $when->min(now());
+
         $activity = Audit::log(
             event: 'status_changed',
             subject: $po,
@@ -763,6 +803,8 @@ class PurchaseOrderSeeder extends Seeder
         $today = Carbon::today();
         $start = ($poDate ?? $today->copy()->subDays(14))->copy()->startOfDay();
         $start = $start->gt($today) ? $today->copy() : $start;
+        // Only AGED_DELIVERY_DAYS may reach the 45-day payment warning.
+        $start = $start->max($today->copy()->subDays(40));
         $firstDate = $this->dateBetween($start, $today->copy()->min($start->copy()->addDays(10)));
         $secondDate = $this->dateBetween($firstDate, $today);
 
@@ -878,7 +920,7 @@ class PurchaseOrderSeeder extends Seeder
             $cents = max(100, (int) round($total * 100 / 3));
         }
 
-        $at = $date->copy()->setTime(9, fake()->numberBetween(0, 59));
+        $at = $date->copy()->setTime(9, fake()->numberBetween(0, 59))->min(now()); // never "hours from now"
 
         $delivery = new Delivery;
         $delivery->forceFill([
@@ -902,10 +944,10 @@ class PurchaseOrderSeeder extends Seeder
 
         $sort = 0;
 
-        foreach (fake()->randomElements(self::INSPECTOR_POSITIONS, fake()->numberBetween(1, 2)) as $position) {
+        foreach ($this->pickInspectors() as [$name, $position]) {
             $delivery->signatories()->save(new DeliverySignatory([
                 'role' => DeliverySignatoryRole::Inspector,
-                'name' => fake()->name(),
+                'name' => $name,
                 'position' => $position,
                 'sort_order' => $sort++,
             ]));
@@ -947,6 +989,30 @@ class PurchaseOrderSeeder extends Seeder
         $this->deliveriesMade++;
 
         return $voided ? [] : $rows;
+    }
+
+    /**
+     * One or two inspectors from the imported list, or made-up ones when the list is empty.
+     *
+     * @return list<array{string, string}> [name, position]
+     */
+    private function pickInspectors(): array
+    {
+        $count = fake()->numberBetween(1, 2);
+
+        if ($this->inspectors->isEmpty()) {
+            return array_map(fn () => [fake()->name(), fake()->randomElement(self::INSPECTOR_POSITIONS)], range(1, $count));
+        }
+
+        return $this->inspectors->random(min($count, $this->inspectors->count()))
+            ->map(fn (Inspector $inspector) => [(string) $inspector->name, (string) $inspector->position])
+            ->values()->all();
+    }
+
+    /** "Today" as the payment monitoring counts it (the office's time zone, not UTC). */
+    private function paymentDay(): Carbon
+    {
+        return Carbon::parse(PoTiming::today()->toDateString());
     }
 
     /** The next regular IAR number of the year, taken from the real counter (the series is created when the year has none). */

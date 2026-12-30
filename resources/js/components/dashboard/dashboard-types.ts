@@ -122,6 +122,15 @@ export type DashboardWidgets = {
         can_open: boolean;
         rows: FinanceReturnRow[];
     } | null;
+    payment_age: {
+        limit: number;
+        warn: number;
+        late: number;
+        near: number;
+        total: number;
+        can_open: boolean;
+        rows: { id: number; purchase_order_id: number; po_number: string; iar_number: string; received_on: string; days: number; late: boolean }[];
+    } | null;
     payment_pipeline: {
         no_dv: PipelineCell;
         on_dv: PipelineCell;

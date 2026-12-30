@@ -13,6 +13,7 @@ import {
     SupplierWidget,
     TransactionsWidget,
 } from '@/components/dashboard/dashboard-widgets';
+import { PaymentAgeWidget } from '@/components/dashboard/payment-age-widget';
 import { WhatsNewWidget } from '@/components/dashboard/whats-new-widget';
 import type { DashboardWidgets } from '@/components/dashboard/dashboard-types';
 import { EmptyNote, Masonry, PlaceholderWidget, StatCard } from '@/components/dashboard/widget-card';
@@ -21,10 +22,10 @@ import { dashboard } from '@/routes';
 // Step 9.1. The server sends only the widgets this user may see (the rest are null), so there is no access
 // check here. Widgets for steps that are not built yet arrive in `placeholders` (config/dashboard.php).
 export default function Dashboard({ widgets }: { widgets: DashboardWidgets }) {
-    const { po_status, overdue, transactions, suppliers, property, pending_dvs, dv_status, finance_returns, payment_pipeline, termination_queue, replacement_queue, whats_new, placeholders } = widgets;
+    const { po_status, overdue, transactions, suppliers, property, pending_dvs, dv_status, finance_returns, payment_pipeline, payment_age, termination_queue, replacement_queue, whats_new, placeholders } = widgets;
 
     const hasStats = po_status || overdue || transactions || property;
-    const hasWidgets = overdue || po_status || transactions || suppliers || property || pending_dvs || dv_status || finance_returns || payment_pipeline || termination_queue || replacement_queue || whats_new;
+    const hasWidgets = overdue || po_status || transactions || suppliers || property || pending_dvs || dv_status || finance_returns || payment_pipeline || payment_age || termination_queue || replacement_queue || whats_new;
 
     return (
         <>
@@ -87,6 +88,7 @@ export default function Dashboard({ widgets }: { widgets: DashboardWidgets }) {
                     <Masonry>
                         {whats_new && <WhatsNewWidget data={whats_new} />}
                         {overdue && <OverdueWidget data={overdue} />}
+                        {payment_age && <PaymentAgeWidget data={payment_age} />}
                         {po_status && <PoStatusWidget data={po_status} />}
                         {transactions && <TransactionsWidget data={transactions} />}
                         {suppliers && <SupplierWidget data={suppliers} />}

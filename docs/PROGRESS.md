@@ -1,6 +1,12 @@
 # PROGRESS: MMS Procurement Monitoring System
 
-Last updated: 2026-12-28 (Browser checks by the user: payment review confirmation and signed transmittal upload working. The uploaded copy is now shown as a highlighted card, browser check pending.)
+Last updated: 2026-12-30 (Dashboard "PO and DV summary" amounts now read PHP 1,234.00; browser check: working.)
+
+Earlier: 2026-12-30 (User's computer: 1014 passed, 3 skipped; 60-day payment monitoring checked in the browser with the new demo seeder: working. PurchaseOrderSeeder now uses the imported suppliers, items and inspectors, and no longer makes future-dated POs or entries.)
+
+Earlier: 2026-12-30 (60-day payment monitoring on the Dashboard, decision 91: 1014 passed, 3 skipped, build and tsc clean in Claude's workspace; browser check pending. The user tested handover, receipt, payment, closing and return/reopen: all working.)
+
+Earlier: 2026-12-28 (Browser checks by the user: payment review confirmation and signed transmittal upload working. The uploaded copy is now shown as a highlighted card, browser check pending.)
 
 Earlier: 2026-12-28 (Browser checks by the user: Documents tab polish and Inspector access for the Reviewer working. Payment review: clearer "All papers match" confirmation and a "Saved" button state, browser check pending.)
 
@@ -346,11 +352,11 @@ Not built in 8.2a (goes to 8.2b): Pull-Out Form, supplier retrieved, replacement
 
 ## Step 7.3a checks (tests and browser check reported by the user 2026-12-07; items 1 and 4 seen in screenshots, the rest not listed one by one)
 - [x] 1. Finance opens "DV and Finance" and lands on the DV list; the DV page shows the Finance card with "Confirm receipt" (seen)
-- [ ] 2. Messenger opens "DV and Finance" and lands on the list filtered to For Finance Processing; records a handover with a PDF (no status change)
-- [ ] 3. Finance: Confirm receipt, then Mark payment disbursed (empty required fields are refused), or Return with remarks (5 to 500)
+- [x] 2. Messenger opens "DV and Finance" and lands on the list filtered to For Finance Processing; records a handover with a PDF (no status change)
+- [x] 3. Finance: Confirm receipt, then Mark payment disbursed (empty required fields are refused), or Return with remarks (5 to 500)
 - [x] 4. A handover shows on the DV with "View signed copy" (seen)
-- [ ] 5. DV Processor: Reopen as draft, print again, send again; the transmittal row reads RETURN
-- [ ] 6. A fully delivered PO shows in PO list > Closed after the payment; a returned or voided DV or a voided delivery reopens it
+- [x] 5. DV Processor: Reopen as draft, print again, send again; the transmittal row reads RETURN
+- [x] 6. A fully delivered PO shows in PO list > Closed after the payment; a returned or voided DV or a voided delivery reopens it
 - [ ] 7. DV Processor and MMS Head still land on the review queue at /dv-finance
 - [ ] 8. `php artisan test --filter=DvFinanceTest` incl. the new landing test (the test was added after the last reported run)
 

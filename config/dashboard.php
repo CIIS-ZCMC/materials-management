@@ -33,6 +33,14 @@ return [
 
     'feed_rows' => 10,
 
+    /*
+    | 60-day payment monitoring (decision 91): calendar days from a delivery's date received to the payment date of its
+    | disbursed DV. A delivery older than payment_warn_days and still unpaid is listed; past payment_limit_days it is late.
+    */
+    'payment_limit_days' => 60,
+
+    'payment_warn_days' => 45,
+
     'placeholders' => [],
 
 ];

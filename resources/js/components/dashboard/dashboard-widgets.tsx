@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { Badge } from '@/components/ui/badge';
 import { orDash } from '@/components/purchase-orders/po-format';
+import { formatPhp } from '@/components/purchase-orders/po-format';
 import { cn } from '@/lib/utils';
 import type { DashboardWidgets } from './dashboard-types';
 import { EmptyNote, LegendRow, StackedBar, WidgetCard } from './widget-card';
@@ -367,7 +368,7 @@ export function PaymentPipelineWidget({ data }: { data: NonNullable<DashboardWid
                     <div key={key} className={cn('rounded-lg p-3', tone)}>
                         <div className="text-2xl font-semibold tabular-nums">{cell.count}</div>
                         <p className="text-xs text-muted-foreground">{label}</p>
-                        <p className="mt-1 text-xs font-medium tabular-nums">{cell.amount}</p>
+                        <p className="mt-1 text-xs font-medium break-words tabular-nums">{formatPhp(cell.amount)}</p>
                     </div>
                 ))}
             </div>

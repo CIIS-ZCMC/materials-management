@@ -7,6 +7,7 @@ use App\Enums\DeliveryTiming;
 use App\Enums\DvStatus;
 use App\Enums\PurchaseOrderStatus;
 use App\Enums\ReplacementStage;
+use App\Models\Delivery;
 use App\Models\DisbursementVoucher;
 use App\Models\PoAccessReopen;
 use App\Models\User;
@@ -19,6 +20,7 @@ use App\Support\PropertyDocumentRule;
 use App\Support\RecentWindow;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Builds the dashboard (step 9.1). Everything is DERIVED from the existing tables each time the page loads
@@ -35,6 +37,7 @@ use Illuminate\Support\Collection;
  *   pending_dvs   section.dv-finance (step 7.2b)
  *   dv_status, finance_returns, payment_pipeline   section.dv-finance (step 7.3b). The links to the DV list are drawn only when
  *                 the person may read DVs (can_open), like the overdue list.
+ *   payment_age    (decision 91) section.dv-finance: unpaid deliveries near or past the payment limit
  *   termination_queue  (step 8.1b) section.cancellations: open termination requests by stage, oldest first
  *   replacement_queue  (step 8.2b) section.replacements: open replacement requests by stage, oldest first
  *   whats_new     (step 9.1d) po.view for new POs and deliveries, section.cancellations for new termination requests (8.1b), section.dv-finance for returned DVs, section.property-documents
@@ -92,6 +95,8 @@ class DashboardService
             'dv_status' => $showDvs ? $this->dvStatus($user) : null,
             'finance_returns' => $showDvs ? $this->financeReturns($user, $today) : null,
             'payment_pipeline' => $showDvs ? $this->paymentPipeline() : null,
+            'payment_age' => $showDvs ? $this->paymentAge($user, $today) : null,
+            'payment_age' => $showDvs ? $this->paymentAge($user, $today) : null,
             'termination_queue' => $showTerminations ? $this->terminationQueue($user) : null,
             'replacement_queue' => $showReplacements ? $this->replacementQueue($user) : null,
             'whats_new' => $this->whatsNew($user),
@@ -533,6 +538,57 @@ class DashboardService
             'ago' => $time->diffForHumans(),
             'href' => $href,
             'ts' => $time->getTimestamp(),
+        ];
+    }
+
+    /**
+     * Decision 91: unpaid deliveries near or past the payment limit, oldest first. A delivery is paid when a DV that holds
+     * it is Payment disbursed; voided deliveries are left out. Derived on each load, nothing is stored.
+     *
+     * @return array<string, mixed>
+     */
+    private function paymentAge(User $user, Carbon $today): array
+    {
+        $limit = (int) config('dashboard.payment_limit_days', 60);
+        $warn = (int) config('dashboard.payment_warn_days', 45);
+        $day = Carbon::parse($today->toDateString());
+
+        $query = Delivery::query()
+            ->whereNull('voided_at')
+            ->whereDate('date_received', '<=', $day->copy()->subDays($warn)->toDateString())
+            ->whereNotIn('id', DB::table('dv_deliveries')
+                ->join('disbursement_vouchers', 'disbursement_vouchers.id', '=', 'dv_deliveries.disbursement_voucher_id')
+                ->where('disbursement_vouchers.status', DvStatus::PaymentDisbursed->value)
+                ->select('dv_deliveries.delivery_id'));
+
+        $total = (clone $query)->count();
+        $late = (clone $query)->whereDate('date_received', '<', $day->copy()->subDays($limit)->toDateString())->count();
+
+        $rows = $query->with('purchaseOrder:id,po_number')
+            ->orderBy('date_received')->orderBy('id')
+            ->limit(max(1, (int) config('dashboard.top_rows', 8)))
+            ->get();
+
+        return [
+            'limit' => $limit,
+            'warn' => $warn,
+            'late' => $late,
+            'near' => $total - $late,
+            'total' => $total,
+            'can_open' => $user->can('po.view'),
+            'rows' => $rows->map(function (Delivery $delivery) use ($day, $limit) {
+                $days = (int) round(Carbon::parse($delivery->date_received->toDateString())->diffInDays($day));
+
+                return [
+                    'id' => $delivery->id,
+                    'purchase_order_id' => $delivery->purchase_order_id,
+                    'po_number' => (string) $delivery->purchaseOrder?->po_number,
+                    'iar_number' => (string) $delivery->iar_number,
+                    'received_on' => $delivery->date_received->format('M j, Y'),
+                    'days' => $days,
+                    'late' => $days > $limit,
+                ];
+            })->values()->all(),
         ];
     }
 

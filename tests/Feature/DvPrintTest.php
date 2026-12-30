@@ -512,3 +512,24 @@ it('lets the Messenger upload the signed copy, and refuses a wrong file or a per
     $this->post($url, ['file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('x.pdf', 'not a pdf')])->assertSessionHasErrors('file');
     $this->actingAs(dvp_user('MMS Staff', 'encoder'))->post($url, ['file' => dvp_signed_file()])->assertForbidden();
 });
+
+// ---- payment monitoring (decision 91) ----------------------------------------------------------------
+
+it('lists an unpaid delivery from day 45, marks it late after day 60 and drops it once paid', function () {
+    [$dv, , $delivery, $processor] = dvp_made();
+    $age = function (int $days) use ($delivery, $processor) {
+        $delivery->forceFill(['date_received' => \App\Support\PoTiming::today()->copy()->subDays($days)->toDateString()])->save();
+
+        return $this->actingAs($processor)->get('/dashboard')->viewData('page')['props']['widgets']['payment_age'];
+    };
+
+    expect($age(44)['total'])->toBe(0)
+        ->and($age(45))->toMatchArray(['total' => 1, 'near' => 1, 'late' => 0])
+        ->and($age(60))->toMatchArray(['near' => 1, 'late' => 0])
+        ->and($age(61))->toMatchArray(['near' => 0, 'late' => 1])
+        ->and($age(61)['rows'][0]['days'])->toBe(61);
+
+    $dv->forceFill(['status' => \App\Enums\DvStatus::PaymentDisbursed])->save();
+
+    expect($age(61)['total'])->toBe(0);
+});
