@@ -27,6 +27,7 @@ use App\Http\Controllers\ReplacementPrintController;
 use App\Http\Controllers\ReplacementRequestController;
 use App\Http\Controllers\TerminationRequestController;
 use App\Http\Controllers\SupplierController;
+use App\Http\Controllers\SupplierEvaluationController;
 use App\Http\Controllers\UnitController;
 use App\Http\Controllers\InspectorController;
 use App\Http\Controllers\DashboardController;
@@ -186,6 +187,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // SearchPersonnelRequest) allows delivery.encode, delivery.upload-docs, par.generate or ics.generate.
     // Query: ?search=&role=inspector|end-user|property-custodian&limit=
     Route::get('personnel/search', [PersonnelController::class, 'search'])->name('personnel.search');
+
+    // Decision 92: supplier performance evaluations.
+    Route::controller(SupplierEvaluationController::class)
+        ->prefix('evaluations')
+        ->name('evaluations.')
+        ->middleware('can:section.evaluations')
+        ->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::post('/', 'store')->name('store');
+            Route::get('{evaluation}', 'show')->whereNumber('evaluation')->name('show');
+            Route::patch('{evaluation}', 'update')->whereNumber('evaluation')->name('update');
+            Route::post('{evaluation}/finalize', 'finalize')->whereNumber('evaluation')->name('finalize');
+            Route::delete('{evaluation}', 'destroy')->whereNumber('evaluation')->name('destroy');
+            Route::get('{evaluation}/print', 'print')->whereNumber('evaluation')->name('print');
+        });
 
     // Step R.5: the pool of inspectors, kept by the people who record deliveries.
     Route::controller(InspectorController::class)

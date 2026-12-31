@@ -1,6 +1,14 @@
 # PROGRESS: MMS Procurement Monitoring System
 
-Last updated: 2026-12-30 (Dashboard "PO and DV summary" amounts now read PHP 1,234.00; browser check: working.)
+Last updated: 2026-12-31 (User checked the evaluations list layout and the Back button in the browser: working. Part closed. Filtering and sorting with several records, and the Finalize and Delete confirmations, not shown yet.)
+
+Earlier: 2026-12-31 (Evaluations list: supplier search, status and rating filters, score sorting, labelled date columns, rating colours; browser check pending. Decided not to add a Dashboard card until the scoring is confirmed.)
+
+Earlier: 2026-12-31 (Evaluation checked in the browser by the user: draft, finalize, print and list working. Added a Back button and confirmations for Finalize and Delete draft; browser check pending.)
+
+Earlier: 2026-12-31 (Supplier performance evaluation, decision 92, provisional: 1017 passed, 3 skipped, build and tsc clean in Claude's workspace; browser check pending.)
+
+Earlier: 2026-12-30 (Dashboard "PO and DV summary" amounts now read PHP 1,234.00; browser check pending.)
 
 Earlier: 2026-12-30 (User's computer: 1014 passed, 3 skipped; 60-day payment monitoring checked in the browser with the new demo seeder: working. PurchaseOrderSeeder now uses the imported suppliers, items and inspectors, and no longer makes future-dated POs or entries.)
 

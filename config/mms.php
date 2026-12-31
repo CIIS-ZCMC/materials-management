@@ -1052,6 +1052,7 @@ return [
             'po_access_reopened' => 'PO access reopened',
             'dv_printed' => 'DV printed',
             'transmittal_printed' => 'IAR transmittal printed',
+            'evaluation_finalized' => 'Supplier evaluation finalized',
             'transmittal_signed_uploaded' => 'Signed IAR transmittal uploaded',
             'dv_sent_to_finance' => 'DV sent to Finance processing',
             'dv_number_reserved' => 'DV number reserved',

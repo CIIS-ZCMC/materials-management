@@ -1,6 +1,6 @@
 # MMS Revision Notes (combined)
 
-As of **2026-12-30**. Sources: the revision notes of Nov 20, Dec 4, Dec 7, Dec 16 and Dec 22.
+As of **2026-12-31**. Sources: the revision notes of Nov 20, Dec 4, Dec 7, Dec 16 and Dec 22.
 
 Status comes from CONTEXT.md, PROGRESS.md and a reading of the code, not from the labels in the old notes. Nothing was re-tested for this list. Duplicate requests are merged. The date in brackets is the note each item came from.
 
@@ -9,8 +9,8 @@ Status comes from CONTEXT.md, PROGRESS.md and a reading of the code, not from th
 | Status | Count |
 |---|---|
 | Done | 19 |
-| Ongoing or partly done | 5 |
-| To do: can start now | 4 |
+| Ongoing or partly done | 6 |
+| To do: can start now | 3 |
 | To do: waiting for information | 3 |
 | Later | 1 |
 
@@ -51,6 +51,7 @@ Status comes from CONTEXT.md, PROGRESS.md and a reading of the code, not from th
 
 ## Ongoing or partly done
 
+- [ ] **Supplier performance evaluation.** (Dec 22) Built and working (decision 92), with provisional scoring. To confirm with Ma'am Yara: per period or per PO, who evaluates, and the unclear rating lines.
 - [ ] **Submit blocked while required papers are missing** (N/A is exempt). (Dec 22)
   - Built, but **switched off** (`MMS_REQUIRE_PAPERS_TO_SUBMIT=false`) until the MMS Head confirms the required list.
   - The button still reads "Submit to Reviewer", not "Submit to MMS".
@@ -70,7 +71,6 @@ Status comes from CONTEXT.md, PROGRESS.md and a reading of the code, not from th
 
 ### Can start now
 - [ ] **Separate payment voucher and retention voucher.** (Dec 7) Ask Accounting what the retention voucher should look like before building. The office voucher workbook has two retention pages (to the supplier, and a transfer to trust under payee ZCMC) and a Certification for Retention Fee; confirm which is printed when.
-- [ ] **Supplier performance evaluation.** (Dec 22) Criteria received: form ZCMC-F-PROC-28B, Rev 0. To settle: who evaluates, the period covered, and the unclear rating lines.
 - [ ] **Procurement modes.** (Dec 22, listed as "25 checklist modes") The office sheet has 21 choices; the system has 3. To settle: whether the RA 9184 section names are still the ones to use, and which checklist each mode takes.
 - [ ] **Performance per office** on Reports and Dashboard. (Dec 7) First decide which "office" a transaction belongs to. The Reports page is still a placeholder.
 

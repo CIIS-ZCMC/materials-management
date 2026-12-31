@@ -13,6 +13,7 @@ import {
     Ruler,
     ScrollText,
     Settings,
+    Star,
     Tags,
     Truck,
     Users,
@@ -70,6 +71,7 @@ const mainNavItems: MmsNavItem[] = [
 const directoryNavItems: MmsNavItem[] = [
     { title: 'Suppliers', href: suppliers(), icon: Building2, section: 'suppliers' },
     { title: 'Inspectors', href: '/inspectors', icon: UserCheck, section: 'inspectors' },
+    { title: 'Evaluations', href: '/evaluations', icon: Star, section: 'evaluations' },
 ];
 
 const catalogNavItems: MmsNavItem[] = [
