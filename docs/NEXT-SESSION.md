@@ -1,6 +1,6 @@
 # Next session: what to do next
 
-Last updated: 2026-12-31. Update this file at the end of every part.
+Last updated: 2027-01-02. Update this file at the end of every part.
 
 ## Paste this into a new chat
 > Read `docs/CONTEXT.md`, `docs/PROGRESS.md`, `docs/NEXT-SESSION.md` and `docs/MMS-Revision-Notes.md`. Help me with the next item under "Next steps", one at a time, evaluation first.
@@ -16,6 +16,11 @@ Last updated: 2026-12-31. Update this file at the end of every part.
 - Handover, receipt, payment, closing and return/reopen tested by the user.
 
 ## Next steps
+0. **Match the checklists to the Rev. 3 forms** (do this first). Attach the Rev. 3 scans; they stay out of Git.
+   - Compare line by line: Procurement checklist and the supplier document checklist (DV and Finance, Payment review). Comparison table first, then approval.
+   - A count of the scans, to verify: Small Value Rev. 3 has 25 lines on the Purchase Order side, Competitive Rev. 3 has 20. The supervisor said 25.
+   - Check whether the Finance/Accountant checklist should be the Payment side of the same mode's form.
+   - Saved checklist marks on existing POs and reviews must not be lost or moved to another line.
 1. **Supplier performance evaluation** is built as provisional (decision 92) and works in the browser. Confirm with Ma'am Yara and change `config/supplier_evaluation.php`:
    - Per period (as built) or per PO? Who evaluates?
    - Quality: "at least 70% within" (25%) and "at least 30% out" (15%) overlap.
@@ -23,6 +28,7 @@ Last updated: 2026-12-31. Update this file at the end of every part.
    - Service: (b) and (c) both include day 14.
    - "Conforme" says Constructor's representative: the app prints Supplier's.
    - After confirmation: show each supplier's latest rating in the Dashboard "Low-performing suppliers" card.
+   - **Quantities on Record delivery** (decision 93): works in the browser with `MMS_DELIVERY_ITEMS_AT_RECORD=true`. Ask the MMS whether quantities may count before the documents are complete.
 2. **Procurement modes.** The office sheet has 21 choices, the app has 3. Ask Procurement whether the RA 9184 section names are still to be used (RA 12009 revised that law) and which checklist each mode takes. Old PO values and both `mode_map` blocks must be handled.
 3. **Retention voucher.** Ask Accounting: which pages are printed at payment, and which at release? Also report the workbook's "1%" label on the transfer page for items that take 5%.
 4. **Performance per office** (Reports). Decide what "office" means.

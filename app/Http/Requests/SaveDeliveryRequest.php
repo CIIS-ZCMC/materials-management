@@ -121,6 +121,14 @@ class SaveDeliveryRequest extends FormRequest
                 },
             ],
             'date_received' => ['required', 'date_format:Y-m-d'],
+            // Record delivery may carry the quantities too (same shape as SaveDeliveryItemsRequest). All optional.
+            'lines' => ['sometimes', 'array', 'max:200'],
+            'lines.*.po_item_id' => ['required', 'integer', 'min:1'],
+            'lines.*.quantity' => ['required', 'regex:/^\d{1,9}(\.\d{1,3})?$/'],
+            'lines.*.over_delivery' => ['sometimes', 'boolean'],
+            'lines.*.over_delivery_reason' => ['nullable', 'string', 'max:500'],
+            'all_lines_entered' => ['sometimes', 'boolean'],
+            'amount_remark' => ['nullable', 'string', 'max:500'],
             'inspectors' => ['required', 'array', "min:{$min}", "max:{$max}"],
             'inspectors.*.name' => [
                 'required',

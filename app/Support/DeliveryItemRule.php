@@ -30,9 +30,10 @@ final class DeliveryItemRule
 {
     public const LINE_ALREADY_ENTERED = 'This line already has a quantity on this IAR. Void it and enter it again, or record a new delivery with a new IAR.';
 
-    public static function addBlockReason(Delivery $delivery): ?string
+    /** $atRecording: the quantities typed on "Record delivery" (switch delivery.items_at_record), before any paper is uploaded. */
+    public static function addBlockReason(Delivery $delivery, bool $atRecording = false): ?string
     {
-        return self::commonBlockReason($delivery);
+        return self::commonBlockReason($delivery, $atRecording);
     }
 
     public static function voidBlockReason(Delivery $delivery, ?DeliveryItem $item = null): ?string
@@ -76,7 +77,7 @@ final class DeliveryItemRule
         return in_array($poItemId, $activeLineIds, true) ? self::LINE_ALREADY_ENTERED : null;
     }
 
-    private static function commonBlockReason(Delivery $delivery): ?string
+    private static function commonBlockReason(Delivery $delivery, bool $atRecording = false): ?string
     {
         if ($delivery->status === DeliveryStatus::Voided) {
             return 'This delivery was voided, so its delivered items can no longer be changed.';
@@ -97,7 +98,7 @@ final class DeliveryItemRule
             return $reason;
         }
 
-        if ($delivery->status !== DeliveryStatus::Complete) {
+        if (! $atRecording && $delivery->status !== DeliveryStatus::Complete) {
             return 'Mark the documents of this delivery complete before updating its delivered items. Items already entered stay counted.';
         }
 

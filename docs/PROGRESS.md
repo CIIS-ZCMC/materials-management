@@ -1,6 +1,10 @@
 # PROGRESS: MMS Procurement Monitoring System
 
-Last updated: 2026-12-31 (User checked the evaluations list layout and the Back button in the browser: working. Part closed. Filtering and sorting with several records, and the Finalize and Delete confirmations, not shown yet.)
+Last updated: 2027-01-02 (User checked quantities on Record delivery in the browser: working. Next: match the checklists to the Rev. 3 forms.)
+
+Earlier: 2027-01-02 (Quantities on Record delivery, decision 93, switch off by default; browser check pending. Two tests that broke at the new year fixed.)
+
+Earlier: 2026-12-31 (User checked the evaluations list layout and the Back button in the browser: working. Part closed. Filtering and sorting with several records, and the Finalize and Delete confirmations, not shown yet.)
 
 Earlier: 2026-12-31 (Evaluations list: supplier search, status and rating filters, score sorting, labelled date columns, rating colours; browser check pending. Decided not to add a Dashboard card until the scoring is confirmed.)
 

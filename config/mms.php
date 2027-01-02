@@ -195,6 +195,10 @@ return [
         'extension_max_days' => (int) env('MMS_EXTENSION_MAX_DAYS', 90),
 
         // Step 5.2: how many inspectors one delivery may carry (the end-user is always exactly one).
+        // Dec 4 note (decision 93): delivered quantities on "Record delivery". OFF until the MMS agrees, because they then count
+        // BEFORE the delivery's documents are marked complete. The later screen keeps that rule.
+        'items_at_record' => (bool) env('MMS_DELIVERY_ITEMS_AT_RECORD', false),
+
         'min_inspectors' => (int) env('MMS_DELIVERY_MIN_INSPECTORS', 1),
         'max_inspectors' => (int) env('MMS_DELIVERY_MAX_INSPECTORS', 3),
 

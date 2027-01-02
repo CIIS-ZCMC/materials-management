@@ -1,6 +1,6 @@
 # MMS Revision Notes (combined)
 
-As of **2026-12-31**. Sources: the revision notes of Nov 20, Dec 4, Dec 7, Dec 16 and Dec 22.
+As of **2027-01-02**. Sources: the revision notes of Nov 20, Dec 4, Dec 7, Dec 16 and Dec 22.
 
 Status comes from CONTEXT.md, PROGRESS.md and a reading of the code, not from the labels in the old notes. Nothing was re-tested for this list. Duplicate requests are merged. The date in brackets is the note each item came from.
 
@@ -10,8 +10,8 @@ Status comes from CONTEXT.md, PROGRESS.md and a reading of the code, not from th
 |---|---|
 | Done | 19 |
 | Ongoing or partly done | 6 |
-| To do: can start now | 3 |
-| To do: waiting for information | 3 |
+| To do: can start now | 1 |
+| To do: waiting for information | 6 |
 | Later | 1 |
 
 ---
@@ -54,13 +54,13 @@ Status comes from CONTEXT.md, PROGRESS.md and a reading of the code, not from th
 - [ ] **Supplier performance evaluation.** (Dec 22) Built and working (decision 92), with provisional scoring. To confirm with Ma'am Yara: per period or per PO, who evaluates, and the unclear rating lines.
 - [ ] **Submit blocked while required papers are missing** (N/A is exempt). (Dec 22)
   - Built, but **switched off** (`MMS_REQUIRE_PAPERS_TO_SUBMIT=false`) until the MMS Head confirms the required list.
-  - The button still reads "Submit to Reviewer", not "Submit to MMS".
+  - The button still reads "Submit to Reviewer", not "Submit to MMS". Confirm the wording before changing it.
 - [ ] **Recognize the documents inside an uploaded file.** (Dec 7)
   - Marking them by hand is done. Automatic detection is parked (step 4.8h).
 - [ ] **Combine Record Delivery and Update Delivery Items.** (Dec 4)
-  - One person can now hold both jobs, but they are still two screens.
+  - One person can now hold both jobs, but they are still two screens. Built 2027-01-02 (decision 93) behind a switch, off until the MMS agrees that quantities may count before the documents are complete.
 - [ ] **Live "exceeds / matches / still short" indicator while entering quantities.** (Dec 4)
-  - Works on "Update delivered items". The Record Delivery form has no quantity fields.
+  - Works on "Update delivered items". The Record Delivery form has no quantity fields, so this goes with combining the two screens.
 - [ ] **DV handover: receiver's name and photo proof.** (Dec 16)
   - The form is there for the Messenger after the DV is sent to Finance processing. It records the name and a signed copy.
   - The **photo option is switched off** (`MMS_DV_HANDOVER_PHOTO=false`), pending data privacy clearance.
@@ -70,14 +70,15 @@ Status comes from CONTEXT.md, PROGRESS.md and a reading of the code, not from th
 ## To do
 
 ### Can start now
-- [ ] **Separate payment voucher and retention voucher.** (Dec 7) Ask Accounting what the retention voucher should look like before building. The office voucher workbook has two retention pages (to the supplier, and a transfer to trust under payee ZCMC) and a Certification for Retention Fee; confirm which is printed when.
-- [ ] **Procurement modes.** (Dec 22, listed as "25 checklist modes") The office sheet has 21 choices; the system has 3. To settle: whether the RA 9184 section names are still the ones to use, and which checklist each mode takes.
-- [ ] **Performance per office** on Reports and Dashboard. (Dec 7) First decide which "office" a transaction belongs to. The Reports page is still a placeholder.
+- [ ] **Checklists must follow the latest Rev. 3 forms** (supervisor, 2027-01-02), in Procurement and in DV and Finance. The "25" in the Dec 22 note may mean the 25 lines of Small Value Rev. 3, not procurement modes: to verify.
 
 ### Waiting for information
 | Item | Needed | Ask |
 |---|---|---|
-| [ ] OSS required by threshold (Dec 22) | The threshold; link requested | Ma'am Ciara |
+| [ ] Separate payment voucher and retention voucher (Dec 7) | Which pages are printed at payment and which at release. The office workbook has two retention pages (to the supplier, and a transfer to trust under payee ZCMC) and a Certification for Retention Fee | Accounting |
+| [ ] Procurement modes (Dec 22, listed as "25 checklist modes"; the office sheet has 21, the system 3) | Whether the RA 9184 section names are still used, and which checklist each mode takes | Procurement |
+| [ ] Performance per office on Reports and Dashboard (Dec 7) | Which "office" a transaction belongs to | MMS |
+| [ ] OSS required by threshold (Dec 22) | Confirm the threshold: the Small Value and Emergency forms say "above 50,000", yet the system requires OSS at any amount. Also which amount it is measured on | Ma'am Ciara |
 | [ ] DV dropdown for Responsibility Center (Dec 7) | The list of values | Accounting or MMS |
 | [ ] DV dropdown for MFO/PAP (Dec 7) | The list of values | Accounting or MMS |
 
@@ -88,6 +89,8 @@ Status comes from CONTEXT.md, PROGRESS.md and a reading of the code, not from th
 
 ## Other work in progress (from PROGRESS.md, not in the notes)
 
+- [ ] Reports page (still a placeholder): proposed first reports are payment timeliness and a PO register.
+- [ ] The inspector pool's two-year term ends about January 7, 2027: update the list when the new order comes.
 - [ ] Ask the MMS Head about the page order of the combined file (decision 88).
 - [ ] 4.8g: rotate a wrongly scanned file (optional).
 - [ ] 8.4 Join-up and clean-up.

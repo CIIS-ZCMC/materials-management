@@ -796,3 +796,44 @@ it('keeps a saved inspector who has left the list when the delivery is edited', 
     expect($delivery->refresh()->invoice_no)->toBe('INV-NEW')
         ->and($delivery->signatories()->where('role', 'inspector')->value('name'))->toBe('Ana Inspector');
 });
+
+// ---- quantities on "Record delivery" ---------------------------------------------------------------
+
+it('saves the delivery and its quantities together, or neither', function () {
+    config(['mms.delivery.items_at_record' => true]);
+    $user = deliveryEncoder();
+    $user->givePermissionTo('delivery.update-items');
+    $po = deliveryPo();
+    $line = \App\Models\PoItem::factory()->create(['purchase_order_id' => $po->id, 'quantity_ordered' => 10]);
+    $row = ['po_item_id' => $line->id, 'quantity' => '12'];
+
+    // Over the ordered quantity without the tick: nothing is saved, not even the IAR number.
+    $this->actingAs($user)->post('/deliveries', deliveryPayload($po, 7001, ['lines' => [$row]]))->assertSessionHasErrors('lines.0.quantity');
+    expect(Delivery::query()->count())->toBe(0);
+
+    $this->post('/deliveries', deliveryPayload($po, 7001, ['lines' => [['quantity' => '4'] + $row]]))->assertSessionHasNoErrors();
+    expect(\App\Models\DeliveryItem::query()->sole()->delivery_id)->toBe(Delivery::query()->sole()->id);
+});
+
+it('takes no quantities while the switch is off', function () {
+    $user = deliveryEncoder();
+    $user->givePermissionTo('delivery.update-items');
+    $po = deliveryPo();
+    $line = \App\Models\PoItem::factory()->create(['purchase_order_id' => $po->id]);
+
+    $this->actingAs($user)
+        ->post('/deliveries', deliveryPayload($po, 7001, ['lines' => [['po_item_id' => $line->id, 'quantity' => '1']]]))
+        ->assertForbidden();
+});
+
+it('does not take quantities from someone who may only record deliveries', function () {
+    config(['mms.delivery.items_at_record' => true]);
+    $po = deliveryPo();
+    $line = \App\Models\PoItem::factory()->create(['purchase_order_id' => $po->id]);
+
+    $this->actingAs(deliveryEncoder())
+        ->post('/deliveries', deliveryPayload($po, 7001, ['lines' => [['po_item_id' => $line->id, 'quantity' => '1']]]))
+        ->assertForbidden();
+
+    expect(Delivery::query()->count())->toBe(0);
+});

@@ -84,6 +84,24 @@ class DeliveryItemService
     }
 
     /**
+     * The quantity boxes on "Record delivery": every PO line with its totals so far and its price.
+     *
+     * @return array{tolerance_cents: int, lines: list<array<string, mixed>>}
+     */
+    public function newDeliverySheet(PurchaseOrder $po): array
+    {
+        $prices = PoItem::query()->where('purchase_order_id', $po->id)->pluck('unit_price', 'id');
+
+        return [
+            'tolerance_cents' => DeliveryAmounts::toleranceCents(),
+            'lines' => array_map(
+                fn (array $line): array => $line + ['unit_price_cents' => Money::cents($prices->get($line['po_item_id']) ?? 0)],
+                $this->lines($po, withRows: false),
+            ),
+        ];
+    }
+
+    /**
      * The delivered-items panel of the delivery page: every PO line with its running totals (all deliveries),
      * and the history rows of THIS delivery. Hiding a button is for convenience; the Policy and the Service decide.
      *
@@ -300,14 +318,14 @@ class DeliveryItemService
      *
      * @throws ValidationException
      */
-    public function record(Delivery $delivery, array $lines, User $actor, bool $allLinesEntered = false, ?string $remark = null): array
+    public function record(Delivery $delivery, array $lines, User $actor, bool $allLinesEntered = false, ?string $remark = null, bool $atRecording = false): array
     {
         $input = $this->normalize($lines, $allLinesEntered);
 
-        return DB::transaction(function () use ($delivery, $input, $actor, $allLinesEntered, $remark): array {
+        return DB::transaction(function () use ($delivery, $input, $actor, $allLinesEntered, $remark, $atRecording): array {
             [$po, $row] = $this->lock($delivery);
 
-            if ($reason = DeliveryItemRule::addBlockReason($row)) {
+            if ($reason = DeliveryItemRule::addBlockReason($row, $atRecording)) {
                 throw ValidationException::withMessages(['form' => $reason]);
             }
 

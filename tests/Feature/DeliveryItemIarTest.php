@@ -76,7 +76,7 @@ function ditem2_delivery(PurchaseOrder $po, ?string $dateReceived = null, bool $
     static $sequence = 7000;
     $sequence++;
 
-    $year = (int) now()->setTimezone('Asia/Manila')->format('Y');
+    $year = (int) substr($dateReceived ?? now()->setTimezone('Asia/Manila')->toDateString(), 0, 4);
     $number = IarSeriesType::Regular->format($year, $sequence);
 
     test()->actingAs(ditem2_encoder())->post('/deliveries', [

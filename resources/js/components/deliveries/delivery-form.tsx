@@ -1,5 +1,6 @@
 import { useForm } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import DeliveryLinesFields, { type LineEntry, type NewDeliveryItems } from '@/components/deliveries/delivery-lines-fields';
 import type { DeliveryDetail, DeliveryFormOptions, PoSummary, SignatoryRow } from '@/components/deliveries/delivery-types';
 import SignatoryFields, { emptyPerson, type TypedPerson } from '@/components/deliveries/signatory-fields';
 import InputError from '@/components/input-error';
@@ -12,6 +13,8 @@ type Props = {
     purchaseOrder: PoSummary;
     options: DeliveryFormOptions;
     delivery?: DeliveryDetail;
+    /** Only on "Record delivery", for people who may also update delivered items. */
+    items?: NewDeliveryItems | null;
 };
 
 type FormShape = {
@@ -24,6 +27,9 @@ type FormShape = {
     date_received: string;
     inspectors: TypedPerson[];
     end_user: TypedPerson;
+    entries: Record<number, LineEntry>;
+    all_lines_entered: boolean;
+    amount_remark: string;
 };
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -36,7 +42,7 @@ const selectClass =
 
 // One form for "Record delivery" and "Edit delivery". When editing, the IAR series and number are shown but locked:
 // a wrong number is fixed by voiding the delivery (the number is never reused) and recording it again.
-export default function DeliveryForm({ mode, purchaseOrder, options, delivery }: Props) {
+export default function DeliveryForm({ mode, purchaseOrder, options, delivery, items }: Props) {
     const editing = mode === 'edit';
 
     // Creating starts with one empty inspector row; editing starts from the saved rows.
@@ -57,7 +63,11 @@ export default function DeliveryForm({ mode, purchaseOrder, options, delivery }:
         date_received: delivery?.date_received ?? options.today,
         inspectors: startInspectors,
         end_user: savedEndUser ? toTyped(savedEndUser) : emptyPerson(),
+        entries: {},
+        all_lines_entered: false,
+        amount_remark: '',
     });
+    const sentIds = useRef<number[]>([]);
 
     const { data, setData } = form;
     const errors = form.errors as Record<string, string | undefined>;
@@ -100,6 +110,14 @@ export default function DeliveryForm({ mode, purchaseOrder, options, delivery }:
         if (editing && delivery) {
             form.put(`/deliveries/${delivery.id}`);
         } else {
+            form.transform(({ entries, ...rest }) => {
+                const lines = (items?.lines ?? [])
+                    .filter((l) => (entries[l.po_item_id]?.quantity ?? '').trim() !== '')
+                    .map((l) => ({ po_item_id: l.po_item_id, ...entries[l.po_item_id] }));
+                sentIds.current = lines.map((l) => l.po_item_id);
+
+                return { ...rest, lines };
+            });
             form.post('/deliveries');
         }
     };
@@ -217,6 +235,21 @@ export default function DeliveryForm({ mode, purchaseOrder, options, delivery }:
                 max={options.max_inspectors}
                 errors={errors}
             />
+
+            {!editing && items && (
+                <DeliveryLinesFields
+                    items={items}
+                    entries={data.entries}
+                    amount={data.amount}
+                    allEntered={data.all_lines_entered}
+                    remark={data.amount_remark}
+                    sentIds={sentIds.current}
+                    errors={errors}
+                    onEntries={(value) => setData('entries', value)}
+                    onAllEntered={(value) => setData('all_lines_entered', value)}
+                    onRemark={(value) => setData('amount_remark', value)}
+                />
+            )}
 
             <div className="flex flex-wrap gap-2">
                 <Button type="submit" disabled={form.processing}>

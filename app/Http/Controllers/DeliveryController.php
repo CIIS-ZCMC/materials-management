@@ -21,6 +21,7 @@ use App\Support\NextStepRule;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -78,6 +79,7 @@ class DeliveryController extends Controller
         return Inertia::render('deliveries/create', [
             'purchaseOrder' => $this->poSummary($po),
             'options' => $this->service->formOptions(),
+            'items' => $this->mayEnterItems($request) ? $this->items->newDeliverySheet($po) : null,
             // Step 6.1e: true when the PO is already fully delivered (derived). The form then shows an amber banner. With the
             // switch off (allow_after_full = false) a Full PO never gets here: the Gate above answered 403.
             'fullyDelivered' => DeliveryTotals::progress($po->id) === DeliveryProgress::Full,
@@ -101,11 +103,32 @@ class DeliveryController extends Controller
 
         Gate::authorize('create', [Delivery::class, $po]);
 
-        $delivery = $this->service->create($po, $request->validated());
+        // The quantities are optional. With them, the delivery and its lines are saved together or not at all.
+        $lines = $request->validated('lines', []);
+        $all = $request->boolean('all_lines_entered');
+        $withItems = $request->isMethod('POST') && ($lines !== [] || $all);
+
+        abort_if($withItems && ! $this->mayEnterItems($request), 403);
+
+        $delivery = DB::transaction(function () use ($po, $request, $lines, $all, $withItems) {
+            $delivery = $this->service->create($po, $request->validated());
+
+            if ($withItems) {
+                $this->items->record($delivery, $lines, $request->user(), $all, $request->validated('amount_remark'), atRecording: true);
+            }
+
+            return $delivery;
+        });
 
         return redirect()
             ->to('/deliveries/'.$delivery->id)
             ->with('success', "Delivery recorded. IAR number {$delivery->iar_number}.");
+    }
+
+    /** Quantities on "Record delivery": the switch is on and the person may also update delivered items. */
+    private function mayEnterItems(Request $request): bool
+    {
+        return (bool) config('mms.delivery.items_at_record') && (bool) $request->user()?->can(DeliveryPolicy::UPDATE_ITEMS);
     }
 
     public function show(Delivery $delivery): Response
